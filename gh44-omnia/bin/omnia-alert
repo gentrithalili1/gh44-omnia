@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # omnia-alert
 #
-# Claude Code's Stop and Notification hook for a child agent (omnia-child passes it with
-# --settings): when the child's turn ends or it waits on a permission prompt, it types a one-line
-# alert into its parent lead with hc send, so the lead hears of it without polling:
+# Claude Code's Stop and Notification hook for a sub agent (omnia-child passes it with
+# --settings): when the sub agent's turn ends or it waits on a permission prompt, it types a
+# one-line alert into its lead agent with hc send, so the lead hears of it without polling:
 #   [omnia] child <name> (t7) done: <last line of its reply>
+# The word "child" stays in that line: Omnia parses it. It also labels the sub agent
+# omnia.report=<state>, which Omnia Desk reads.
 # States: done, blocked (its reply ends in a question), needs-permission. Reads the hook's JSON on
 # stdin. Prints nothing and never fails the hook: outside Herdr or without an hc parent it does nothing.
 set -uo pipefail
@@ -43,6 +45,10 @@ name=$(jq -r '.name // ""' <<< "$me")
 # Markdown marks and the reply's leading bullet say nothing in one line.
 result=$(printf '%s' "$result" | sed -E 's/[*`]//g; s/^[[:space:]]*([-⏺•][[:space:]]+)?//' | cut -c1-"$MAX_RESULT")
 alert="[omnia] child ${name:-$self} ($self) $state${result:+: $result}"
+
+# Desk reads the last report from this label (omnia.report=done|blocked|needs-permission): a child
+# whose turn ended blocked shows red without parsing the lead's transcript. Quick, and never fatal.
+hc label "$self" "omnia.report=$state" > /dev/null 2>&1 || true
 
 # hc send waits for the lead's unsent draft (up to a minute): never hold up the child's turn.
 if [ -n "${OMNIA_ALERT_SYNC:-}" ]; then

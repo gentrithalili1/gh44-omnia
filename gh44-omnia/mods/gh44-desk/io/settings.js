@@ -1,0 +1,111 @@
+// Settings at work (model/settings.js, slice 6.2): read and save them, open the dialog, and the
+// places that act on them: what the desk shows at start, and the theme in
+// Herdr's settings.json (Q23). Thin.
+import { openOverlay, closeOverlay, settings as herdrSettings, appHome, readTextFile, writeTextFile, checking } from "herdr";
+import {
+  sanitizeSettings, setSetting, getOpenAtStart, setAppearanceText, toSettingsTab,
+} from "../model/settings.js";
+import { getAppearance } from "../model/tokens.js";
+import { getAttention } from "../model/attention.js";
+import { readStore, writeStore } from "./shared.js";
+import { readWorld } from "./live.js";
+import { showToast } from "./toasts.js";
+
+/** @typedef {import("../model/settings.js").DeskSettings} DeskSettings */
+
+// desk.css dialog.b-dlg: 760 wide. Herdr centers a dialog; the panel is centered inside a box tall
+// enough for its longest section (Keyboard), so a section switch never clips it.
+export const SETTINGS_BOX = { width: 760, height: 780 };
+// Open at start waits this long, at most, for Herdr to list the agents.
+const START_WAIT_MS = 10_000;
+const START_POLL_MS = 300;
+
+/** @returns {DeskSettings} */
+export const readSettings = () => sanitizeSettings(readStore("settings"));
+
+export const readAppearance = () => getAppearance(herdrSettings());
+
+export const isUnseenDotsOn = () => readSettings().unseenDots;
+
+// One control changed: saved at once ("Saved as you change them"). Sidebar layout has its own store
+// (the sidebar head's switch writes it too); the theme is Herdr's appearance.
+/** @param {{ key: string, value: unknown }} params */
+export const writeSetting = ({ key, value }) => {
+  if (key === "side") {
+    if (value === "sections" || value === "merged") writeStore({ name: "side", value });
+    return;
+  }
+  if (key === "theme") {
+    if (value === "dark" || value === "light") void setTheme({ appearance: value });
+    return;
+  }
+  const next = setSetting({ settings: readStore("settings"), key, value });
+  if (next) writeStore({ name: "settings", value: next });
+};
+
+// Theme (Q23): Herdr's `appearance` in settings.json; the Desk layout names gh44-dark and
+// gh44-light, and Herdr follows the file live. Desk's tokens follow settings().
+/** @param {{ appearance: "dark" | "light" }} params */
+const setTheme = async ({ appearance }) => {
+  if (checking() || readAppearance() === appearance) return;
+  const path = `${appHome()}/settings.json`;
+  try {
+    const text = await readTextFile(path);
+    const next = setAppearanceText({ text, appearance });
+    if (next === null) {
+      showToast({ text: "Could not switch the theme: settings.json is not JSON." });
+      return;
+    }
+    await writeTextFile(path, next, text);
+  } catch (error) {
+    showToast({ text: `Could not switch the theme: ${error instanceof Error ? error.message : String(error)}` });
+  }
+};
+
+// ── The dialog ──
+
+// ⌘, or the tab row's Settings button: opens on the section last shown (the comp starts on Desk).
+// A dialog already open is replaced in place.
+/** @param {{ tab?: string | null }} [params] */
+export const openSettings = ({ tab = null } = {}) => {
+  if (checking()) return;
+  const shown = toSettingsTab(tab ?? readStore("settingsTab"));
+  writeStore({ name: "settingsTab", value: shown });
+  closeSettings();
+  const id = openOverlay({ mod: "gh44-desk", kind: "dialog", frame: "none", modal: true, ...SETTINGS_BOX, props: { part: "settings" } });
+  writeStore({ name: "settingsOverlay", value: id });
+};
+
+export const closeSettings = () => {
+  const open = readStore("settingsOverlay");
+  if (open) closeOverlay(String(open));
+  writeStore({ name: "settingsOverlay", value: null });
+};
+
+// The dialog went (×, esc): forget its id if it is still this one.
+/** @param {string | null} id */
+export const forgetSettings = (id) => {
+  if (id && readStore("settingsOverlay") === id) writeStore({ name: "settingsOverlay", value: null });
+};
+
+// ── General › Open at start ──
+
+// When Desk opens (the tab row's init): the tabs from last time stay, or the oldest wait goes on
+// the stage. Herdr lists terminals a moment after start, so it waits for a world with members.
+/** @param {{ cx: any, putOnStage: (p: { id: string }) => unknown }} params */
+export const runOpenAtStart = ({ cx, putOnStage }) => {
+  if (checking() || readSettings().openAtStart === "last") return;
+  cx.spawn(async (/** @type {any} */ cx) => {
+    for (let waited = 0; readWorld().members.length === 0 && waited < START_WAIT_MS; waited += START_POLL_MS) await cx.sleep(START_POLL_MS);
+    const plan = getOpenAtStart({ settings: readStore("settings"), attention: getAttention({ members: readWorld().members }) });
+    switch (plan.kind) {
+      case "restore":
+        return;
+      case "attention":
+        putOnStage({ id: plan.id });
+        return;
+      default:
+        throw new Error(`unknown start plan: ${JSON.stringify(plan)}`);
+    }
+  });
+};

@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Terminal view options</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<aside class="panel">
+  <h1>Terminal view</h1>
+  <div class="seg tabs" role="group" aria-label="Options" data-key="tab"><button data-v="header">Header</button><button data-v="look">Look</button></div>
+  <div class="tab-header">
+    <fieldset class="picks" id="head-picks"><legend>Header</legend></fieldset>
+    <div class="knob wide try"><label for="place">Try it with</label><select id="place"></select></div>
+    <form id="head-knobs" aria-label="Choose what the header shows"></form>
+  </div>
+  <div class="tab-look">
+    <fieldset class="picks" id="picks"><legend>Suggestions</legend></fieldset>
+    <form id="knobs" aria-label="Adjust the look"></form>
+  </div>
+</aside>
+<main>
+  <header class="bar">
+    <div class="seg" role="group" aria-label="Page" data-key="page"><button data-v="preview">Preview</button><button data-v="research">What can change</button></div>
+    <div class="seg only-preview" role="group" aria-label="Content" data-key="scene"><button data-v="agent">Claude Code</button><button data-v="log">Server log</button><button data-v="tests">Tests and diff</button></div>
+    <div class="seg only-preview" role="group" aria-label="Panes" data-key="panes"><button data-v="one">One pane</button><button data-v="team">Lead and sub agents</button></div>
+    <span class="push"></span>
+    <div class="seg only-preview" role="group" aria-label="Compare" data-key="show"><button data-v="current">Current</button><button data-v="pick">Suggestion</button><button data-v="both">Side by side</button></div>
+    <div class="seg" role="group" aria-label="Theme" data-key="theme"><button data-v="dark">Dark</button><button data-v="light">Light</button></div>
+  </header>
+  <section id="stages" class="only-preview" aria-label="Preview"></section>
+  <section class="config only-preview" aria-label="Changes from current">
+    <div class="config-head"><h2>Changes from current</h2><p id="hint">Press C to flip between Current and the suggestion.</p><button id="copy" class="btn">Copy changes</button></div>
+    <pre id="config" tabindex="0"></pre>
+  </section>
+  <section id="research" class="only-research" aria-label="What can change"></section>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>

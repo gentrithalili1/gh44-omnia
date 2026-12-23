@@ -14,6 +14,7 @@ const HC_STUB = `#!/usr/bin/env bash
 case $1 in
   get) cat "$HOME/me.json" ;;
   send) printf '%s\\t%s\\n' "$2" "$3" >> "$HOME/sent.log" ;;
+  label) printf '%s\\t%s\\n' "$2" "$3" >> "$HOME/labels.log" ;;
 esac
 `;
 
@@ -28,8 +29,8 @@ const runAlert = ({ input, me = { address: "t7", name: "fix-login", parent: "t1"
   delete env.HC_TERMINAL_ID;
   if (terminalId) env.HC_TERMINAL_ID = terminalId;
   const r = spawnSync("bash", [SCRIPT], { input: JSON.stringify(input), encoding: "utf8", env });
-  const log = join(home, "sent.log");
-  return { ...r, home, sent: existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : [] };
+  const lines = (/** @type {string} */ name) => (existsSync(join(home, name)) ? readFileSync(join(home, name), "utf8").trim().split("\n") : []);
+  return { ...r, home, sent: lines("sent.log"), labels: lines("labels.log") };
 };
 
 test("a finished turn sends its parent a one-line done alert with the reply's last line", () => {
@@ -75,4 +76,16 @@ test("it sends nothing outside Herdr, without a parent, or on a Stop hook's own 
     assert.equal(r.stdout, "");
     assert.deepEqual(r.sent, []);
   }
+});
+
+test("it labels the child with its report, before the alert, for Omnia Desk", () => {
+  assert.deepEqual(runAlert({ input: { hook_event_name: "Stop", last_assistant_message: "Done." } }).labels, ["t7\tomnia.report=done"]);
+  assert.deepEqual(runAlert({ input: { hook_event_name: "Stop", last_assistant_message: "Which one?" } }).labels, ["t7\tomnia.report=blocked"]);
+  assert.deepEqual(runAlert({ input: { hook_event_name: "Notification", notification_type: "permission_prompt", message: "Bash" } }).labels,
+    ["t7\tomnia.report=needs-permission"]);
+});
+
+test("without a parent or a state it sets no label", () => {
+  assert.deepEqual(runAlert({ input: { hook_event_name: "Stop", last_assistant_message: "Done." }, me: { address: "t7", name: "top", parent: null } }).labels, []);
+  assert.deepEqual(runAlert({ input: { hook_event_name: "Notification", notification_type: "idle_prompt", message: "waiting" } }).labels, []);
 });

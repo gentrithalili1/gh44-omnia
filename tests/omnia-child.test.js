@@ -9,7 +9,8 @@ import { fileURLToPath } from "node:url";
 const BIN = fileURLToPath(new URL("../gh44-omnia/bin/", import.meta.url));
 
 // hc stub: `get` prints the lead with the labels in $HOME/labels/<t>, `label` writes them and logs
-// the call, `run` logs its arguments and starts t9, `ls` shows no live terminals.
+// the call, `run` logs its arguments and starts t9, `ls` shows no live terminals, `connect` answers
+// a core call with the layout document in $HOME/doc.json (none: an error).
 const HC_STUB = `#!/usr/bin/env bash
 case $1 in
   ls) echo '{"terminals":[]}' ;;
@@ -24,14 +25,20 @@ case $1 in
     done ;;
   run) shift; printf 'run\\t%s\\n' "$*" >> "$HOME/calls.log"; echo '{"address":"t9"}' ;;
   send) printf 'send\\t%s\\t%s\\n' "$2" "$3" >> "$HOME/calls.log" ;;
+  connect)
+    cat > /dev/null
+    if [ -f "$HOME/doc.json" ]; then jq -c '{jsonrpc: "2.0", id: 1, result: {version: 1, value: .}}' "$HOME/doc.json"
+    else echo '{"jsonrpc":"2.0","id":1,"error":{"message":"no doc"}}'; fi ;;
 esac
 `;
 
 // herdr-app stub: the lead t1 and child t9 share one tab; `do` logs the command. PANE_RENAME_FAILS
-// makes pane.rename fail.
+// makes pane.rename fail. LEAD_UNLISTED: herdr-app ls does not list t1's terminal.
 const HERDR_STUB = `#!/usr/bin/env bash
 case $1 in
-  ls) echo '{"spaces":[{"id":"sp1","tabs":[{"id":"tb1","terminals":[{"terminal":"t1","pane":"adopt:p:t1"},{"terminal":"t9","pane":"adopt:p:t9"}]}]}]}' ;;
+  ls)
+    if [ -n "\${LEAD_UNLISTED:-}" ]; then echo '{"spaces":[{"id":"sp1","tabs":[{"id":"tb1","terminals":[{"terminal":"t9","pane":"adopt:p:t9"}]}]}]}'
+    else echo '{"spaces":[{"id":"sp1","tabs":[{"id":"tb1","terminals":[{"terminal":"t1","pane":"adopt:p:t1"},{"terminal":"t9","pane":"adopt:p:t9"}]}]}]}'; fi ;;
   do)
     shift; printf 'do\\t%s\\n' "$*" >> "$HOME/calls.log"
     [ "$1" = pane.rename ] && [ -n "\${PANE_RENAME_FAILS:-}" ] && exit 1
@@ -83,7 +90,7 @@ test("the first child is 1: labeled omnia.n=1 and its pane titled '1 · <name>'"
   const r = runChild({ home, args: ["--name", "native-stack", "do it"] });
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.stdout, "t9\n");
-  assert.match(r.stderr, /Child 1 · native-stack \(t9\)/);
+  assert.match(r.stderr, /Sub agent 1 · native-stack \(t9\)/);
   assert.ok(r.calls.some((c) => c.startsWith("run\t") && c.includes("--label omnia.n=1")), r.calls.join("\n"));
   assert.ok(r.calls.includes("do\tpane.rename --pane adopt:p:t9 --name 1 · native-stack"), r.calls.join("\n"));
   assert.equal(readLabels({ home, terminal: "t1" })["omnia.children"], "1");
@@ -94,7 +101,7 @@ test("each next child of the lead gets the next number, never a reused one", () 
   writeFileSync(join(home, "labels", "t1"), JSON.stringify({ "omnia.role": "lead", "omnia.children": "3" }));
   const r = runChild({ home, args: ["--name", "commit-editor", "do it"] });
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stderr, /Child 4 · commit-editor \(t9\)/);
+  assert.match(r.stderr, /Sub agent 4 · commit-editor \(t9\)/);
   assert.ok(r.calls.includes("do\tpane.rename --pane adopt:p:t9 --name 4 · commit-editor"), r.calls.join("\n"));
   assert.equal(readLabels({ home, terminal: "t1" })["omnia.children"], "4");
 });
@@ -113,5 +120,82 @@ test("--notify-lead sends a new lead its brief naming the child by number and na
   assert.equal(r.status, 0, r.stderr);
   const log = r.calls.join("\n");
   assert.ok(log.includes("send\tt1\tBRIEF"), log);
-  assert.ok(log.includes("Omnia just started your first child, 1 · native-stack (t9)."), log);
+  assert.ok(log.includes("Omnia just started your first sub agent, 1 · native-stack (t9)."), log);
+});
+
+test("--label puts each label on the child's terminal", () => {
+  const home = makeHome();
+  const r = runChild({ home, args: ["--name", "x", "--label", "omnia.start=n1", "--label", "omnia.name=Fix the recipe", "do it"] });
+  assert.equal(r.status, 0, r.stderr);
+  const run = r.calls.find((c) => c.startsWith("run\t")) ?? "";
+  assert.ok(run.includes("--label omnia.n=1 --name x --label omnia.start=n1 --label omnia.name=Fix the recipe --"), run);
+});
+
+test("--label without key=value fails with its message", () => {
+  const home = makeHome();
+  const r = runChild({ home, args: ["--label", "=x", "do it"] });
+  assert.equal(r.status, 1);
+  assert.equal(r.stderr, "omnia-child: --label takes key=value, not =x\n");
+});
+
+test("--help names the --label option, so Desk can tell an install that has it", () => {
+  const home = makeHome();
+  const r = runChild({ home, args: ["--help"] });
+  assert.equal(r.status, 0);
+  assert.match(r.stdout, /--label <k=v>/);
+});
+
+// The layout document with t1 in tab tb2 of space sp2; another tab holds a plain terminal.
+const LEAD_DOC = {
+  spaces: [
+    { id: "sp1", tabs: [{ id: "tb1", root: { id: "adopt:p:t5", type: "block", content: { terminal: "t5" } } }] },
+    { id: "sp2", tabs: [{ id: "tb2", root: { type: "column", children: [
+      { id: "adopt:p:t1", type: "block", content: { terminal: "t1" } },
+    ] } }] },
+  ],
+};
+
+test("a lead herdr-app ls does not list is found by its block in the layout document", () => {
+  const home = makeHome();
+  writeFileSync(join(home, "doc.json"), JSON.stringify(LEAD_DOC));
+  const r = runChild({ home, args: ["--name", "x", "do it"], env: { LEAD_UNLISTED: "1" } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, "t9\n");
+  const run = r.calls.find((c) => c.startsWith("run\t")) ?? "";
+  assert.ok(run.includes("--label herdr.space=sp2 --label herdr.tab=tb2"), run);
+});
+
+test("a lead with no pane is not in the Herdr window", () => {
+  const home = makeHome();
+  const r = runChild({ home, args: ["--name", "x", "do it"], env: { LEAD_UNLISTED: "1" } });
+  assert.equal(r.status, 1);
+  assert.equal(r.stderr, "omnia-child: t1 is not in the Herdr window\n");
+});
+
+test("labels naming a tab the window does not have fall back to where herdr-app ls shows the lead", () => {
+  const home = makeHome();
+  writeFileSync(join(home, "labels", "t1"), JSON.stringify({ "herdr.space": "spGone", "herdr.tab": "tbGone" }));
+  const r = runChild({ home, args: ["--name", "x", "do it"] });
+  assert.equal(r.status, 0, r.stderr);
+  const run = r.calls.find((c) => c.startsWith("run\t")) ?? "";
+  assert.ok(run.includes("--label herdr.space=sp1 --label herdr.tab=tb1"), run);
+});
+
+test("a child that comes up without its space and tab labels gets them again", () => {
+  const home = makeHome();
+  const r = runChild({ home, args: ["--name", "x", "do it"] });
+  assert.equal(r.status, 0, r.stderr);
+  const child = readLabels({ home, terminal: "t9" });
+  assert.equal(child["herdr.space"], "sp1");
+  assert.equal(child["herdr.tab"], "tb1");
+});
+
+test("--dry-run prints where the child would start and starts nothing", () => {
+  const home = makeHome();
+  writeFileSync(join(home, "labels", "t1"), JSON.stringify({ "omnia.children": "2" }));
+  const r = runChild({ home, args: ["--dry-run", "--name", "x", "do it"] });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /Dry run: sub agent 3 · x of t1 in space sp1, tab tb1/);
+  assert.match(r.stdout, /^hc run .*herdr\.space=sp1/);
+  assert.ok(!r.calls.some((c) => c.startsWith("run\t") || c.startsWith("label\t")), r.calls.join("\n"));
 });

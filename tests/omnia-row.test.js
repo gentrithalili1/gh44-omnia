@@ -142,3 +142,160 @@ test("omnia-row keeps a pane in the lead group that is no live child", () => {
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(Object.keys(weights(readRoot(docFile))).sort(), ["t1", "t2", "t8"]);
 });
+
+test("omnia-row leaves a child with no pane in the lead's tab out of the row", () => {
+  // t3 has no pane here (a sub-agent, or one in another tab); t2 does.
+  const root = { id: "tb1", type: "row", children: [block({ terminal: "t1", weight: 0.5 }), block({ terminal: "t2", weight: 0.5 })] };
+  const { home, docFile } = setup({ root, terminals: KIDS.slice(0, 3) });
+  const r = runRow({ home, args: ["t1"] });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(shape(readRoot(docFile)), { "row:1": [{ "column:0.5": ["t1:0.5", { "row:0.5": ["t2:1"] }] }] });
+});
+
+test("omnia-row --gap spaces the lead group, --links puts the links band between the lead and the row; a run without them keeps both", () => {
+  const root = { id: "tb1", type: "row", children: [block({ terminal: "t1" }), block({ terminal: "t2" }), block({ terminal: "t3" })] };
+  const { home, docFile } = setup({ root, terminals: KIDS.slice(0, 3) });
+  assert.equal(runRow({ home, args: ["--gap", "8", "t1"] }).status, 0);
+  assert.equal(readRoot(docFile).children[0].gap, 8);
+  assert.equal(readRoot(docFile).children[0].children[1].gap, 8);
+  // Round 8: under the lead, the strip: a band over each row, the spine beside them only with two
+  // rows or more. The bands are the gaps between the lead and a row, so the group and the rows'
+  // column have none. Neither moves: a drag on the lead's edge must not carry one beside it.
+  assert.equal(runRow({ home, args: ["--gap", "8", "--links", "40", "t1"] }).status, 0);
+  const band = { id: "omnia-links:t1/0/0/2", type: "block", movable: false, size: { px: 40 }, content: { mod: "gh44-desk", props: { part: "links", lead: "t1", row: 0, from: 0, count: 2 } } };
+  const check = () => {
+    const group = readRoot(docFile).children[0];
+    assert.equal(group.gap, 0);
+    const [lead, strip] = group.children;
+    assert.equal(lead.content.terminal, "t1");
+    assert.equal(strip.id, "omnia-strip:t1");
+    assert.equal(strip.resizable, false);
+    assert.equal(strip.children.length, 1);
+    const rows = strip.children[0];
+    assert.equal(rows.resizable, false);
+    assert.deepEqual(rows.children[0], band);
+    assert.equal(rows.children[1].gap, 8);
+    assert.deepEqual(shape(rows.children[1]), { "row:1": ["t2:1", "t3:1"] });
+  };
+  check();
+  // The omnia-child watcher runs without them: the gaps and the band stay, one band.
+  assert.equal(runRow({ home, args: ["t1"] }).status, 0);
+  check();
+  assert.equal(JSON.stringify(readRoot(docFile)).split("omnia-links:t1").length, 2);
+  assert.notEqual(runRow({ home, args: ["--gap", "wide", "t1"] }).status, 0);
+  assert.notEqual(runRow({ home, args: ["--links", "wide", "t1"] }).status, 0);
+});
+
+test("omnia-row --row-height fixes each row's height and gives the lead the rest; a run without it keeps the rows'", () => {
+  const root = { id: "tb1", type: "row", children: [block({ terminal: "t1" }), block({ terminal: "t2" }), block({ terminal: "t3" })] };
+  const { home, docFile } = setup({ root, terminals: KIDS.slice(0, 3) });
+  assert.equal(runRow({ home, args: ["--links", "40", "--row-height", "230", "t1"] }).status, 0);
+  const group = () => readRoot(docFile).children[0];
+  assert.deepEqual(group().children[0].size, { weight: 1 });
+  // No min on the lead: a second window showing the tab drops a layout with one.
+  assert.equal(group().children[0].min, undefined);
+  // One row under its 40px band.
+  assert.deepEqual(group().children[1].size, { px: 270 });
+  // The person dragged the strip to 340px: the omnia-child watcher, run without it, keeps it.
+  const dragged = readRoot(docFile);
+  dragged.children[0].children[1].size = { px: 340 };
+  const { home: home2, docFile: docFile2 } = setup({ root: dragged, terminals: KIDS.slice(0, 3) });
+  assert.equal(runRow({ home: home2, args: ["t1"] }).status, 0);
+  assert.deepEqual(readRoot(docFile2).children[0].children[1].size, { px: 340 });
+  assert.notEqual(runRow({ home, args: ["--row-height", "tall", "t1"] }).status, 0);
+});
+
+test("omnia-row --cols wraps the sub agents into rows of even panes, each under its own band; --fit-height shortens the rows", () => {
+  const kids = [KIDS[0], ...Array.from({ length: 7 }, (_, i) => ({ address: `t${i + 2}`, parent: "t1" }))];
+  const root = { id: "tb1", type: "row", children: kids.map((k) => block({ terminal: k.address })) };
+  const { home, docFile } = setup({ root, terminals: kids });
+  // Seven sub agents, at most three side by side: rows of 3, 2 and 2.
+  assert.equal(runRow({ home, args: ["--links", "40", "--row-height", "230", "--cols", "3", "t1"] }).status, 0);
+  const strip = () => readRoot(docFile).children[0].children[1];
+  assert.deepEqual(strip().children[0].content.props.counts, [3, 2, 2]);
+  const rows = () => strip().children[1].children;
+  assert.deepEqual(rows().map((n) => n.id), [
+    "omnia-links:t1/0/0/3", "omnia-kids:t1", "omnia-links:t1/1/3/2", "omnia-kids:t1/1", "omnia-links:t1/2/5/2", "omnia-kids:t1/2",
+  ]);
+  assert.deepEqual(rows().filter((n) => n.type === "row").map((n) => n.children.map((c) => c.content.terminal)), [["t2", "t3", "t4"], ["t5", "t6"], ["t7", "t8"]]);
+  assert.deepEqual(strip().size, { px: 810 });
+  // A short tab: 600px for three rows and their bands, so each row gets 160px.
+  assert.equal(runRow({ home, args: ["--links", "40", "--row-height", "230", "--cols", "3", "--fit-height", "600", "t1"] }).status, 0);
+  assert.deepEqual(strip().size, { px: 600 });
+  // Never under 100px a row: the lead gives up the rest.
+  assert.equal(runRow({ home, args: ["--links", "40", "--row-height", "230", "--cols", "3", "--fit-height", "200", "t1"] }).status, 0);
+  assert.deepEqual(strip().size, { px: 420 });
+  assert.deepEqual(strip().children[0], { id: "omnia-spine:t1/3,2,2", type: "block", movable: false, size: { px: 24 }, content: { mod: "gh44-desk", props: { part: "spine", lead: "t1", counts: [3, 2, 2] } } });
+  // The watcher keeps the rows as they are; a wider tab puts them back in one row, with no spine.
+  assert.equal(runRow({ home, args: ["t1"] }).status, 0);
+  assert.deepEqual(strip().children[0].content.props.counts, [3, 2, 2]);
+  assert.equal(runRow({ home, args: ["--links", "40", "--row-height", "230", "--cols", "8", "t1"] }).status, 0);
+  assert.deepEqual(strip().children.map((n) => n.id), ["omnia-rows:t1"]);
+  assert.deepEqual(strip().children[0].children.map((n) => n.id), ["omnia-links:t1/0/0/7", "omnia-kids:t1"]);
+  assert.doesNotMatch(JSON.stringify(readRoot(docFile)), /omnia-spine/);
+  assert.equal(JSON.stringify(readRoot(docFile)).split("omnia-links:t1").length, 2);
+  assert.notEqual(runRow({ home, args: ["--cols", "0", "t1"] }).status, 0);
+});
+
+test("omnia-row drops the links band with the lead group when no sub agent is left", () => {
+  const root = { id: "tb1", type: "row", children: [block({ terminal: "t1" }), block({ terminal: "t2" })] };
+  const { home, docFile } = setup({ root, terminals: KIDS.slice(0, 2) });
+  assert.equal(runRow({ home, args: ["--gap", "8", "--links", "40", "t1"] }).status, 0);
+  assert.match(JSON.stringify(readRoot(docFile)), /omnia-links:t1/);
+  // t2 ended: Herdr closed its pane, the row is empty.
+  const left = readRoot(docFile);
+  left.children[0].children[1].children[0].children[1].children = [];
+  const { home: home2, docFile: docFile2 } = setup({ root: left, terminals: KIDS.slice(0, 1) });
+  assert.equal(runRow({ home: home2, args: ["t1"] }).status, 0);
+  assert.doesNotMatch(JSON.stringify(readRoot(docFile2)), /omnia-links:t1/);
+});
+
+
+test("omnia-row clears a line pane dragged beside the lead: no layout keeps an empty block next to it", () => {
+  const kids = [KIDS[0], ...Array.from({ length: 7 }, (_, i) => ({ address: `t${i + 2}`, parent: "t1" }))];
+  const root = { id: "tb1", type: "row", children: kids.map((k) => block({ terminal: k.address })) };
+  const { home, docFile } = setup({ root, terminals: kids });
+  assert.equal(runRow({ home, args: ["--links", "40", "--row-height", "230", "--cols", "3", "t1"] }).status, 0);
+  // Herdr's drag put the spine and a band beside the lead, in a row of their own.
+  const dragged = readRoot(docFile);
+  const group = dragged.children[0];
+  const strip = group.children[1];
+  const spine = strip.children.shift();
+  const band = strip.children[0].children.shift();
+  group.children[0] = { id: "drag-row", type: "row", children: [spine, band, group.children[0]] };
+  const { home: home2, docFile: docFile2 } = setup({ root: dragged, terminals: kids });
+  assert.equal(runRow({ home: home2, args: ["--links", "40", "--row-height", "230", "--cols", "8", "t1"] }).status, 0);
+  const lead = readRoot(docFile2).children[0].children[0];
+  assert.equal(lead.content.terminal, "t1");
+  assert.doesNotMatch(JSON.stringify(readRoot(docFile2)), /omnia-spine|drag-row/);
+  assert.equal(JSON.stringify(readRoot(docFile2)).split("omnia-links:t1").length, 2);
+});
+
+test("omnia-row <lead> <new child> moves the child's pane from the focused tab into the lead's tab", () => {
+  // Herdr put t3 beside t9 in another space's tab (its herdr.space and herdr.tab labels were lost).
+  const { home, docFile } = setup({ root: block({ terminal: "t1" }), terminals: [...KIDS.slice(0, 3), { address: "t9", parent: null }] });
+  const doc = JSON.parse(readFileSync(docFile, "utf8"));
+  doc.value.spaces.push({ id: "s2", tabs: [{ id: "tb2", root: { id: "r2", type: "row", children: [block({ terminal: "t9" }), block({ terminal: "t3" })] } }] });
+  writeFileSync(docFile, JSON.stringify(doc));
+  const r = runRow({ home, args: ["t1", "t3"] });
+  assert.equal(r.status, 0, r.stderr);
+  const value = JSON.parse(readFileSync(docFile, "utf8")).value;
+  assert.deepEqual(shape(value.spaces[0].tabs[0].root), { "column:1": ["t1:0.5", { "row:0.5": ["t3:1"] }] });
+  assert.deepEqual(shape(value.spaces[1].tabs[0].root), { "row:1": ["t9:1"] });
+});
+
+test("omnia-row leaves a child's pane in another tab when it is that tab's only pane, or the run names no new child", () => {
+  const { home, docFile } = setup({ root: block({ terminal: "t1" }), terminals: KIDS.slice(0, 3) });
+  const doc = JSON.parse(readFileSync(docFile, "utf8"));
+  doc.value.spaces.push({ id: "s2", tabs: [
+    { id: "tb2", root: block({ terminal: "t3" }) },
+    { id: "tb3", root: { id: "r3", type: "row", children: [block({ terminal: "t9" }), block({ terminal: "t2" })] } },
+  ] });
+  writeFileSync(docFile, JSON.stringify(doc));
+  assert.equal(runRow({ home, args: ["t1", "t3"] }).status, 0);
+  assert.equal(runRow({ home, args: ["t1"] }).status, 0);
+  const value = JSON.parse(readFileSync(docFile, "utf8")).value;
+  assert.deepEqual(shape(value.spaces[1].tabs[0].root), "t3:1");
+  assert.deepEqual(shape(value.spaces[1].tabs[1].root), { "row:1": ["t9:1", "t2:1"] });
+  assert.deepEqual(shape(value.spaces[0].tabs[0].root), "t1:1");
+});

@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Answer in Clean: variants</title>
+<meta name="description" content="Four ways to answer a permission prompt or a question inside Omnia Desk's Clean view, without switching to Terminal.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="top-text">
+    <h1>Answer in Clean</h1>
+    <p>When an agent stops on a permission or a question, answer it inside Clean: no switch to Terminal. Pick a variant and a case, then use the keys or the buttons. The log shows what Desk would send to the agent's terminal.</p>
+  </div>
+  <nav class="pickers" aria-label="Variant and case">
+    <div class="picker" role="tablist" aria-label="Variant" id="variants"></div>
+    <div class="picker" role="tablist" aria-label="Case" id="cases"></div>
+  </nav>
+</header>
+
+<main class="stage">
+  <section class="pane" id="pane" tabindex="0" aria-label="Clean view of the agent">
+    <div class="pane-head">
+      <span class="glyph needs" aria-hidden="true"></span>
+      <strong id="agent-name"></strong>
+      <span class="mono subtle" id="agent-meta"></span>
+      <span class="spacer"></span>
+      <div class="switch" aria-hidden="true">
+        <span><svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M5 7l2 1.5L5 10M8.5 10.5H11"/></svg>Terminal</span>
+        <span class="on"><svg viewBox="0 0 16 16"><path d="M3 4.5h10M3 8h10M3 11.5h6"/></svg>Clean</span>
+      </div>
+    </div>
+    <div class="pane-body" id="pane-body"></div>
+  </section>
+
+  <aside class="notes">
+    <section>
+      <h2 id="note-title"></h2>
+      <p id="note-lead"></p>
+      <ul id="note-points"></ul>
+    </section>
+    <section>
+      <h2>Keys</h2>
+      <dl class="keys" id="note-keys"></dl>
+    </section>
+    <section>
+      <h2>Sent to the terminal</h2>
+      <ol class="log mono" id="log" aria-live="polite"></ol>
+      <button class="link" id="reset" type="button">Ask again</button>
+    </section>
+  </aside>
+</main>
+
+<script src="variants.js"></script>
+</body>
+</html>

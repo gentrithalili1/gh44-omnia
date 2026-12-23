@@ -1,0 +1,39 @@
+{
+  "layout:gh44-desk": {
+    "cmd-k": "gh44-desk.search",
+    "cmd-shift-n": "gh44-desk.new",
+    "cmd-b": "gh44-desk.toggleSidebar",
+    "cmd-1": "gh44-desk.tab1",
+    "cmd-2": "gh44-desk.tab2",
+    "cmd-3": "gh44-desk.tab3",
+    "cmd-4": "gh44-desk.tab4",
+    "cmd-5": "gh44-desk.tab5",
+    "cmd-6": "gh44-desk.tab6",
+    "cmd-7": "gh44-desk.tab7",
+    "cmd-8": "gh44-desk.tab8",
+    "cmd-9": "gh44-desk.tab9",
+    "cmd-shift-a": "gh44-desk.attention",
+    "cmd-alt-,": "gh44-desk.settings",
+    "cmd-w": "gh44-desk.closeTab",
+    "cmd-shift-w": "gh44-desk.closePane",
+    "cmd-z": "gh44-desk.undo",
+    "cmd-d": "gh44-desk.split:right",
+    "cmd-shift-d": "gh44-desk.split:down"
+  },
+  "mod:gh44-desk": {
+    "alt-left": "gh44-desk.memberPrev",
+    "alt-right": "gh44-desk.memberNext",
+    "alt-up": "gh44-desk.rowPrev",
+    "alt-down": "gh44-desk.rowNext",
+    "alt-1": "gh44-desk.view1",
+    "alt-2": "gh44-desk.view2",
+    "alt-3": "gh44-desk.view3",
+    "alt-4": "gh44-desk.view4",
+    "alt-5": "gh44-desk.view5",
+    "alt-6": "gh44-desk.view6",
+    "alt-7": "gh44-desk.view7",
+    "alt-8": "gh44-desk.view8",
+    "alt-9": "gh44-desk.view9",
+    "escape": "gh44-desk.escape"
+  }
+}

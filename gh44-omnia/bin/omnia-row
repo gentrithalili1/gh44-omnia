@@ -1,17 +1,36 @@
 #!/usr/bin/env bash
-# omnia-row [--watch] <lead> [<child>]
+# omnia-row [--watch] [--gap <px>] [--links <px>] [--row-height <px>] [--cols <n>] [--fit-height <px>]
+#           <lead> [<sub-agent>]
 #
-# Lays out a lead's tab: the lead on top at full width, and its children in one row below it, each
-# child the same width. Herdr opens each adopted pane by halving the last one (1/2, 1/4, 1/4) and
-# gives a closed pane's share to its neighbor. The splits live in hc core's herdr-app document (a
-# "column" stacks its children, a "row" puts them side by side, a "block" is a pane, each with a
-# size.weight), so this rebuilds the lead's pane as a column: the lead, then a row of its children
-# in that tab. Panes that are neither stay where they are; with no child left, the lead takes its
-# place back alone. A height the user dragged the lead group to is kept. It works on a tab that is
-# not on screen, where pane.resize fails.
-#   <child>  a child just opened: wait until its pane is in the document first.
-#   --watch  lay out the tab again each time a child of <lead> opens or ends, until <lead> ends.
-#            One watcher per lead; omnia-child starts it.
+# Lays out a lead agent's tab: the lead on top at full width, and its sub agents in one row below
+# it, each the same width. Herdr opens each adopted pane by halving the last one (1/2, 1/4, 1/4)
+# and gives a closed pane's share to its neighbor. The splits live in hc core's herdr-app document
+# (a "column" stacks its children, a "row" puts them side by side, a "block" is a pane, each with a
+# size.weight), so this rebuilds the lead's pane as a column: the lead, then a row of its sub
+# agents in that tab. Panes that are neither stay where they are; with no sub agent left, the lead
+# takes its place back alone. A height the user dragged the lead group to is kept. It works on a
+# tab that is not on screen, where pane.resize fails.
+#   <sub-agent>  a sub agent just opened: wait until its pane is in the document first. A pane
+#                Herdr gave it in another tab (the focused one, when its herdr.space and herdr.tab
+#                labels were missing as it started) moves into the lead's tab.
+#   --watch  lay out the tab again each time a sub agent of <lead> opens or ends, until <lead>
+#            ends. One watcher per lead; omnia-child starts it.
+#   --gap <px>    the gap between the sub agents, and between the lead and their row when there
+#                 is no links band, so each is a window of its own (Desk). A run without it keeps
+#                 the gaps the lead group has.
+#   --links <px>  a band that tall between the lead and the row instead of a gap (block
+#                 omnia-links:<lead>, a gh44-desk pane whose head draws a line from the lead down
+#                 to each sub agent: a pane cannot draw over a gap). A run without it keeps the
+#                 band it finds.
+#   --row-height <px>  each row of sub agents that tall, the lead taking the rest of the group's
+#                 height (Desk). A run without it keeps the height the rows have, else shares the
+#                 height by weight. The lead gets no `min`: a second window showing the tab drops
+#                 a layout with one on a pane.
+#   --cols <n>    with --links: at most n sub agents side by side; more wrap into further rows of
+#                 even panes, each under its own band, a spine beside them for the trunk (Desk).
+#                 A run without it keeps the row width it finds.
+#   --fit-height <px>  with --links: the rows and their bands take at most this much (the rest of
+#                 the tab minus the lead's least height), so each row may get shorter.
 set -euo pipefail
 source "$(dirname "$(readlink -f "$0")")/omnia-lib.sh"
 
@@ -22,39 +41,94 @@ WATCH_CHECK_SECONDS=30
 
 # The lead's share of its group's height; its children's row gets the rest.
 LEAD_HEIGHT=0.5
+# The spine's width: the trunk runs down its middle, beside the sub agents' rows (Desk's SPINE_PX).
+SPINE_PX=24
+# --fit-height never makes a row shorter than this.
+MIN_ROW_PX=100
 
 # The lead's tab, rebuilt: the lead group is a column with ids from the lead, so a second run finds
 # it and gives the same document. Herdr counts a missing weight as 1.
 LAYOUT_JQ='
+# The terminal a block shows.
 def term: .content.terminal? // null;
+def is_kid: term as $t | $t != null and ($kids | index($t)) != null;
 def is_split: (.children? // null) != null;
 def group_id: "omnia-lead:\($lead)";
 def row_id: "omnia-kids:\($lead)";
+def links_id: "omnia-links:\($lead)";
+def strip_id: "omnia-strip:\($lead)";
+def rows_id: "omnia-rows:\($lead)";
+def spine_id: "omnia-spine:\($lead)";
+# A node of this lead with that id, or a numbered one (a row or band after the first: <id>/<k>...).
+def is_own($p): (.id? // "") | type == "string" and (. == $p or startswith("\($p)/"));
 def with_size($s): if $s == null then del(.size) else .size = $s end;
 # Only the tab that holds the lead pane changes.
 def has_lead: any(.. | objects; term == $lead);
-def lay_out:
+def lay_out($extra):
   # The row: children of the lead in this tab, in the order their panes appear, and any other pane
   # already in the lead group (rebuilding the group must not drop a pane).
   ([first(.. | objects | select(.id? == group_id)) | .. | objects | select(term != null and term != $lead) | .id]) as $in_group
   | ([.. | objects | select(term != null and term != $lead and
-     ((term as $t | $kids | index($t)) != null or (.id as $i | $in_group | index($i)) != null))]) as $kid_panes
+     (is_kid or (.id as $i | $in_group | index($i)) != null))]) as $here
+  # The new sub agent'"'"'s pane from another tab joins the row, unless it shows here already.
+  | ($here + ([$here[] | term] as $t | $extra | map(select(term as $e | $t | index($e) | not)))) as $kid_panes
   | (first(.. | objects | select(term == $lead))) as $lead_pane
-  # Keep a height the user dragged to in the lead group, else the default.
-  | (first(.. | objects | select(.id? == group_id) | .children | map(.size.weight // 1)) // [$lead_share, 1 - $lead_share]) as $heights
-  | ($lead_pane | del(.size)) as $bare_lead
-  | (if ($kid_panes | length) == 0 then $bare_lead
-     else {id: group_id, type: "column", children: [
-       ($bare_lead | .size = {weight: $heights[0]}),
-       {id: row_id, type: "row", size: {weight: $heights[1]},
-        children: ($kid_panes | map(.size = {weight: 1}))}]}
+  # Keep a height the user dragged to in the lead group (the links band has a fixed one), else the default.
+  | (first(.. | objects | select(.id? == group_id) | .children | map(select(.size.px? == null) | .size.weight // 1)) // [$lead_share, 1 - $lead_share]) as $heights
+  # Gaps and the links band: --gap and --links set them, else the lead group keeps its own.
+  | (first(.. | objects | select(.id? == group_id)) // null) as $old_group
+  | ([.. | objects | select(type == "object" and .type? == "row" and is_own(row_id))]) as $old_rows
+  | ($old_rows[0] // null) as $old_row
+  | (first(.. | objects | select(is_own(links_id))) // null) as $old_links
+  | (first(.. | objects | select(.id? == strip_id)) // null) as $old_strip
+  | (if $links_px != null then $links_px else ($old_links.size.px? // null) end) as $band
+  # The band is the gap between the lead and the row, so its lines meet both.
+  | (if $band != null then 0 elif $gap_px != null then $gap_px else ($old_group.gap? // null) end) as $gap
+  | (if $gap_px != null then $gap_px else ($old_row.gap? // null) end) as $kids_gap
+  | ($kid_panes | length) as $n
+  # With the band: as many rows as --cols needs (else the widest row it has), the panes shared out
+  # evenly, the first rows taking one more.
+  | ([if $cols != null then $cols elif ($old_rows | length) > 0 then ($old_rows | map(.children | length) | max) else $n end, 1] | max) as $per_row
+  | (if $band == null then 1 else ([(($n + $per_row - 1) / $per_row | floor), 1] | max) end) as $rows
+  | ([range(0; $rows)] | map(($n / $rows | floor) + (if . < ($n % $rows) then 1 else 0 end))) as $counts
+  | ([foreach $counts[] as $c (0; . + $c; . - $c)]) as $froms
+  # Each row'"'"'s height: --row-height, else the one it has (a drag); --fit-height caps the rows and
+  # bands together (the lead keeps the rest), never under MIN_ROW_PX a row.
+  | (if $band == null then (($old_row.size.px? // null) // $row_px)
+     else ($row_px // (if $old_strip.size.px? != null then ($old_strip.size.px / ([($old_rows | length), 1] | max) - $band) else null end)) end) as $row_base
+  | (if $row_base == null or $band == null or $fit_px == null then $row_base
+     else [[$row_base, (($fit_px / $rows | floor) - $band)] | min, $min_row] | max end) as $row_h
+  # del(.min): no lead keeps one (Herdr'"'"'s min on a pane makes a second window drop the layout),
+  # even one an earlier run gave it.
+  | ($lead_pane | del(.size) | del(.min)) as $bare_lead
+  | (if $n == 0 then $bare_lead
+     elif $band == null then {id: group_id, type: "column"} + (if $gap == null then {} else {gap: $gap} end) + {children: [
+       ($bare_lead | if $row_h == null then .size = {weight: $heights[0]} else .size = {weight: 1} end),
+       ({id: row_id, type: "row", size: (if $row_h == null then {weight: $heights[1]} else {px: $row_h} end)} + (if $kids_gap == null then {} else {gap: $kids_gap} end)
+        + {children: ($kid_panes | map(.size = {weight: 1}))})]}
+     # With the band: the lead, then the strip: the rows, each under its own band, and with two
+     # rows or more the spine beside them (the trunk down the side, a gh44-desk pane); a lone
+     # row has its band draw the line from the middle of the lead. Inside the strip nothing
+     # resizes, so every band and row keeps its share and the lines meet the panes; a drag on the
+     # lead resizes the strip as a whole. The spine and the bands never move: their grips sit on
+     # the edge of the lead, where a drag meant to resize the lead would carry one beside it.
+     else {id: group_id, type: "column", gap: 0, children: [
+       ($bare_lead | if $row_h == null then .size = {weight: $heights[0]} else .size = {weight: 1} end),
+       {id: strip_id, type: "row", resizable: false, gap: 0, size: (if $row_h == null then {weight: $heights[1]} else {px: ($rows * ($band + $row_h))} end), children: [
+         (if $rows < 2 then empty else {id: "\(spine_id)/\($counts | map(tostring) | join(","))", type: "block", movable: false, size: {px: $spine_px}, content: {mod: "gh44-desk", props: {part: "spine", lead: $lead, counts: $counts}}} end),
+         {id: rows_id, type: "column", resizable: false, gap: 0, size: {weight: 1}, children: [range(0; $rows) as $k | ($froms[$k]) as $f | ($counts[$k]) as $c
+           | {id: "\(links_id)/\($k)/\($f)/\($c)", type: "block", movable: false, size: {px: $band}, content: {mod: "gh44-desk", props: {part: "links", lead: $lead, row: $k, from: $f, count: $c}}},
+             ({id: (if $k == 0 then row_id else "\(row_id)/\($k)" end), type: "row", resizable: false, size: {weight: 1}} + (if $kids_gap == null then {} else {gap: $kids_gap} end)
+              + {children: ($kid_panes[$f:($f + $c)] | map(.size = {weight: 1}))})]}]}]}
      end) as $group
-  # Drop the old lead group and the children; the lead pane (or its old group) becomes $group.
+  # Drop the old lead group, the children and a stray links band; the lead pane (or its old group)
+  # becomes $group.
   | def place($is_root):
       if .id? == group_id or term == $lead then .size as $s | $group | with_size($s)
       else . end
-      | if term != null and (term as $t | $kids | index($t)) != null then null
+      | if is_kid then null
         elif .id? == group_id then .
+        elif is_own(links_id) or is_own(spine_id) or .id? == strip_id or .id? == rows_id then null
         elif is_split then
           (.children | map(place(false))) as $c
           | ($c | map(select(. != null))) as $kept
@@ -64,7 +138,25 @@ def lay_out:
             else .children = $kept end
         else . end;
     .root |= place(true);
-.spaces |= map(.tabs |= map(if (.root | has_lead) then lay_out else . end))'
+# The tree without the new sub agent'"'"'s terminal block; a split left with one child folds into it.
+def drop_moved:
+  def drop($is_root):
+    if .type? == "block" and $moved != null and .content.terminal? == $moved then (if $is_root then . else null end)
+    elif is_split then
+      (.children | map(drop(false)) | map(select(. != null))) as $kept
+      | if ($kept | length) == (.children | length) then .
+        elif ($kept | length) == 0 then (if $is_root then . else null end)
+        elif ($kept | length) == 1 and ($is_root | not) then .size as $s | $kept[0] | with_size($s)
+        else .children = $kept end
+    else . end;
+  drop(true);
+# The new sub agent'"'"'s terminal block in a tab that does not hold the lead (Herdr put it in the
+# focused tab): it moves into the lead'"'"'s tab. Not a tab'"'"'s only pane: it stays.
+(if $moved == null or ([.spaces[].tabs[] | select(.root | has_lead)] | length) == 0 then []
+ else [.spaces[].tabs[] | select((.root | has_lead) | not) | .root | select(is_split) | .. | objects
+   | select(.type? == "block" and .content.terminal? == $moved)] | .[0:1] end) as $extra
+| .spaces |= map(.tabs |= map(if (.root | has_lead) then lay_out($extra)
+    elif ($extra | length) > 0 then .root |= drop_moved else . end))'
 
 # core <method> <params>: one hc core call; prints its result, or fails with its error.
 core() {
@@ -84,8 +176,9 @@ has_pane() { jq -e --arg t "$2" 'any(.value | .. | objects; .content.terminal? =
 # lay_out <lead> [<address> <opened|ended>]: waits until that pane change is in the document, then
 # lays out the lead's tab. Retries when Herdr writes the document in between.
 lay_out() {
-  local lead=$1 address=${2:-} change=${3:-} kids doc version value i
+  local lead=$1 address=${2:-} change=${3:-} kids doc version value i moved=null
   kids=$(kids_of "$lead")
+  [ "$change" = opened ] && moved=$(jq -nc --arg a "$address" '$a')
   for ((i = 0; i < SETTLE_TRIES; i++)); do
     doc=$(core doc.get "{\"name\":\"$DOC\"}")
     case $change in
@@ -98,6 +191,9 @@ lay_out() {
   for ((i = 0; i < SETTLE_TRIES; i++)); do
     version=$(jq .version <<< "$doc")
     value=$(jq -c --arg lead "$lead" --argjson kids "$kids" --argjson lead_share "$LEAD_HEIGHT" \
+      --argjson gap_px "$GAP" --argjson links_px "$LINKS" --argjson row_px "$ROW_HEIGHT" \
+      --argjson cols "$COLS" --argjson fit_px "$FIT_HEIGHT" --argjson spine_px "$SPINE_PX" --argjson min_row "$MIN_ROW_PX" \
+      --argjson moved "$moved" \
       ".value | $LAYOUT_JQ" <<< "$doc")
     [ "$value" = "$(jq -c .value <<< "$doc")" ] && return 0
     core doc.set "$(jq -nc --arg n "$DOC" --argjson v "$version" --argjson value "$value" \
@@ -146,10 +242,38 @@ watch_row() {
 }
 
 is_watch=0
-case ${1:-} in
-  --watch) is_watch=1; shift ;;
-  -h | --help) print_help; exit 0 ;;
-esac
+GAP=null
+LINKS=null
+ROW_HEIGHT=null
+COLS=null
+FIT_HEIGHT=null
+while [ $# -gt 0 ]; do
+  case $1 in
+    --watch) is_watch=1; shift ;;
+    --gap)
+      need_value "$@"
+      [[ $2 =~ ^[0-9]+$ ]] || fail "--gap takes a number of px, like 8"
+      GAP=$2; shift 2 ;;
+    --links)
+      need_value "$@"
+      [[ $2 =~ ^[0-9]+$ ]] || fail "--links takes a number of px, like 24"
+      LINKS=$2; shift 2 ;;
+    --row-height)
+      need_value "$@"
+      [[ $2 =~ ^[0-9]+$ ]] || fail "--row-height takes a number of px, like 230"
+      ROW_HEIGHT=$2; shift 2 ;;
+    --cols)
+      need_value "$@"
+      [[ $2 =~ ^[1-9][0-9]*$ ]] || fail "--cols takes a number of panes, like 4"
+      COLS=$2; shift 2 ;;
+    --fit-height)
+      need_value "$@"
+      [[ $2 =~ ^[0-9]+$ ]] || fail "--fit-height takes a number of px, like 600"
+      FIT_HEIGHT=$2; shift 2 ;;
+    -h | --help) print_help; exit 0 ;;
+    *) break ;;
+  esac
+done
 [ $# -ge 1 ] && [ $# -le 2 ] || fail "give a lead, like t7 (see --help)"
 if [ "$is_watch" = 1 ]; then watch_row "$1"
 elif [ $# -eq 2 ]; then lay_out "$1" "$2" opened

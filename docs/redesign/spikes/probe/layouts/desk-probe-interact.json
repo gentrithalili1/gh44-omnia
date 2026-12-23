@@ -1,0 +1,49 @@
+{
+  "id": "root",
+  "type": "row",
+  "title": "desk-probe-interact",
+  "theme": { "light": "gh44-light", "dark": "gh44-dark" },
+  "titlebar": "none",
+  "traffic_lights": [16, 20],
+  "background": "chrome",
+  "gap": 8,
+  "padding": [36, 8],
+  "children": [
+    {
+      "id": "src-isl",
+      "type": "column",
+      "size": { "px": 300 },
+      "radius": 8,
+      "border": { "width": 1, "color": "border" },
+      "children": [
+        { "id": "src", "type": "block", "content": { "mod": "desk-probe", "props": { "part": "src" } } }
+      ]
+    },
+    {
+      "id": "work",
+      "type": "column",
+      "gap": 8,
+      "children": [
+        {
+          "id": "dst-isl",
+          "type": "column",
+          "radius": 8,
+          "border": { "width": 1, "color": "border" },
+          "children": [
+            { "id": "dst", "type": "block", "content": { "mod": "desk-probe", "props": { "part": "dst" } } }
+          ]
+        },
+        {
+          "id": "motion-isl",
+          "type": "column",
+          "size": { "px": 200 },
+          "radius": 8,
+          "border": { "width": 1, "color": "border" },
+          "children": [
+            { "id": "motion", "type": "block", "content": { "mod": "desk-probe", "props": { "part": "motion" } } }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Desk sidebar: status and agent icons</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="bar">
+  <h1>Status and agent icons</h1>
+  <div class="set" role="group" aria-label="View">
+    <button data-set="lens=spaces">By space</button><button data-set="lens=status">By status</button><button data-set="lens=lead">By leader</button><button data-set="lens=release">Release week</button>
+  </div>
+  <div class="set" role="group" aria-label="Theme"><button data-set="appearance=dark">Dark</button><button data-set="appearance=light">Light</button></div>
+  <div class="set" role="group" aria-label="Columns"><span>Show</span><button data-col-id="current">Current</button><button data-col-id="stock">A</button><button data-col-id="dots">B</button><button data-col-id="left">C</button></div>
+</header>
+<main id="pairs"></main>
+<footer class="keys">The columns share one state: click, fold, search and filter in any. Keys: 1 to 4 view, T theme, Esc closes a menu.</footer>
+<script type="module" src="app.js"></script>
+</body>
+</html>

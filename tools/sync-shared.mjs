@@ -2,8 +2,10 @@
 // and the files a Claude Code mod in claude-mods/ shares with a Herdr mod (CLAUDE_COPIES):
 // a mod can't import another mod's files. Edit the master, then run node tools/sync-shared.mjs
 // (sync.sh runs it too). A mod gets a file the first time by copying it in by hand.
-// tests/crew.test.js checks the copies match.
-import { readdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
+// tests/crew.test.js checks the copies match. Omnia Desk's lib/ copies (DESK_COPIES) are written
+// by this script, the first time too; tests/desk-lib-copies.test.js checks them.
+import { readdirSync, readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
+import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const MODS_DIR = fileURLToPath(new URL("../gh44-omnia/mods/", import.meta.url));
@@ -12,6 +14,23 @@ export const SHARED_FILES = ["crew.js", "crewIcon.js", "stores.js", "ranks.js", 
 // Files a Claude Code mod in claude-mods/ copies from a Herdr mod: [master, copy], from gh44-omnia/.
 export const CLAUDE_COPIES = [["mods/gh44-omnia/agent-session.js", "claude-mods/gh44-agent-session/hooks/agent-session.js"]];
 const ENTRY_DIR = fileURLToPath(new URL("../gh44-omnia/", import.meta.url));
+// Pure logic gh44-desk reuses (05 §3.1, Q2): [master, copy], both under gh44-omnia/mods/. Never
+// edit a copy: change the master, run this script, run the master's tests. Each master's own
+// relative imports are copied too, keeping the folder shape.
+export const DESK_COPIES = [
+  ...["leads", "closed", "ranks", "names", "newAgent", "triggers", "skills", "views", "stores", "requests", "agentLink", "crew", "handover"]
+    .map((name) => [`gh44-agents/${name}.js`, `gh44-desk/lib/agents/${name}.js`]),
+  ["gh44-running/running.js", "gh44-desk/lib/running/running.js"],
+  ...["spaceColors", "worktreeList", "machineNames", "spaceGit"].map((name) => [`gh44-spaces/${name}.js`, `gh44-desk/lib/spaces/${name}.js`]),
+  // machineNames.js imports ./stores.js; gh44-spaces' stores.js is itself a copy of gh44-agents'.
+  ["gh44-agents/stores.js", "gh44-desk/lib/spaces/stores.js"],
+  ...["diff", "blocks", "comments", "feedback", "agent"].map((name) => [`gh44-omnia/review/${name}.js`, `gh44-desk/lib/review/${name}.js`]),
+  ["gh44-omnia/context/transcript-read.js", "gh44-desk/lib/context/transcript-read.js"],
+  ["gh44-omnia/guards.js", "gh44-desk/lib/omnia/guards.js"],
+  ["gh44-omnia/repos-folder.js", "gh44-desk/lib/omnia/repos-folder.js"],
+  ["gh44-omnia/time.js", "gh44-desk/lib/omnia/time.js"],
+  ["gh44-omnia/worktree-path.js", "gh44-desk/lib/omnia/worktree-path.js"],
+];
 
 // The mods that carry a copy of file, master left out.
 /** @param {string} file @returns {string[]} */
@@ -37,4 +56,13 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     if (!isSame) writeFileSync(`${ENTRY_DIR}${copy}`, text);
     console.log(`${master}: ${isSame ? "copy matches" : `copied to ${copy}`}`);
   }
+  const deskChanged = DESK_COPIES.filter(([master, copy]) => {
+    const text = readFileSync(`${MODS_DIR}${master}`, "utf8");
+    const path = `${MODS_DIR}${copy}`;
+    if (existsSync(path) && readFileSync(path, "utf8") === text) return false;
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, text);
+    return true;
+  });
+  console.log(`gh44-desk/lib: ${deskChanged.length ? `copied ${deskChanged.map(([, copy]) => copy).join(", ")}` : "copies match"}`);
 }

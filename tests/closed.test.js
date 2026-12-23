@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { groupAgents } from "../gh44-omnia/mods/gh44-agents/groupAgents.js";
-import { getClosedModel, nestClosedGroups, formatClosedAgo, getReopenPlan, getReopenArgs, readClosedCandidates, getClosedSpaces, readReopenedAddress, getJustClosed, getLiveSession, isReopenBusy, getTeamSessions, getPendingTeam } from "../gh44-omnia/mods/gh44-agents/closed.js";
+import { getClosedModel, nestClosedGroups, formatClosedAgo, getReopenPlan, getReopenArgs, readClosedCandidates, getClosedSpaces, readReopenedAddress, getJustClosed, getLiveSession, isReopenBusy, getTeamSessions, getPendingTeam, getUntitledSessions, readSessionTitles, getRejoinPlan } from "../gh44-omnia/mods/gh44-agents/closed.js";
 
 const NOW = Date.UTC(2026, 11, 6, 12, 0, 0);
 const MINUTE = 60_000;
@@ -90,6 +90,30 @@ test("a row's name: its given name, else its hc name, else its tab's words; its 
     ["pr-2", "web", "sp1", "tb1", "/c/t2"],
     ["Test agent 2", "storefront", "sp1", "tb1", "/c/t3"],
   ]);
+});
+
+test("round 8 item 7: a sub agent reads <n> · <name>, a nameless agent its session's title, never a tab's number", () => {
+  const m = model([
+    closed("t1", { ago: 3 * MINUTE, name: "r7-sidebar", parent: "t9", labels: { "omnia.n": "1" } }),
+    closed("t2", { ago: 2 * MINUTE, where: "omnia-v2 / 1" }),
+    closed("t3", { ago: MINUTE, where: "omnia-v2 / 2" }),
+  ], { titles: { "s-t2": "Omnia redesign" } });
+  assert.deepEqual(m.agents.map((a) => a.name), ["Claude", "Omnia redesign", "1 · r7-sidebar"]);
+  assert.deepEqual(getUntitledSessions(m), ["s-t3", "s-t2"]);
+});
+
+test("round 8 item 7: a session Herdr revived keeps the name and number of its earlier terminal", () => {
+  const m = model([
+    closed("t1", { ago: 2 * HOUR, session: "a", name: "r7-terms", parent: "t9", labels: { "omnia.n": "5" } }),
+    closed("t2", { ago: MINUTE, session: "a", where: "omnia-v2 / 1" }),
+  ]);
+  assert.deepEqual(m.agents.map((a) => [a.address, a.name, a.hcName]), [["t2", "5 · r7-terms", "r7-terms"]]);
+  assert.deepEqual(getUntitledSessions(m), []);
+});
+
+test("session titles: a /rename wins over Claude's own, a broken line gives none", () => {
+  const text = ['a\t{"type":"custom-title","customTitle":"Checkout"}', 'b\t{"type":"ai-title","aiTitle":"Fix login"}', 'c\t{"type":"ai-ti', "", "d"].join("\n");
+  assert.deepEqual(readSessionTitles(text), { a: "Checkout", b: "Fix login" });
 });
 
 test("how long ago it closed, in its largest unit", () => {
@@ -273,4 +297,52 @@ test("Undo of a lead waits on the agents of its team not yet shown finished", ()
   assert.deepEqual(getPendingTeam({ team: ["a", "b", "c"], finished: new Set(["a", "x"]) }), ["b", "c"]);
   assert.deepEqual(getPendingTeam({ team: ["a"], finished: new Set(["a"]) }), []);
   assert.deepEqual(getPendingTeam({ team: [], finished: new Set() }), []);
+});
+
+// Round 9: Gentrit closed a lead; its sub agents ended with it and Herdr's Revive resumed some of
+// them on their own, out of the team. Restoring the lead takes the whole team back, numbered.
+const incident = () => model([
+  closed("t1", { ago: 3 * MINUTE, labels: { "omnia.role": "lead", "omnia.name": "Omnia Redesign!", "omnia.children": "18" } }),
+  closed("t2", { ago: 3 * MINUTE, parent: "t1", name: "clean-back", labels: { "omnia.n": "18" } }),
+  closed("t3", { ago: 3 * MINUTE, parent: "t1", name: "fast-switch", labels: { "omnia.n": "15" } }),
+  closed("t4", { ago: 3 * MINUTE, parent: "t1", name: "peek-on-hover", labels: { "omnia.n": "14" } }),
+  // Revive's: t3's session again in t30, no lead; t4's in t40, already put back under a live lead.
+  live("t30", { session: "s-t3" }),
+  live("t40", { session: "s-t4", labels: { "omnia.lead": "t9" } }),
+  live("t9"),
+]);
+
+test("round 9: Restore all brings each sub agent back numbered under the lead; a number never goes on one alone", () => {
+  const m = incident();
+  assert.deepEqual(addresses(m), ["t1", "t2"]);
+  const [lead, child] = getReopenPlan({ model: m, address: "t1", scope: "all", liveNames: [] });
+  assert.deepEqual(lead.labels, ["omnia.role=lead", "omnia.name=Omnia Redesign!", "omnia.children=18"]);
+  assert.deepEqual(child.labels, ["omnia.n=18"]);
+  const under = getReopenArgs({ step: child, placement: { space: "sp1", tab: "tb9" }, parent: "t50" }).join(" ");
+  assert.ok(under.includes("--parent t50 --label omnia.n=18"), under);
+  const alone = getReopenArgs({ step: child, placement: { space: "sp1", tab: "tb9" }, parent: null }).join(" ");
+  assert.ok(!alone.includes("omnia.n="), alone);
+});
+
+test("round 9: the sub agents Revive resumed out of the team go back under the restored lead, with their numbers", () => {
+  const m = incident();
+  assert.deepEqual(m.revived, [{ address: "t30", lead: "t1", n: "15" }]);
+  assert.deepEqual(getRejoinPlan({ model: m, address: "t1", scope: "all" }), [{ address: "t30", lead: "t1", labels: ["omnia.n=15"] }]);
+  assert.deepEqual(getRejoinPlan({ model: m, address: "t1", scope: "one" }), []);
+  assert.deepEqual(getRejoinPlan({ model: m, address: "t2", scope: "all" }), []);
+});
+
+test("round 9: a sub agent restored alone goes under its lead when that one runs, at its address or its restored one", () => {
+  const m = model([
+    closed("t1", { ago: 9 * MINUTE }),
+    closed("t2", { ago: 3 * MINUTE, parent: "t1", labels: { "omnia.n": "2" } }),
+    // t1's session restored as t70: t2's lead runs again.
+    live("t70", { session: "s-t1" }),
+  ]);
+  assert.deepEqual(addresses(m), ["t2"]);
+  const [step] = getReopenPlan({ model: m, address: "t2", scope: "one", liveNames: [] });
+  assert.equal(step.parent, null);
+  assert.equal(step.liveLead, "t70");
+  const running = model([closed("t2", { parent: "t1" }), live("t1")]);
+  assert.equal(getReopenPlan({ model: running, address: "t2", scope: "one", liveNames: [] })[0].liveLead, "t1");
 });

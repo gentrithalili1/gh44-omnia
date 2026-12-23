@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+<meta charset="utf-8">
+<title>New work: compose variants</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="../../comps/gh44.css">
+<link rel="stylesheet" href="../../comps/shared/base.css">
+<link rel="stylesheet" href="compose.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-x" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></symbol>
+    <symbol id="i-max" viewBox="0 0 16 16"><path d="M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5L9 7M2.5 13.5L7 9"/></symbol>
+    <symbol id="i-min" viewBox="0 0 16 16"><path d="M13.5 6.5h-4v-4M2.5 9.5h4v4M9.5 6.5L14 2M6.5 9.5L2 14"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></symbol>
+    <symbol id="i-draft" viewBox="0 0 16 16"><path d="M4 1.75h5.5L12.5 4.75v9.5h-8.5z"/><path d="M9.25 1.75v3.25h3.25M6.25 8.25h4M6.25 11h2.5"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 16 16"><path d="M2.75 4.25h10.5M6.25 4.25v-1.5h3.5v1.5M4.25 4.25l.6 9h6.3l.6-9"/></symbol>
+    <symbol id="i-laptop" viewBox="0 0 16 16"><path d="M3.25 4h9.5v6.25h-9.5zM1.75 12.5h12.5"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 16 16"><path d="M1.75 3.75h4.5l1.5 1.5h6.5v7.5H1.75z"/></symbol>
+    <symbol id="i-branch" viewBox="0 0 16 16"><circle cx="4.5" cy="3.5" r="1.5"/><circle cx="4.5" cy="12.5" r="1.5"/><circle cx="11.5" cy="5" r="1.5"/><path d="M4.5 5v6M11.5 6.5c0 3-7 2-7 4.5"/></symbol>
+    <symbol id="i-down" viewBox="0 0 16 16"><path d="M4.5 6.5L8 10l3.5-3.5"/></symbol>
+    <symbol id="i-pen" viewBox="0 0 16 16"><path d="M10.75 2.75l2.5 2.5-7.5 7.5h-2.5v-2.5z"/></symbol>
+    <symbol id="i-rail" viewBox="0 0 16 16"><path d="M2 2.75h12v10.5H2zM6 2.75v10.5"/></symbol>
+    <symbol id="i-check" viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 16 16"><path d="M2.5 4.5h6M11.5 4.5h2M2.5 11.5h2M7.5 11.5h6"/><circle cx="10" cy="4.5" r="1.5"/><circle cx="6" cy="11.5" r="1.5"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 16 16"><path d="M5.5 5.5h8v8h-8z"/><path d="M10.5 5.5v-3h-8v8h3"/></symbol>
+  </defs>
+</svg>
+
+<!-- The desk behind the dialog: a stand-in, dimmed while the dialog is open -->
+<div class="desk" id="desk">
+  <aside class="side">
+    <div class="side-brand">Omnia</div>
+    <button class="side-row side-new" id="sideNew" type="button">
+      <svg class="ico"><use href="#i-plus"/></svg><span>New work</span><kbd>⌘N</kbd>
+    </button>
+    <section class="side-drafts" id="sideDrafts" aria-label="Drafts">
+      <div class="side-h"><span>Drafts</span><b id="sideDraftCount">0</b></div>
+      <div id="sideDraftList"></div>
+    </section>
+    <div class="side-h"><span>Agents</span><b>6</b></div>
+    <div class="side-row"><span class="dot work"></span>Omnia redesign</div>
+    <div class="side-row in"><span class="dot done"></span>1 · audit</div>
+    <div class="side-row in"><span class="dot needs"></span>2 · clean-view</div>
+    <div class="side-row in"><span class="dot work"></span>3 · task-doc</div>
+    <div class="side-row"><span class="dot idle"></span>fix new-agent focus</div>
+    <div class="side-row"><span class="dot done"></span>address-review #171</div>
+  </aside>
+  <main class="pane">
+    <div class="pane-h"><b>Omnia redesign</b><span class="chip">Lead</span><span class="muted">4 children · omnia-v2</span></div>
+    <pre class="term">desk-shot-probe line 1
+desk-shot-probe line 2
+desk-shot-probe line 3
+<span class="muted">$</span> </pre>
+    <button class="btn reopen" id="reopen" type="button"><svg class="ico"><use href="#i-plus"/></svg>New work <kbd>⌘N</kbd></button>
+  </main>
+</div>
+
+<!-- The overlay: dims the desk; a click on it closes (or asks first) -->
+<div class="scrim" id="scrim" hidden></div>
+
+<div class="dlg" id="dlg" role="dialog" aria-modal="true" aria-labelledby="dlgTitle" hidden>
+  <div class="dlg-grid">
+    <!-- Drafts rail (variant B) -->
+    <nav class="rail" id="rail" aria-label="Drafts">
+      <div class="rail-h"><span>Drafts</span><button class="btn ghost sm" id="railNew" type="button"><svg class="ico"><use href="#i-plus"/></svg>New</button></div>
+      <div class="rail-list" id="railList"></div>
+    </nav>
+
+    <div class="main">
+      <header class="head">
+        <h2 id="dlgTitle" class="head-title">New work</h2>
+        <!-- Name in the head (name variant B) -->
+        <label class="head-name">
+          <span class="sr">Name</span>
+          <input id="nameHead" type="text" maxlength="60" autocomplete="off" spellcheck="false">
+          <svg class="ico pen"><use href="#i-pen"/></svg>
+        </label>
+        <span class="head-status" id="headStatus"></span>
+        <span class="spacer"></span>
+        <div class="seg widths" id="widthSeg" role="radiogroup" aria-label="Dialog width">
+          <button type="button" data-w="760" role="radio">S</button>
+          <button type="button" data-w="960" role="radio">M</button>
+          <button type="button" data-w="1200" role="radio">L</button>
+        </div>
+        <button class="btn ghost sm rail-toggle" id="railToggle" type="button" aria-label="Show drafts" title="Drafts"><svg class="ico"><use href="#i-rail"/></svg></button>
+        <div class="drafts-menu">
+          <button class="btn ghost sm" id="draftsBtn" type="button" aria-haspopup="menu" aria-expanded="false">
+            <svg class="ico"><use href="#i-draft"/></svg>Drafts <b id="draftCount">0</b>
+          </button>
+          <div class="menu" id="draftsMenu" role="menu" hidden></div>
+        </div>
+        <button class="btn ghost icon sm" id="fullBtnHead" type="button" aria-label="Full screen" title="Full screen  ⇧⌘F"><svg class="ico"><use href="#i-max"/></svg></button>
+        <button class="btn ghost icon sm" id="closeBtn" type="button" aria-label="Close" title="Close  esc"><svg class="ico"><use href="#i-x"/></svg></button>
+      </header>
+
+      <div class="body">
+        <!-- Name as a title line above the well (name variant A) -->
+        <label class="name-line">
+          <span class="sr">Name</span>
+          <input id="nameLine" type="text" maxlength="60" autocomplete="off" spellcheck="false">
+        </label>
+
+        <div class="well" id="well">
+          <!-- Name as a labelled row inside the well (name variant C) -->
+          <label class="name-row">
+            <span class="name-row-label">Name</span>
+            <input id="nameRow" type="text" maxlength="60" autocomplete="off" spellcheck="false">
+            <span class="name-row-opt">optional</span>
+          </label>
+          <div class="field-wrap" id="fieldWrap">
+            <textarea id="text" aria-label="What should the agent do?" placeholder="Fix the #171 review comments in the layout recipe" spellcheck="false"></textarea>
+          </div>
+          <div class="bar">
+            <button class="sq" type="button" title="Add context  ⌘K" aria-label="Add context"><svg class="ico"><use href="#i-plus"/></svg></button>
+            <button class="sq mono" type="button" title="Skills  /" aria-label="Skills">/</button>
+            <span class="spacer"></span>
+            <span class="count" id="count"></span>
+            <span class="bar-hint" id="barHint">↵ start · ⇧↵ new line</span>
+            <button class="btn ghost icon sm" id="fullBtn" type="button" aria-label="Full screen" title="Full screen  ⇧⌘F"><svg class="ico"><use href="#i-max"/></svg></button>
+          </div>
+          <div class="grip-y" id="gripY" title="Drag to set the field's height" aria-hidden="true"></div>
+        </div>
+      </div>
+
+      <div class="sentence">
+        <span class="pick"><svg class="ico"><use href="#i-laptop"/></svg>This computer<svg class="ico chev"><use href="#i-down"/></svg></span>
+        <span class="sep">/</span>
+        <span class="pick"><svg class="ico"><use href="#i-folder"/></svg><span id="pickWhere">gh44-omnia</span><svg class="ico chev"><use href="#i-down"/></svg></span>
+        <span class="sep">/</span>
+        <span class="pick checkout" id="checkout">
+          <svg class="ico act"><use href="#i-branch"/></svg>
+          <label class="branch" id="branchWrap"><span class="sr">New worktree branch</span><input id="branch" type="text" placeholder="branch name" autocomplete="off" spellcheck="false" aria-required="true" aria-describedby="branchErr"></label>
+          <span class="checkout-main" id="checkoutMain">main checkout</span>
+          <button type="button" class="chev-btn" id="checkoutBtn" aria-haspopup="menu" aria-label="Choose checkout"><svg class="ico chev"><use href="#i-down"/></svg></button>
+          <div class="menu checkout-menu" id="checkoutMenu" role="menu" hidden>
+            <button type="button" class="menu-row" role="menuitemradio" data-co="new">+ new worktree</button>
+            <button type="button" class="menu-row" role="menuitemradio" data-co="main">main checkout</button>
+          </div>
+        </span>
+        <span class="sep">→</span>
+        <span class="pick">Agent<svg class="ico chev"><use href="#i-down"/></svg></span>
+      </div>
+
+      <p class="branch-err" id="branchErr" role="alert" hidden>Name the new worktree's branch to start.</p>
+
+      <footer class="foot" id="foot">
+        <div class="foot-normal">
+          <button class="btn ghost" id="saveDraft" type="button"><svg class="ico"><use href="#i-draft"/></svg>Save draft <kbd>⌘S</kbd></button>
+          <span class="spacer"></span>
+          <button class="btn ghost" id="cancel" type="button">Cancel <kbd>esc</kbd></button>
+          <button class="btn primary" id="start" type="button">Start <kbd>↵</kbd></button>
+        </div>
+        <!-- Close confirm, inline (close variant A) -->
+        <div class="foot-confirm" role="alertdialog" aria-labelledby="confirmInlineText">
+          <span class="confirm-text" id="confirmInlineText">Close with an unsaved prompt?</span>
+          <span class="spacer"></span>
+          <button class="btn ghost danger" data-act="discard" type="button">Discard</button>
+          <button class="btn ghost" data-act="keep" type="button">Keep writing <kbd>esc</kbd></button>
+          <button class="btn primary" data-act="save" type="button">Save draft <kbd>↵</kbd></button>
+        </div>
+      </footer>
+    </div>
+  </div>
+
+  <!-- Width handles (width variant: drag) -->
+  <div class="grip-x l" data-side="-1" aria-hidden="true"></div>
+  <div class="grip-x r" data-side="1" aria-hidden="true"></div>
+  <div class="width-read" id="widthRead"></div>
+
+  <!-- Close confirm, as an alert over the dialog (close variant B) -->
+  <div class="alert-scrim" id="alertScrim" hidden>
+    <div class="alert" role="alertdialog" aria-labelledby="alertTitle" aria-describedby="alertBody">
+      <h3 id="alertTitle">Save this prompt as a draft?</h3>
+      <p id="alertBody">It stays in Drafts until you start it or delete it.</p>
+      <div class="alert-act">
+        <button class="btn ghost danger" data-act="discard" type="button">Discard</button>
+        <span class="spacer"></span>
+        <button class="btn ghost" data-act="keep" type="button">Keep writing</button>
+        <button class="btn primary" data-act="save" type="button">Save draft <kbd>↵</kbd></button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toasts" id="toasts" aria-live="polite"></div>
+
+<!-- The choices panel: pick a variant per decision -->
+<aside class="choices" id="choices" aria-label="Variants">
+  <div class="ch-h">
+    <svg class="ico"><use href="#i-sliders"/></svg><b>Variants</b>
+    <span class="spacer"></span>
+    <button class="btn ghost sm" id="chCollapse" type="button" aria-expanded="true">Hide</button>
+  </div>
+  <div class="ch-body" id="chBody"></div>
+  <div class="ch-foot">
+    <button class="btn ghost sm" id="chReset" type="button">Reset demo</button>
+    <span class="spacer"></span>
+    <button class="btn sm" id="chCopy" type="button"><svg class="ico"><use href="#i-copy"/></svg>Copy picks</button>
+  </div>
+</aside>
+
+<script src="compose.js"></script>
+</body>
+</html>

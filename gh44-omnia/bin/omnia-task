@@ -1,0 +1,101 @@
+#!/usr/bin/env node
+// omnia-task <command>: read and update the plan of this lead's task, the hc doc
+// omnia.task.<id> that Omnia Desk's Overview shows. A lead agent runs it from its own terminal; a
+// sub agent runs it on its lead's task. Changes land with compare-and-set, so the lead and Desk never
+// overwrite each other (a conflict reads again and retries, 3 times).
+import { spawnSync } from "node:child_process";
+import { homedir } from "node:os";
+import {
+  parseTaskArgs, updateTaskDoc, formatTaskDoc, getLeadAddress, getTaskId, resolveOwner, isChildNumber, getOpOwner, withOpOwner,
+  makeTaskId, TASK_LABEL,
+} from "../mods/gh44-desk/model/taskDoc.js";
+import { getTaskDocName } from "../mods/gh44-desk/store.js";
+
+const USAGE = `omnia-task <command>: the plan of this lead's task (hc doc omnia.task.<id>), shown in Omnia Desk.
+
+  init "<title>" ["<objective>"]           start the task (once), or rename it; labels this agent omnia.task
+  step add "<title>" [--owner <who>]       add a step to the plan
+  step <n> todo|working|needs|done|blocked  when a step starts or ends
+  step <n> --owner <who>                   give a step to someone
+  next "<text>"                            what happens next
+  decide "<question>" ["<answer>"]         record a decision (no answer: an open question for you)
+  block "<what>" [--from <who>]            add a blocker; unblock <n> removes it
+  show [--json]                            print the plan
+
+  <who>: a sub agent's number under you (3), its address (t44), "me", "you" (the person) or "none".
+  --task <id>: work on that task instead of this agent's (or its lead's).
+Prints "task <id> updated (v<version>)".`;
+
+const EXIT_FAILED = 1;
+// Before a retry after a version conflict: a random wait that grows, so colliding writers spread out.
+const RETRY_PAUSE_MS = 40;
+// Herdr and Claude Code run commands with a short PATH (omnia-lib.sh does the same).
+process.env.PATH = [`${homedir()}/.local/bin`, "/opt/homebrew/bin", "/usr/local/bin", process.env.PATH ?? ""].join(":");
+
+let nextId = 1;
+
+/** @param {number} attempt */
+const pause = (attempt) => new Promise((resolve) => setTimeout(resolve, Math.random() * RETRY_PAUSE_MS * attempt));
+
+// One JSON-RPC call through `hc connect`: one request line in, one response line out.
+/** @param {string} method @param {Record<string, unknown>} params */
+const rpc = async (method, params) => {
+  const request = { jsonrpc: "2.0", id: nextId++, method, params };
+  const run = spawnSync("hc", ["connect"], { input: `${JSON.stringify(request)}\n`, encoding: "utf8" });
+  if (run.error) throw new Error(`could not run hc: ${run.error.message}`);
+  const line = String(run.stdout ?? "").split("\n").find((l) => l.trim());
+  if (run.status !== 0 || !line) throw new Error(`hc connect failed (${run.status}): ${String(run.stderr ?? "").trim()}`);
+  const response = JSON.parse(line);
+  if (response.error) {
+    const error = new Error(`hc ${method}: ${response.error.message}`);
+    Object.assign(error, { kind: response.error.data?.kind });
+    throw error;
+  }
+  return response.result;
+};
+
+/** @param {string} terminal */
+const getTerminal = (terminal) => rpc("terminal.get", { terminal });
+
+const main = async () => {
+  const command = parseTaskArgs(process.argv.slice(2));
+  if (command.command === "help") {
+    console.log(USAGE);
+    return;
+  }
+  const actor = process.env.HC_TERMINAL_ID ?? "";
+  if (!actor && !command.task) throw new Error("run it from an agent in Herdr (no HC_TERMINAL_ID), or name the task with --task <id>");
+  const self = actor ? await getTerminal(actor) : null;
+  const leadAddress = self ? getLeadAddress(self) : null;
+  const lead = leadAddress && leadAddress !== self?.address ? await getTerminal(leadAddress) : self;
+  const found = getTaskId({ explicit: command.task, self, lead });
+
+  if (command.command === "show") {
+    if (!found) throw new Error('there is no task yet: start one with omnia-task init "<title>"');
+    const name = getTaskDocName(found);
+    const current = await rpc("doc.get", { name });
+    console.log(command.isJson ? JSON.stringify(current?.value ?? null, null, 2) : formatTaskDoc({ doc: current?.value ?? null, name, version: Number(current?.version ?? 0) }));
+    return;
+  }
+
+  let op = command.op;
+  if (!found && op.kind !== "init") throw new Error('there is no task yet: start one with omnia-task init "<title>"');
+  const id = found ?? makeTaskId({ terminal: actor, now: Date.now() });
+  // Used only when the doc does not exist yet (a new task, or a label whose doc was deleted).
+  const taskHolder = found ? lead : self;
+  if (op.kind === "init") op = { ...op, id, lead: taskHolder?.address || actor || "you", space: taskHolder?.labels?.["herdr.space"] ?? null };
+  const owner = getOpOwner(op);
+  const terminals = isChildNumber(owner) ? (await rpc("terminal.list", { all: false }))?.terminals ?? [] : [];
+  op = withOpOwner({ op, owner: resolveOwner({ owner, actor: actor || "you", lead: leadAddress ?? actor, terminals }) });
+
+  const name = getTaskDocName(id);
+  const { version, isNew } = await updateTaskDoc({ rpc, name, op, at: new Date().toISOString(), actor: actor || "you", pause });
+  // The lead carries its task, so Desk and its children find the doc.
+  if (!found) await rpc("terminal.label", { terminal: actor, labels: { [TASK_LABEL]: id } });
+  console.log(`task ${id} ${isNew ? "created" : "updated"} (v${version})`);
+};
+
+main().catch((error) => {
+  console.error(`omnia-task: ${error instanceof Error ? error.message : String(error)}`);
+  process.exit(EXIT_FAILED);
+});

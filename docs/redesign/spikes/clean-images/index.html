@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Images in Clean: variants</title>
+<meta name="description" content="How Omnia Desk's Clean view shows images pasted into a prompt, and the full-screen viewer a click opens.">
+<link rel="stylesheet" href="../clean-input/gh44.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="top-text">
+    <h1>Images in Clean</h1>
+    <p>Today a prompt with a pasted image shows its path, <code>[Image #1: /var/folders/…/image-1.png]</code>, and the line that tells Claude to open it. Here the prompt shows the picture, and a click opens it full screen. Pick a variant, a case and where the viewer opens, then click an image or a chip.</p>
+  </div>
+  <nav class="pickers" aria-label="Variant, case and viewer">
+    <div class="picker" role="tablist" aria-label="Variant" id="variants"></div>
+    <div class="picker" role="tablist" aria-label="Case" id="cases"></div>
+    <div class="picker" role="tablist" aria-label="Viewer" id="scopes"></div>
+  </nav>
+</header>
+
+<main class="stage">
+  <section class="desk" id="desk" aria-label="Desk window">
+    <aside class="side" aria-hidden="true">
+      <div class="side-row"><span class="dot lead"></span>Omnia redesign</div>
+      <div class="side-row on"><span class="dot working"></span>2 · clean-view</div>
+      <div class="side-row"><span class="dot"></span>3 · task-doc</div>
+      <div class="side-row"><span class="dot"></span>4 · directions</div>
+    </aside>
+    <section class="pane" id="pane" aria-label="Clean view of 2 · clean-view">
+      <div class="pane-head">
+        <span class="g" aria-hidden="true"></span>
+        <b>2 · clean-view</b>
+        <span class="meta">gh44-omnia · omnia-v2 · 61k ctx</span>
+        <span class="spacer"></span>
+        <div class="switch" aria-hidden="true"><span>Terminal</span><span class="on">Clean</span></div>
+      </div>
+      <div class="tx" id="tx"></div>
+      <div class="in" id="in"></div>
+    </section>
+    <div class="viewer" id="viewer" role="dialog" aria-modal="true" aria-labelledby="v-title" hidden></div>
+  </section>
+
+  <aside class="notes">
+    <section>
+      <h2 id="note-title"></h2>
+      <p id="note-lead"></p>
+      <ul id="note-points"></ul>
+    </section>
+    <section>
+      <h2>Viewer keys</h2>
+      <dl class="keys">
+        <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Previous, next image of the prompt</dd>
+        <dt><kbd>space</kbd></dt><dd>Fit or actual size (click the image does the same)</dd>
+        <dt><kbd>⌘C</kbd></dt><dd>Copy the image</dd>
+        <dt><kbd>⌘O</kbd></dt><dd>Open in Preview</dd>
+        <dt><kbd>esc</kbd></dt><dd>Close, focus back on what opened it</dd>
+      </dl>
+    </section>
+    <section>
+      <h2>Building it</h2>
+      <ul>
+        <li>GPUI's <code>image(path)</code> draws a PNG from the app's own folder, as avatars do: Desk copies each prompt image there once, keyed by its file.</li>
+        <li>The text loses its paths and the "Each [Image #n: path]…" line; each <code>[Image #n]</code> becomes New work's chip.</li>
+        <li>An image pasted in Terminal comes as data in the transcript: Desk writes it out the same way, so both show.</li>
+        <li>Pasted images live a day (the sweep). After that the thumbnail says so, and there is no viewer.</li>
+        <li>The input's image chip opens the same viewer, not Finder.</li>
+      </ul>
+    </section>
+  </aside>
+</main>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="spike.js"></script>
+</body>
+</html>

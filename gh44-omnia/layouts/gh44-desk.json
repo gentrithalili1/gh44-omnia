@@ -1,0 +1,216 @@
+{
+  "id": "root",
+  "type": "row",
+  "floating": [
+    {
+      "id": "toasts",
+      "content": { "mod": "gh44-toasts" },
+      "edge": "top",
+      "align": "end"
+    }
+  ],
+  "toast": "gh44-toasts",
+  "title": "Omnia Desk",
+  "theme": {
+    "light": "gh44-light",
+    "dark": "gh44-dark"
+  },
+  "titlebar": "none",
+  "traffic_lights": [15, 12],
+  "link_handlers": ["gh44-desk"],
+  "terminal_menu": "gh44-desk",
+  "background": "chrome",
+  "terminal_padding": [6, 18],
+  "divider": {
+    "width": 1,
+    "color": "hover",
+    "hover": "ansi5",
+    "active": "ansi5"
+  },
+  "children": [
+    {
+      "id": "side",
+      "type": "stack",
+      "size": { "px": 272 },
+      "min": 70,
+      "max": 480,
+      "active": "sidebar",
+      "children": [
+        {
+          "id": "sidebar",
+          "type": "column",
+          "children": [
+            {
+              "id": "sidehead",
+              "type": "block",
+              "size": { "px": 40 },
+              "window_drag": true,
+              "content": { "mod": "gh44-desk", "props": { "part": "sidehead" } }
+            },
+            {
+              "id": "sidebar-list",
+              "type": "block",
+              "content": { "mod": "gh44-desk", "props": { "part": "sidebar" } }
+            },
+            {
+              "id": "sidefoot",
+              "type": "block",
+              "size": { "px": 32 },
+              "content": { "mod": "sheet-side", "props": { "part": "foot" } }
+            }
+          ]
+        },
+        {
+          "id": "rail",
+          "type": "column",
+          "children": [
+            {
+              "id": "railhead",
+              "type": "block",
+              "size": { "px": 40 },
+              "window_drag": true,
+              "content": { "mod": "gh44-desk", "props": { "part": "sidehead", "variant": "rail" } }
+            },
+            {
+              "id": "rail-list",
+              "type": "block",
+              "content": { "mod": "gh44-desk", "props": { "part": "rail" } }
+            },
+            {
+              "id": "railfoot",
+              "type": "block",
+              "size": { "px": 32 },
+              "content": { "mod": "gh44-desk", "props": { "part": "railfoot" } }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "work",
+      "type": "column",
+      "children": [
+        {
+          "id": "tabrow",
+          "type": "block",
+          "size": { "px": 40 },
+          "window_drag": true,
+          "content": { "mod": "gh44-desk", "props": { "part": "tabrow" } }
+        },
+        {
+          "id": "desk",
+          "type": "row",
+          "gap": 8,
+          "padding": [0, 8],
+          "divider": {
+            "width": 1,
+            "color": "#00000000",
+            "hover": "ansi5",
+            "active": "ansi5"
+          },
+          "children": [
+            {
+              "id": "canvas",
+              "type": "column",
+              "size": {
+                "weight": 1
+              },
+              "children": [
+                {
+                  "id": "stagehead",
+                  "type": "block",
+                  "size": {
+                    "px": 40
+                  },
+                  "hidden": true,
+                  "content": {
+                    "mod": "gh44-desk",
+                    "props": {
+                      "part": "stagehead"
+                    }
+                  }
+                },
+                {
+                  "id": "stage-body",
+                  "type": "stack",
+                  "size": {
+                    "weight": 1
+                  },
+                  "hidden": false,
+                  "active": "term",
+                  "children": [
+                    {
+                      "id": "term",
+                      "type": "block",
+                      "background": "border",
+                      "content": {
+                        "tab": "active",
+                        "pane": {
+                          "gap": 1,
+                          "background": "background",
+                          "focus_lone": false,
+                          "veil": 0.15,
+                          "lone": true,
+                          "header": {
+                            "content": {
+                              "mod": "gh44-desk"
+                            },
+                            "height": 40
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "id": "solo",
+                      "type": "block",
+                      "background": "border",
+                      "content": { "mod": "gh44-desk", "props": { "part": "empty" } }
+                    }
+                  ]
+                },
+                {
+                  "id": "empty",
+                  "type": "block",
+                  "size": {
+                    "weight": 1
+                  },
+                  "hidden": true,
+                  "content": {
+                    "mod": "gh44-desk",
+                    "props": {
+                      "part": "empty"
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "status",
+          "type": "block",
+          "size": { "px": 32 },
+          "content": { "mod": "gh44-desk", "props": { "part": "status" } }
+        }
+      ]
+    }
+  ],
+  "options": {
+    "pane_gaps": {
+      "kind": "choice",
+      "label": "Pane gaps",
+      "description": "Space between the panes on the stage, each a rounded window of its own, the one with the keyboard lined in lavender. Under a lead, its sub agents sit a band lower, with a line from the lead to each.",
+      "default": "8",
+      "choices": [
+        { "value": "4", "label": "4" },
+        { "value": "8", "label": "8" },
+        { "value": "12", "label": "12" }
+      ],
+      "set": {
+        "4": { "term": { "background": "chrome", "content": { "pane": { "gap": 4, "radius": 8, "border": { "width": 1, "color": "chrome" }, "focus": { "width": 1, "color": "ansi5" } } } } },
+        "8": { "term": { "background": "chrome", "content": { "pane": { "gap": 8, "radius": 8, "border": { "width": 1, "color": "chrome" }, "focus": { "width": 1, "color": "ansi5" } } } } },
+        "12": { "term": { "background": "chrome", "content": { "pane": { "gap": 12, "radius": 10, "border": { "width": 1, "color": "chrome" }, "focus": { "width": 1, "color": "ansi5" } } } } }
+      }
+    }
+  }
+}

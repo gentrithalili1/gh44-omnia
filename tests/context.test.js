@@ -799,7 +799,7 @@ test("toToolActivity says a call plainly: edits, reads, searches, tests, command
 test("toToolActivity: hc wait, sleep, sub-agents and background reads are waits; AskUserQuestion asks you", () => {
   assert.deepEqual(toToolActivity({ name: "Bash", input: { command: "hc wait --children any" }, children: ["omnia-rule-hook"] }),
     { activity: "waiting", text: "Waiting on omnia-rule-hook" });
-  assert.deepEqual(toToolActivity({ name: "Bash", input: { command: "hc wait --children all" }, children: [] }), { activity: "waiting", text: "Waiting on child agents" });
+  assert.deepEqual(toToolActivity({ name: "Bash", input: { command: "hc wait --children all" }, children: [] }), { activity: "waiting", text: "Waiting on sub agents" });
   assert.deepEqual(toToolActivity({ name: "Bash", input: { command: "sleep 30" }, children: [] }), { activity: "waiting", text: "Waiting" });
   assert.deepEqual(toToolActivity({ name: "Agent", input: { description: "Find the poll loop" }, children: [] }), { activity: "waiting", text: "Waiting on agent: Find the poll loop" });
   assert.deepEqual(toToolActivity({ name: "TaskOutput", input: {}, children: [] }), { activity: "waiting", text: "Waiting on a background task" });

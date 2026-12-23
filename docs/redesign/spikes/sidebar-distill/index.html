@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Desk sidebar: current and proposed</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="bar">
+  <h1>Desk sidebar</h1>
+  <div class="set" role="group" aria-label="View">
+    <button data-set="lens=spaces">By space</button><button data-set="lens=status">By status</button><button data-set="lens=lead">By leader</button><button data-set="lens=release">Release week</button><button data-set="lens=all">All four</button>
+  </div>
+  <div class="set" role="group" aria-label="Theme"><button data-set="appearance=dark">Dark</button><button data-set="appearance=light">Light</button></div>
+  <div class="set" role="group" aria-label="New work button"><span>New work</span><button data-set="newWork=solid">Solid</button><button data-set="newWork=tint">Tint</button></div>
+  <div class="set" role="group" aria-label="Show a state"><span>Show</span><button data-demo="rest">Rest</button><button data-demo="filter">Filter menu</button><button data-demo="filtered">Filtered</button><button data-demo="closed">Closed</button><button data-demo="view">View menu</button></div>
+  <div class="set"><button data-set="isGrid=1">Alignment grid</button></div>
+</header>
+<main id="pairs"></main>
+<footer class="keys">Both columns share one state: click, fold, search and filter in either. Keys: 1 to 4 view, T theme, G grid, Esc closes a menu.</footer>
+<script type="module" src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,36 @@
+// Putting an agent on the stage (05 slice 1.2, Q4, spike C4): open or show its team's tab with it
+// as the stage member (omnia.desk.tabs, .active), then show it with agent.focus: the stage's tab
+// block follows the window's selected tab (round 4), a paneless agent's block the focused agent.
+// A paned agent also takes the keyboard through its pane. Stage shows its team's panes, each with
+// its own head (round 6).
+// In demo mode nothing reaches Herdr: demo addresses are the comp's ids, not real terminals.
+import { run, checking } from "herdr";
+import { openTeam } from "../model/tabs.js";
+import { getMember } from "../model/world.js";
+import { readStore, writeStore } from "./shared.js";
+import { isDemo, readWorld } from "./live.js";
+import { syncCanvas } from "./canvas.js";
+import { markSeenNow } from "./seen.js";
+import { readMemberPane } from "./paneMember.js";
+
+/** @typedef {{ status: "shown", root: string } | { status: "unknown" }} StageOutcome */
+
+/** @param {{ id: string }} params @returns {StageOutcome} */
+export const putOnStage = ({ id }) => {
+  const world = readWorld();
+  const member = getMember({ world, id });
+  if (!member) return { status: "unknown" };
+  const next = openTeam({ tabs: readStore("tabs"), active: readStore("active"), root: member.root, focus: member.id });
+  writeStore({ name: "tabs", value: next.tabs });
+  writeStore({ name: "active", value: next.active });
+  // Opening an agent clears its not-seen dot (slice 2.2).
+  markSeenNow({ ids: [member.id] });
+  // The stage island first: agent.focus does not stick while it is hidden (io/canvas.js).
+  syncCanvas({ hasTab: true });
+  if (!isDemo() && !checking()) {
+    run("agent.focus", { terminal: member.id });
+    const pane = readMemberPane({ member });
+    if (pane) run("pane.focus", { pane });
+  }
+  return { status: "shown", root: member.root };
+};

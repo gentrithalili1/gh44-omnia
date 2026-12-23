@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Omnia directions</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="gh44.css">
+<link rel="stylesheet" href="shared/base.css">
+<style>
+  body { display: grid; grid-template-rows: 44px 1fr; height: 100vh; background: var(--gh44-bg-subtle); }
+  .bar { display: flex; align-items: center; gap: var(--s5); padding: 0 var(--s5); border-bottom: 1px solid var(--gh44-border); background: var(--gh44-bg-subtle); }
+  .bar h1 { font-size: var(--o-base); font-weight: 600; margin: 0; display: flex; align-items: center; gap: var(--s3); }
+  .bar h1 svg { width: 18px; height: 18px; }
+  .bar .sub { font-size: var(--o-sm); color: var(--gh44-fg-subtle); }
+  .bar .spacer { flex: 1; }
+  .seg button { height: 26px; padding: 0 var(--s5); font-size: var(--o-sm); }
+  .seg button kbd { margin-left: var(--s2); }
+  .stage { position: relative; min-height: 0; overflow: hidden; }
+  iframe { width: 100%; height: 100%; border: 0; display: block; background: var(--gh44-bg); }
+  .notes {
+    position: absolute; top: 0; right: 0; bottom: 0; width: 340px; transform: translateX(100%); visibility: hidden;
+    border-left: 1px solid var(--gh44-border); background: var(--gh44-bg-subtle); display: flex; flex-direction: column;
+    box-shadow: -12px 0 32px rgb(0 0 0 / 0.25); transition: transform var(--t-base) var(--ease), visibility var(--t-base);
+  }
+  .stage.notes-open .notes { transform: none; visibility: visible; transition: transform var(--t-base) var(--ease), visibility 0s; }
+  .notes-in { padding: var(--s6); display: flex; flex-direction: column; gap: var(--s4); height: 100%; min-width: 340px; }
+  .notes h2 { margin: 0; font-size: var(--o-base); font-weight: 600; }
+  .notes p { margin: 0; font-size: var(--o-sm); color: var(--gh44-fg-subtle); line-height: 1.5; }
+  .notes textarea {
+    flex: 1; resize: none; border: 1px solid var(--gh44-border); border-radius: var(--r-md); background: var(--gh44-bg);
+    padding: var(--s4) var(--s5); font-size: var(--o-base); line-height: 1.55; outline: none;
+  }
+  .notes textarea:focus { border-color: var(--o-focus); }
+  .notes .saved { font-size: var(--o-xs); color: var(--gh44-fg-subtle); min-height: 1em; }
+  .keys { font-size: var(--o-xs); color: var(--gh44-fg-subtle); line-height: 1.7; border-top: 1px solid var(--gh44-border-subtle); padding-top: var(--s4); }
+  .keys kbd { color: var(--gh44-fg-muted); }
+</style>
+</head>
+<body>
+<header class="bar">
+  <h1>
+    <svg viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="4.6" fill="var(--o-brand)"/><ellipse cx="9" cy="9" rx="8" ry="3.2" fill="none" stroke="var(--o-brand)" stroke-width="1.2" transform="rotate(-22 9 9)"/></svg>
+    Omnia directions
+  </h1>
+  <span class="sub" id="sub"></span>
+  <div class="seg" role="group" aria-label="Direction">
+    <button data-dir="a" aria-pressed="true">A · Roster <kbd>1</kbd></button>
+    <button data-dir="b" aria-pressed="false">B · Desk <kbd>2</kbd></button>
+  </div>
+  <span class="spacer"></span>
+  <span class="synthetic">Synthetic data</span>
+  <button class="btn ghost" id="themeBtn" aria-label="Toggle light and dark"></button>
+  <button class="btn" id="notesBtn" aria-pressed="false"></button>
+  <a class="btn ghost" id="openBtn" href="direction-a.html" target="_blank" rel="noopener">Open alone</a>
+</header>
+<div class="stage" id="stage">
+  <iframe id="frame" title="Omnia direction" src="direction-a.html"></iframe>
+  <aside class="notes" aria-label="Notes">
+    <div class="notes-in">
+      <h2 id="notesTitle">Notes on A · Roster</h2>
+      <p>Saved in this browser (localStorage) as you type, one note per direction.</p>
+      <textarea id="notes" aria-label="Notes"></textarea>
+      <div class="saved" id="saved" aria-live="polite"></div>
+      <div class="keys">
+        <kbd>1</kbd> <kbd>2</kbd> switch direction · <kbd>⌘⇧N</kbd> new work · <kbd>⌘\</kbd> clean mode · <kbd>⌘K</kbd> jump · <kbd>⌘⇧O</kbd> overview · <kbd>⌘⇧D</kbd> changes · <kbd>⌘⇧A</kbd> next needs you. If the browser takes a ⌘ key, use ⌃.
+      </div>
+    </div>
+  </aside>
+</div>
+<script>
+(function () {
+  const NAMES = { a: "A · Roster", b: "B · Desk" };
+  const SUBS = { a: "Everything in view: roster left, terminal center, task right", b: "One team in view: a tab per team, the member you talk to on stage, the rest as live tiles" };
+  const frame = document.getElementById("frame");
+  const notes = document.getElementById("notes");
+  const saved = document.getElementById("saved");
+  let dir = localStorage.getItem("omnia-decision.dir") || "a";
+  let theme = localStorage.getItem("omnia-decision.theme") || "dark";
+  let notesOpen = localStorage.getItem("omnia-decision.notesOpen") === "1";
+
+  const ico = (p) => '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true">' + p + "</svg>";
+  document.getElementById("themeBtn").innerHTML = ico('<circle cx="8" cy="8" r="5.5"/><path d="M8 2.5v11a5.5 5.5 0 0 0 0-11z" fill="currentColor"/>');
+
+  function applyTheme() {
+    document.documentElement.className = theme;
+    localStorage.setItem("omnia-decision.theme", theme);
+    if (frame.contentWindow) frame.contentWindow.postMessage({ omnia: "theme", value: theme }, "*");
+  }
+
+  function setDir(d, focusFrame) {
+    dir = d;
+    localStorage.setItem("omnia-decision.dir", d);
+    const src = "direction-" + d + ".html";
+    if (!frame.src.endsWith(src)) frame.src = src;
+    document.getElementById("openBtn").href = src;
+    document.querySelectorAll("[data-dir]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.dir === d));
+    document.getElementById("sub").textContent = SUBS[d];
+    document.getElementById("notesTitle").textContent = "Notes on " + NAMES[d];
+    notes.value = localStorage.getItem("omnia-decision.notes." + d) || "";
+    notes.placeholder = "What works in " + NAMES[d] + "? What would you change?";
+    saved.textContent = "";
+    if (focusFrame) frame.addEventListener("load", () => frame.focus(), { once: true });
+  }
+
+  function setNotes(open) {
+    notesOpen = open;
+    localStorage.setItem("omnia-decision.notesOpen", open ? "1" : "0");
+    document.getElementById("stage").classList.toggle("notes-open", open);
+    const b = document.getElementById("notesBtn");
+    b.setAttribute("aria-pressed", open);
+    b.textContent = open ? "Hide notes" : "Notes";
+  }
+
+  let t;
+  notes.addEventListener("input", function () {
+    localStorage.setItem("omnia-decision.notes." + dir, notes.value);
+    clearTimeout(t);
+    saved.textContent = "Saving…";
+    t = setTimeout(() => { saved.textContent = "Saved"; }, 300);
+  });
+
+  document.querySelectorAll("[data-dir]").forEach((b) => b.addEventListener("click", () => setDir(b.dataset.dir, true)));
+  document.getElementById("themeBtn").addEventListener("click", () => { theme = theme === "dark" ? "light" : "dark"; applyTheme(); });
+  document.getElementById("notesBtn").addEventListener("click", () => { setNotes(!notesOpen); if (notesOpen) notes.focus(); });
+  frame.addEventListener("load", applyTheme);
+
+  window.addEventListener("message", function (e) {
+    if (e.data && e.data.omnia === "switch") setDir(e.data.to, true);
+  });
+  document.addEventListener("keydown", function (e) {
+    if (e.target.tagName === "TEXTAREA" || e.target.tagName === "INPUT" || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === "1") setDir("a", true);
+    if (e.key === "2") setDir("b", true);
+  });
+
+  setNotes(notesOpen);
+  setDir(dir);
+  applyTheme();
+})();
+</script>
+</body>
+</html>

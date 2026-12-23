@@ -1,0 +1,492 @@
+{
+ "renders": 9,
+ "results": {
+  "terminalKeys": [
+   "address",
+   "argv",
+   "cols",
+   "created_ms",
+   "cwd",
+   "die_with_parent",
+   "exit_code",
+   "finished_ms",
+   "foreground",
+   "identity",
+   "keep",
+   "labels",
+   "name",
+   "notify",
+   "parent",
+   "pid",
+   "program",
+   "reason",
+   "records",
+   "report",
+   "reported",
+   "rm",
+   "rows",
+   "screen",
+   "selection",
+   "signal",
+   "state",
+   "status",
+   "status_ms",
+   "template",
+   "title",
+   "turn"
+  ],
+  "c5": {
+   "themeKeys": [
+    "accent",
+    "accent_foreground",
+    "background",
+    "blocked",
+    "border",
+    "canvas",
+    "chrome",
+    "cursor",
+    "dim",
+    "done",
+    "foreground",
+    "hover",
+    "idle",
+    "input",
+    "muted",
+    "popover",
+    "raised",
+    "ring",
+    "selected",
+    "selection",
+    "solid",
+    "solid_foreground",
+    "surface",
+    "terminal_foreground",
+    "unknown",
+    "working"
+   ],
+   "needs_you": null,
+   "probeThemeNeedsYou": "#ff00aa",
+   "probeThemeKeys": [
+    "accent",
+    "accent_foreground",
+    "background",
+    "blocked",
+    "border",
+    "canvas",
+    "chrome",
+    "cursor",
+    "dim",
+    "done",
+    "foreground",
+    "hover",
+    "idle",
+    "input",
+    "muted",
+    "needs_you",
+    "popover",
+    "raised",
+    "ring",
+    "selected",
+    "selection",
+    "solid",
+    "solid_foreground",
+    "surface",
+    "terminal_foreground",
+    "unknown",
+    "working"
+   ]
+  },
+  "execTrue": {
+   "median": 20,
+   "all": [
+    21,
+    20,
+    19,
+    20,
+    18
+   ]
+  },
+  "hcLs": {
+   "median": 18,
+   "all": [
+    18,
+    19,
+    18,
+    18,
+    19
+   ]
+  },
+  "hcConnectDocGet": {
+   "median": 33,
+   "all": [
+    33,
+    36,
+    31,
+    30,
+    35
+   ]
+  },
+  "hcConnectSample": "{\"id\":1,\"jsonrpc\":\"2.0\",\"result\":{\"value\":{\"n\":99},\"version\":8}}",
+  "execTrueDuringWait": {
+   "median": 17,
+   "all": [
+    20,
+    16,
+    17,
+    19,
+    15
+   ]
+  },
+  "docWaitStartedAt": 1797732775468,
+  "docWait": {
+   "returnedAt": 1797732795517,
+   "afterMs": 20049,
+   "code": 2,
+   "stdout": ""
+  }
+ },
+ "log": [
+  {
+   "at": 1797732775088,
+   "watched": [
+    {
+     "address": "t13f",
+     "name": "desk-c10-fake",
+     "agent": null,
+     "terminal": {
+      "status": "done",
+      "report": {
+       "app": "probe",
+       "state": "done"
+      },
+      "report_label": "blocked"
+     }
+    },
+    {
+     "address": "t13g",
+     "name": "desk-c10-perm",
+     "agent": null,
+     "terminal": {
+      "status": "blocked",
+      "report": {
+       "app": "claude-code",
+       "kind": "permission",
+       "msg": "approve Bash: touch /private/tmp/claude-501/s/866967745467/scratchpad/c10-perm-$RANDOM.txt",
+       "state": "blocked"
+      },
+      "report_label": null
+     }
+    },
+    {
+     "address": "t13h",
+     "name": "desk-c10-ask",
+     "agent": null,
+     "terminal": {
+      "status": "blocked",
+      "report": {
+       "app": "claude-code",
+       "kind": "question",
+       "msg": "answer: Which color do you prefer? (Red · Blue)",
+       "state": "blocked"
+      },
+      "report_label": null
+     }
+    }
+   ]
+  },
+  {
+   "at": 1797732778304,
+   "watched": [
+    {
+     "address": "t13f",
+     "name": "desk-c10-fake",
+     "agent": null,
+     "terminal": {
+      "status": "working",
+      "report": {
+       "app": "probe",
+       "msg": "Reading files",
+       "state": "working"
+      },
+      "report_label": "blocked"
+     }
+    },
+    {
+     "address": "t13g",
+     "name": "desk-c10-perm",
+     "agent": null,
+     "terminal": {
+      "status": "blocked",
+      "report": {
+       "app": "claude-code",
+       "kind": "permission",
+       "msg": "approve Bash: touch /private/tmp/claude-501/s/866967745467/scratchpad/c10-perm-$RANDOM.txt",
+       "state": "blocked"
+      },
+      "report_label": null
+     }
+    },
+    {
+     "address": "t13h",
+     "name": "desk-c10-ask",
+     "agent": null,
+     "terminal": {
+      "status": "blocked",
+      "report": {
+       "app": "claude-code",
+       "kind": "question",
+       "msg": "answer: Which color do you prefer? (Red · Blue)",
+       "state": "blocked"
+      },
+      "report_label": null
+     }
+    }
+   ]
+  },
+  {
+   "at": 1797732779838,
+   "watched": [
+    {
+     "address": "t13f",
+     "name": "desk-c10-fake",
+     "agent": null,
+     "terminal": {
+      "status": "working",
+      "report": {
+       "app": "probe",
+       "msg": "Editing desk.js",
+       "state": "working"
+      },
+      "report_label": "blocked"
+     }
+    },
+    {
+     "address": "t13g",
+     "name": "desk-c10-perm",
+     "agent": null,
+     "terminal": {
+      "status": "blocked",
+      "report": {
+       "app": "claude-code",
+       "kind": "permission",
+       "msg": "approve Bash: touch /private/tmp/claude-501/s/866967745467/scratchpad/c10-perm-$RANDOM.txt",
+       "state": "blocked"
+      },
+      "report_label": null
+     }
+    },
+    {
+     "address": "t13h",
+     "name": "desk-c10-ask",
+     "agent": null,
+     "terminal": {
+      "status": "blocked",
+      "report": {
+       "app": "claude-code",
+       "kind": "question",
+       "msg": "answer: Which color do you prefer? (Red · Blue)",
+       "state": "blocked"
+      },
+      "report_label": null
+     }
+    }
+   ]
+  },
+  {
+   "at": 1797732781392,
+   "watched": [
+    {
+     "address": "t13f",
+     "name": "desk-c10-fake",
+     "agent": null,
+     "terminal": {
+      "status": "blocked",
+      "report": {
+       "app": "probe",
+       "kind": "permission",
+       "msg": "approve Bash: rm x",
+       "state": "blocked"
+      },
+      "report_label": "blocked"
+     }
+    },
+    {
+     "address": "t13g",
+     "name": "desk-c10-perm",
+     "agent": null,
+     "terminal": {
+      "status": "blocked",
+      "report": {
+       "app": "claude-code",
+       "kind": "permission",
+       "msg": "approve Bash: touch /private/tmp/claude-501/s/866967745467/scratchpad/c10-perm-$RANDOM.txt",
+       "state": "blocked"
+      },
+      "report_label": null
+     }
+    },
+    {
+     "address": "t13h",
+     "name": "desk-c10-ask",
+     "agent": null,
+     "terminal": {
+      "status": "blocked",
+      "report": {
+       "app": "claude-code",
+       "kind": "question",
+       "msg": "answer: Which color do you prefer? (Red · Blue)",
+       "state": "blocked"
+      },
+      "report_label": null
+     }
+    }
+   ]
+  },
+  {
+   "at": 1797732782942,
+   "watched": [
+    {
+     "address": "t13f",
+     "name": "desk-c10-fake",
+     "agent": null,
+     "terminal": {
+      "status": "blocked",
+      "report": {
+       "app": "probe",
+       "kind": "permission",
+       "msg": "approve Bash: rm x",
+       "state": "blocked"
+      },
+      "report_label": "done"
+     }
+    },
+    {
+     "address": "t13g",
+     "name": "desk-c10-perm",
+     "agent": null,
+     "terminal": {
+      "status": "blocked",
+      "report": {
+       "app": "claude-code",
+       "kind": "permission",
+       "msg": "approve Bash: touch /private/tmp/claude-501/s/866967745467/scratchpad/c10-perm-$RANDOM.txt",
+       "state": "blocked"
+      },
+      "report_label": null
+     }
+    },
+    {
+     "address": "t13h",
+     "name": "desk-c10-ask",
+     "agent": null,
+     "terminal": {
+      "status": "blocked",
+      "report": {
+       "app": "claude-code",
+       "kind": "question",
+       "msg": "answer: Which color do you prefer? (Red · Blue)",
+       "state": "blocked"
+      },
+      "report_label": null
+     }
+    }
+   ]
+  },
+  {
+   "at": 1797732784491,
+   "watched": [
+    {
+     "address": "t13f",
+     "name": "desk-c10-fake",
+     "agent": null,
+     "terminal": {
+      "status": "blocked",
+      "report": {
+       "app": "probe",
+       "kind": "permission",
+       "msg": "approve Bash: rm x",
+       "state": "blocked"
+      },
+      "report_label": "done"
+     }
+    },
+    {
+     "address": "t13g",
+     "name": "desk-c10-perm",
+     "agent": null,
+     "terminal": {
+      "status": "blocked",
+      "report": {
+       "app": "claude-code",
+       "kind": "permission",
+       "msg": "approve Bash: touch /private/tmp/claude-501/s/866967745467/scratchpad/c10-perm-$RANDOM.txt",
+       "state": "blocked"
+      },
+      "report_label": null
+     }
+    },
+    {
+     "address": "t13h",
+     "name": "desk-c10-ask",
+     "agent": null,
+     "terminal": {
+      "status": "working",
+      "report": {
+       "app": "claude-code",
+       "state": "working"
+      },
+      "report_label": null
+     }
+    }
+   ]
+  },
+  {
+   "at": 1797732786018,
+   "watched": [
+    {
+     "address": "t13f",
+     "name": "desk-c10-fake",
+     "agent": null,
+     "terminal": {
+      "status": "blocked",
+      "report": {
+       "app": "probe",
+       "kind": "permission",
+       "msg": "approve Bash: rm x",
+       "state": "blocked"
+      },
+      "report_label": "done"
+     }
+    },
+    {
+     "address": "t13g",
+     "name": "desk-c10-perm",
+     "agent": null,
+     "terminal": {
+      "status": "blocked",
+      "report": {
+       "app": "claude-code",
+       "kind": "permission",
+       "msg": "approve Bash: touch /private/tmp/claude-501/s/866967745467/scratchpad/c10-perm-$RANDOM.txt",
+       "state": "blocked"
+      },
+      "report_label": null
+     }
+    },
+    {
+     "address": "t13h",
+     "name": "desk-c10-ask",
+     "agent": null,
+     "terminal": {
+      "status": "done",
+      "report": {
+       "app": "claude-code",
+       "state": "done"
+      },
+      "report_label": null
+     }
+    }
+   ]
+  }
+ ]
+}

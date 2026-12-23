@@ -12,7 +12,13 @@ FORMER_MODS="hub"
 # former command takes the new one without asking.
 FORMER_LAYOUT_KEYS="cmd-z=gh44-agents.undo-close"
 # Other layouts, kept beside the main one; ctrl-shift-l switches to them.
-EXTRA_LAYOUTS=""
+# gh44-desk is Omnia Desk: its mod is linked or copied with the others, and it is never switched to.
+DESK_LAYOUT=gh44-desk
+EXTRA_LAYOUTS="$DESK_LAYOUT"
+# Desk's key sections (layout:gh44-desk, mod:gh44-desk): set to Desk's on every run, since only
+# Desk reads them; a key someone added there stays.
+DESK_KEYS="$ENTRY/layouts/$DESK_LAYOUT.keys.json"
+WITH_DESK_KEYS='reduce ($desk[0] | to_entries[]) as $s (.; .[$s.key] = ((.[$s.key] // {}) + $s.value))'
 # Every Omnia mod folder holds this empty file; a folder without it is someone else's.
 MOD_MARKER=".gh44-omnia"
 STAMP=$(date +%Y%m%d-%H%M%S)
@@ -96,8 +102,15 @@ remove_former_mods() {
   rm -rf "$APP_HOME/mods/gh44-files"
 }
 
+# herdr-app check stops a render that runs past about 50 ms ("interrupted"), which a big mod
+# (gh44-desk) can reach on a busy machine: only that failure is tried again, any other one counts.
+CHECK_TRIES=20
 check_mod() {
-  herdr-app check "$1" > /dev/null 2>&1 && return 0
+  local try out
+  for ((try = 1; try <= CHECK_TRIES; try++)); do
+    out=$(herdr-app check "$1" 2>&1) && return 0
+    printf '%s\n' "$out" | grep -q '^interrupted' || break
+  done
   ui_fail "$(basename "$1")" "herdr-app check failed"
   ui_hint "Run: herdr-app check $1"
   return 1
@@ -255,15 +268,18 @@ install_rules() {
 # ⚙ › Agent session) form one folder marketplace, gh44-omnia, that Claude reads in place: --dev
 # points it at this checkout, else at a copy in ~/.local/share/gh44-omnia/claude-mods. A running
 # Claude picks a change up after /reload-plugins.
+# Setup adds the marketplace and installs no mod: a fresh install keeps Claude Code's stock
+# terminal. The person turns a mod on by hand (CLAUDE_MOD_HINT); a mod already installed is left as
+# it is.
 CLAUDE_MARKETPLACE=gh44-omnia
-CLAUDE_MODS="gh44-agent-session"
+CLAUDE_MOD_HINT="claude plugin install gh44-agent-session@$CLAUDE_MARKETPLACE --scope user"
 # Former ids of those mods, uninstalled so a renamed mod does not run twice.
 FORMER_CLAUDE_MODS="gh44-conversation"
 install_claude_mods() {
   local from="$ENTRY/claude-mods" known mod
   if ! command -v claude > /dev/null 2>&1; then
     ui_warn "Claude mods" "skipped: claude is not on the PATH"
-    STILL_TO_DO+=("Install Claude Code, then run this again for the Agent session look")
+    STILL_TO_DO+=("Install Claude Code, then run this again to add Omnia's Claude marketplace")
     return 0
   fi
   if [ "$IS_DEV" != 1 ]; then
@@ -287,14 +303,7 @@ install_claude_mods() {
   for mod in $FORMER_CLAUDE_MODS; do
     claude plugin uninstall "$mod@$CLAUDE_MARKETPLACE" > /dev/null 2>&1 || true
   done
-  for mod in $CLAUDE_MODS; do
-    claude plugin list --json 2> /dev/null | jq -e --arg id "$mod@$CLAUDE_MARKETPLACE" 'any(.[]?; .id == $id)' > /dev/null 2>&1 && continue
-    if ! claude plugin install "$mod@$CLAUDE_MARKETPLACE" --scope user > /dev/null 2>&1; then
-      ui_warn "$mod" "skipped: claude plugin install failed"
-      STILL_TO_DO+=("Run: claude plugin install $mod@$CLAUDE_MARKETPLACE")
-    fi
-  done
-  ui_ok "Claude mods" "$CLAUDE_MODS (restart Claude or /reload-plugins to see them)"
+  ui_ok "Claude mods" "marketplace $CLAUDE_MARKETPLACE added, no mod on; Agent session look: $CLAUDE_MOD_HINT"
 }
 
 install_themes() {
@@ -342,10 +351,13 @@ merge_layout_keys() {
     fi
   done 3< <(jq -r --arg section "$LAYOUT_KEYS" '.[$section] // {} | to_entries[] | "\(.key)\t\(.value)"' "$ours")
   tmp=$(mktemp)
-  jq --indent 2 --arg section "$LAYOUT_KEYS" --argjson picked "$picked" '.[$section] = ((.[$section] // {}) + $picked)' "$keys_file" > "$tmp"
+  # Desk's sections in the same write, so one run keeps one backup.
+  jq --indent 2 --arg section "$LAYOUT_KEYS" --argjson picked "$picked" --slurpfile desk "$DESK_KEYS" \
+    '.[$section] = ((.[$section] // {}) + $picked) | '"$WITH_DESK_KEYS" "$keys_file" > "$tmp"
   [ -s "$tmp" ] || return 1
   if [ "$is_new" = 1 ]; then cp "$tmp" "$keys_file"; else place "$tmp" "$keys_file"; fi
   rm -f "$tmp"
+  ui_ok "Desk keys" "$(jq -r 'keys | join(", ")' "$DESK_KEYS")"
 }
 
 install_layout() {
@@ -366,6 +378,7 @@ install_layout() {
   herdr-app do layout.switch "{\"name\":\"$LAYOUT\"}" > /dev/null
   for former in $FORMER_LAYOUTS; do rm -f "$APP_HOME/layouts/$former.json"; done
   ui_ok layout "$LAYOUT is shown; ctrl-shift-l switches back to yours"
+  ui_ok "Omnia Desk" "layout $DESK_LAYOUT is ready beside it: herdr-app do layout.switch '{\"name\":\"$DESK_LAYOUT\"}'"
 }
 
 # Nothing Herdr reports in error once it is all in place. A remote machine that needs
@@ -397,8 +410,8 @@ install_files() {
     link_mods
     place_with_home "$HERE/keys.json" "$APP_HOME/keys.json"
     # Omnia's layout keys (gh44-omnia/keys.json) win over the full keys' copy of that section.
-    update_json "$APP_HOME/keys.json" --arg section "$LAYOUT_KEYS" --slurpfile ours "$ENTRY/keys.json" \
-      '.[$section] = ((.[$section] // {}) + ($ours[0][$section] // {}))'
+    update_json "$APP_HOME/keys.json" --arg section "$LAYOUT_KEYS" --slurpfile ours "$ENTRY/keys.json" --slurpfile desk "$DESK_KEYS" \
+      '.[$section] = ((.[$section] // {}) + ($ours[0][$section] // {})) | '"$WITH_DESK_KEYS"
     place_with_home "$HERE/settings.json" "$APP_HOME/settings.json"
     ui_ok "keys and settings" "the full ones from this checkout"
   else

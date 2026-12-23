@@ -1,0 +1,4 @@
+@font-face { font-family: "Lilex"; src: url(fonts/lilex.ttf); font-weight: 100 700; }
+@font-face { font-family: "Plex"; src: url(fonts/plex.ttf); font-weight: 100 700; }
+@font-face { font-family: "JetBrains Mono"; src: url(fonts/jetbrains-mono-latin.woff2) format("woff2"); font-weight: 100 800; }
+@font-face { font-family: "Geist Mono"; src: url(fonts/geist-mono-latin.woff2) format("woff2"); font-weight: 100 900; }

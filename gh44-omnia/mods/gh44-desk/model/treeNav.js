@@ -4,6 +4,7 @@
 // row a person can act on is an item (section, machine and group heads, spaces, worktrees, agents,
 // terminals, closed rows); empty hints are not. One Tab stop: the keyboard's item is a row key.
 import { isMerged, BUILT_IN_LENSES } from "./sidebar.js";
+import { parseMenuKey } from "./menus.js";
 
 /** @typedef {import("./sidebar.js").SidebarRow} SidebarRow */
 
@@ -14,8 +15,11 @@ const TREE_KINDS = ["section", "machine", "space", "worktree", "group", "stateGr
 const HEAD_KINDS = ["section", "machine", "group", "stateGroup", "viewSection"];
 // Type-ahead forgets what was typed after this long (desk.js typeTimer).
 export const TYPE_AHEAD_MS = 700;
-// The selection bar shows from this many selected agents (desk.js renderSelBar).
+// The selection bar and menu show from this many selected rows (desk.js renderSelBar).
 const SEL_BAR_MIN = 2;
+// The rows a ⌘-click or ⇧-click selects.
+const SELECTABLE_KINDS = ["agent", "terminal"];
+const ID_SEP = ",";
 
 // Copy from comps/b/desk.js, verbatim.
 export const TREE_COPY = {
@@ -181,41 +185,62 @@ export const isTypeAheadKey = ({ keyChar, modifiers }) => typeof keyChar === "st
 /** @type {TreeSelection} */
 export const NO_SELECTION = { ids: [], anchor: null };
 
-// The stored selection as a clean value, kept to agents that still exist.
-/** @param {{ sel: unknown, memberIds: string[] }} params @returns {TreeSelection} */
-export const readSelection = ({ sel, memberIds }) => {
+// The stored selection as a clean value, kept to agents and terminals that still exist.
+/** @param {{ sel: unknown, liveIds: string[] }} params @returns {TreeSelection} */
+export const readSelection = ({ sel, liveIds }) => {
   const raw = /** @type {Partial<TreeSelection> | null} */ (sel && typeof sel === "object" ? sel : null);
-  const live = new Set(memberIds);
+  const live = new Set(liveIds);
   const ids = Array.isArray(raw?.ids) ? [...new Set(raw.ids.filter((id) => typeof id === "string" && live.has(id)))] : [];
   const anchor = typeof raw?.anchor === "string" && live.has(raw.anchor) ? raw.anchor : null;
   return { ids, anchor };
 };
 
-// ⌘-click or Space: the agent joins or leaves the selection and becomes the anchor.
+// ⌘-click or Space: the row joins or leaves the selection and becomes the anchor.
 /** @param {{ sel: TreeSelection, id: string }} params @returns {TreeSelection} */
 export const toggleSelected = ({ sel, id }) => ({
   ids: sel.ids.includes(id) ? sel.ids.filter((x) => x !== id) : [...sel.ids, id],
   anchor: id,
 });
 
-// ⇧-click (desk.js selectRow): every visible agent row from the anchor to this one joins the
-// selection; without an anchor that still shows, it toggles like ⌘-click.
-/** @param {{ sel: TreeSelection, visibleIds: string[], id: string }} params @returns {TreeSelection} */
-export const selectRange = ({ sel, visibleIds, id }) => {
-  const from = sel.anchor ? visibleIds.indexOf(sel.anchor) : -1;
+// ⇧-click (desk.js selectRow): every visible agent and terminal row from the anchor to this one joins the
+// selection. With nothing selected yet the anchor is the open row (current), so click, then
+// ⇧-click selects both and all between. Without an anchor that still shows, it toggles like ⌘-click.
+/** @param {{ sel: TreeSelection, visibleIds: string[], id: string, current: string | null }} params @returns {TreeSelection} */
+export const selectRange = ({ sel, visibleIds, id, current }) => {
+  const anchor = sel.ids.length === 0 ? current ?? sel.anchor : sel.anchor;
+  const from = anchor ? visibleIds.indexOf(anchor) : -1;
   const to = visibleIds.indexOf(id);
   if (from < 0 || to < 0) return toggleSelected({ sel, id });
   const range = visibleIds.slice(Math.min(from, to), Math.max(from, to) + 1);
-  return { ids: [...new Set([...sel.ids, ...range])], anchor: sel.anchor };
+  return { ids: [...new Set([...sel.ids, ...range])], anchor };
 };
 
-// The bar under the tree (desk.js renderSelBar): from two agents; Move is view-related, so not in Merged.
-/** @param {{ count: number, side: string }} params */
-export const getSelBar = ({ count, side }) => ({
+// What a click can select, top to bottom, once each: the agent and terminal rows that show.
+/** @param {{ rows: { kind: string, id?: string }[] }} params @returns {string[]} */
+export const getSelectableIds = ({ rows }) => [...new Set(rows.flatMap((r) => (SELECTABLE_KINDS.includes(r.kind) && r.id ? [r.id] : [])))];
+
+// The bar under the tree (desk.js renderSelBar): from two rows. Move is view-related, so not in
+// Merged; terminals neither move nor pin, so with one selected only Close is left.
+/** @param {{ count: number, side: string, terminalCount?: number }} params */
+export const getSelBar = ({ count, side, terminalCount = 0 }) => ({
   isShown: count >= SEL_BAR_MIN,
   text: TREE_COPY.selected(count),
-  hasMove: !isMerged(side),
+  hasMove: terminalCount === 0 && !isMerged(side),
+  hasPin: terminalCount === 0,
 });
+
+// A right-click (or ⇧F10) on one of several selected rows opens the selection's menu; on any other
+// row, its own. menuKey: the row's, `agent:<id>` or `term:<id>`.
+/** @param {{ menuKey: string, ids: string[] }} params */
+export const getSelectionMenuKey = ({ menuKey, ids }) => {
+  const { kind, value } = parseMenuKey(menuKey);
+  const isSelected = (kind === "agent" || kind === "term") && ids.includes(value);
+  return isSelected && ids.length >= SEL_BAR_MIN ? `selection:${ids.join(ID_SEP)}` : menuKey;
+};
+
+// The ids of a `selection:` menu key's value.
+/** @param {string} value @returns {string[]} */
+export const parseSelectionMenuValue = (value) => value.split(ID_SEP).filter((id) => id !== "");
 
 // Pin on the bar (desk.js togglePin): pins all unless every one is pinned already, then unpins.
 /** @param {{ ids: string[], members: { id: string, isPinned?: boolean }[] }} params */

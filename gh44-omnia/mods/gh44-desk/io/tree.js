@@ -2,7 +2,8 @@
 // the keyboard, and requests other parts make of it (take the keyboard, show a row). Thin: the
 // rules are model/treeNav.js. The selection is shared, so the tab row's esc can clear it too.
 import { readStore, writeStore } from "./shared.js";
-import { readWorld } from "./live.js";
+import { readWorld, readInput } from "./live.js";
+import { getDeskTerminals } from "../model/sidebar.js";
 import { showToast } from "./toasts.js";
 import { readSelection as cleanSelection, getSectionMove, getSelMove, getPinAll, NO_SELECTION } from "../model/treeNav.js";
 import { queueRowAction, openRowMenu } from "./rowActions.js";
@@ -11,7 +12,18 @@ import { readViewIds, stepTeamSection } from "./views.js";
 /** @typedef {import("../model/treeNav.js").TreeSelection} TreeSelection */
 
 /** @returns {TreeSelection} */
-export const readSelection = () => cleanSelection({ sel: readStore("sel"), memberIds: readWorld().members.map((m) => m.id) });
+export const readSelection = () => cleanSelection({ sel: readStore("sel"), liveIds: [...readWorld().members, ...getDeskTerminals(readInput())].map((x) => x.id) });
+
+// How many of the selected rows are terminals.
+/** @param {string[]} ids */
+export const countSelectedTerminals = (ids) => getDeskTerminals(readInput()).filter((t) => ids.includes(t.id)).length;
+
+// A press outside the selected rows clears the selection. With a menu open it only closes the
+// menu, which may act on the selection (the bar's Move).
+export const clearSelectionOnPress = () => {
+  if (readStore("menuOverlay") || readSelection().ids.length === 0) return;
+  clearSelection();
+};
 
 /** @param {TreeSelection} sel */
 export const writeSelection = (sel) => writeStore({ name: "sel", value: sel });

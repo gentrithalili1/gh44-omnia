@@ -56,11 +56,10 @@ import { isUnseenDotsOn } from "../io/settings.js";
 import { openRowMenu, queueRowAction, reopenDemoClose, startRename } from "../io/rowActions.js";
 import { getMenuSpot, isFilterMenu, isViewMenu, getRenameOutcome, withDemoClosed, withoutHidden, parseMenuKey, getSpaceFacts } from "../model/menus.js";
 import {
-  getTreeStop, stepTree, getRightMove, getLeftMove, getTypeAheadKey, isTypeAheadKey, getRowBox, toggleSelected, selectRange, getSelBar,
+  getTreeStop, stepTree, getRightMove, getLeftMove, getTypeAheadKey, isTypeAheadKey, getRowBox, toggleSelected, selectRange, getSelBar, getSelectableIds, getSelectionMenuKey,
   TYPE_AHEAD_MS, TREE_COPY,
 } from "../model/treeNav.js";
-import { getRowAgentIds } from "../model/nav.js";
-import { readSelection, writeSelection, clearSelection, writeTreeFocus, moveTeamSection, runSelAction } from "../io/tree.js";
+import { readSelection, writeSelection, clearSelection, clearSelectionOnPress, countSelectedTerminals, writeTreeFocus, moveTeamSection, runSelAction } from "../io/tree.js";
 import { readSearchState, writeSearchState, clearSearch } from "../io/search.js";
 import { isSearching, getTextWords, SEARCH_COPY } from "../model/search.js";
 import { takeTokens, flipToken, tokenText, ruleText } from "../model/rules.js";
@@ -89,7 +88,7 @@ import {
  * tree's, in window px. split: a drag of the line between two sections (parts/sidebarSplit.js).
  * @typedef {{ handle: any, scrolls: Record<string, any> | null, paneH: Record<string, number>, height: number, stop: string | null, isKeyboard: boolean,
  *   buffer: string, bufferGen: number, heights: Record<string, number>, origin: { x: number, y: number } | null, topH: number, width: number,
- *   ask: number, reveal: number, pointerMenuAt: number, rows: SidebarRow[], split: import("../model/sectionSplit.js").SectionSplit | null }} TreeState
+ *   ask: number, reveal: number, pointerMenuAt: number, keepPress: { x: number, y: number } | null, rows: SidebarRow[], split: import("../model/sectionSplit.js").SectionSplit | null }} TreeState
  */
 /** @typedef {{ ui: Ui, view: any, data: SideData, fold: Record<string, boolean>, ports: Record<string, number[]>,
  *   git: Record<string, import("../model/sidebar.js").SpaceGit>, closed: import("../model/sidebar.js").ClosedRow[], keyRow: string | null, sel: Set<string>, rows: SidebarRow[],
@@ -151,7 +150,7 @@ const COPY = {
 const emptyData = () => ({ ports: {}, git: {}, gitRead: [], closed: [], closedModel: null, roots: new Map(), records: new Map(),
   rename: { input: null, id: null, at: 0 },
   tree: { handle: null, scrolls: null, paneH: {}, height: 0, stop: null, isKeyboard: false, buffer: "", bufferGen: 0, heights: {}, origin: null, topH: 0, width: 0,
-    ask: 0, reveal: 0, pointerMenuAt: 0, rows: [], split: null },
+    ask: 0, reveal: 0, pointerMenuAt: 0, rows: [], split: null, keepPress: null },
   search: { input: null, isFocused: false, ask: 0, filterBox: null }, viewBox: null, newBox: null, moveBox: null, drag: emptyDrag(),
   viewName: { input: null, id: null, at: 0 } });
 
@@ -253,13 +252,32 @@ const boxOf = (e) => (e?.local_position && e?.bounds
   ? { left: e.position.x - e.local_position.x, top: e.position.y - e.local_position.y, width: e.bounds.width, height: e.bounds.height }
   : null);
 
-// A right-click opens the item's menu where the pointer is (desk.js contextmenu).
+// A left press on a selectable row or the selection bar keeps the selection (their click decides);
+// the sidebar's own handler, which gets the same press after them, clears it on any other.
+/** @param {{ data: SideData, e: any }} params */
+const keepSelection = ({ data, e }) => {
+  data.tree.keepPress = { x: e.position.x, y: e.position.y };
+};
+
+/** @param {{ data: SideData, e: any }} params */
+const handleSidePress = ({ data, e }) => {
+  const kept = data.tree.keepPress;
+  data.tree.keepPress = null;
+  if (kept && kept.x === e.position.x && kept.y === e.position.y) return;
+  clearSelectionOnPress();
+};
+
+// A right-click opens the item's menu where the pointer is (desk.js contextmenu): on one of several
+// selected rows the selection's; on anything else its own, and the selection goes.
 /** @template T @param {T} el @param {{ ctx: Ctx, menuKey: string | null }} params @returns {T} */
 const withContextMenu = (el, { ctx, menuKey }) => (menuKey
   ? /** @type {any} */ (el).on_mouse_down("right", (/** @type {any} */ e, /** @type {any} */ cx) => {
     cx.stop_propagation();
     ctx.data.tree.pointerMenuAt = Date.now();
-    openRowMenu({ menuKey, spot: getMenuSpot({ box: null, pointer: e.position }), ...menuArgsOf({ ctx, menuKey }) });
+    const { ids } = readSelection();
+    const shownKey = getSelectionMenuKey({ menuKey, ids });
+    if (shownKey === menuKey && ids.length > 0) clearSelection();
+    openRowMenu({ menuKey: shownKey, spot: getMenuSpot({ box: null, pointer: e.position }), ...menuArgsOf({ ctx, menuKey: shownKey }) });
   })
   : el);
 
@@ -310,9 +328,9 @@ const agentGlyph = ({ ui, r }) => lifted(glyph({ id: `${r.key}-glyph`, state: is
 /**
  * @param {{ ctx: Ctx, id: string, guide: import("../model/treeGuides.js").TreeGuide | undefined, depth: number, lead: any, name: any, tail?: any[], sub?: any,
  *   isCurrent?: boolean, isSel?: boolean, isTinted?: boolean, twistyEl?: any, menuKey?: string | null, tooltip?: string | null,
- *   onClick?: ((cx: any, e: any) => void) | null, dragId?: string | null }} params
+ *   onClick?: ((cx: any, e: any) => void) | null, dragId?: string | null, isSelectable?: boolean }} params
  */
-const itemRow = ({ ctx, id, guide, depth, lead, name, tail = [], sub = null, isCurrent = false, isSel = false, isTinted = false, twistyEl = null, menuKey = null, tooltip = null, onClick = null, dragId = null }) => {
+const itemRow = ({ ctx, id, guide, depth, lead, name, tail = [], sub = null, isCurrent = false, isSel = false, isTinted = false, twistyEl = null, menuKey = null, tooltip = null, onClick = null, dragId = null, isSelectable = false }) => {
   const { ui, data } = ctx;
   const { tokens, c } = ui;
   const radius = tokens.radius.sm;
@@ -324,8 +342,11 @@ const itemRow = ({ ctx, id, guide, depth, lead, name, tail = [], sub = null, isC
   const drag = data.drag;
   const box = div().id(id).relative().w_full().min_h(tokens.size.rowH).flex_none().rounded(radius)
     .when(onClick !== null, (el) => el.cursor_pointer().on_click((e, cx) => onClick?.(cx, e)))
-    .when(dragId !== null, (el) => el.on_mouse_down("left", (/** @type {any} */ e) => pressRow({ drag, id: String(dragId), e }))
-      .opacity(isDragged({ held: ctx.held, id: String(dragId) }) ? DRAG_DIM : 1))
+    .when(dragId !== null || isSelectable, (el) => el.on_mouse_down("left", (/** @type {any} */ e) => {
+      if (isSelectable) keepSelection({ data, e });
+      if (dragId !== null) pressRow({ drag, id: dragId, e });
+    }))
+    .when(dragId !== null, (el) => el.opacity(isDragged({ held: ctx.held, id: String(dragId) }) ? DRAG_DIM : 1))
     .child(hoverLayer({ id: `${id}-rest`, ui, isOn: isTinted && !isHot && !isCurrent && !isSel, color: c.rowRest, radius }))
     .child(hoverLayer({ id: `${id}-cur`, ui, isOn: isCurrent, color: c.rowCurrent, radius }))
     .child(hoverLayer({ id: `${id}-multi`, ui, isOn: isSel, color: c.multiSelected, radius }))
@@ -898,8 +919,8 @@ const leaveTree = ({ ctx }) => {
 };
 
 // What a click or ↵ does to a row (desk.js click handlers). A head folds and keeps the keyboard; an
-// agent opens (a plain click drops the selection first), a space or worktree New work in it, a terminal
-// its shell tab, a closed row reopens: those give the keyboard to the stage.
+// agent opens and a terminal its shell tab (a plain click drops the selection first), a space or
+// worktree New work in it, a closed row reopens: those give the keyboard to the stage.
 /** @param {{ ctx: Ctx, r: SidebarRow, cx: any }} params */
 const activateRow = ({ ctx, r, cx }) => {
   ctx.data.tree.stop = r.key;
@@ -930,6 +951,7 @@ const activateRow = ({ ctx, r, cx }) => {
       return;
     case "terminal":
       leaveTree({ ctx });
+      if (ctx.sel.size > 0) clearSelection();
       openShellTab({ term: r.id });
       return;
     case "closed":
@@ -952,20 +974,27 @@ const activateRow = ({ ctx, r, cx }) => {
   }
 };
 
-// ⌘-click, ctrl-click or Space toggle an agent; ⇧-click selects the visible agent rows from the anchor.
+// ⌘-click, ctrl-click or Space toggle an agent or terminal; ⇧-click selects the visible ones from
+// the anchor, or from the open row when nothing is selected yet.
 /** @param {{ ctx: Ctx, id: string, isRange: boolean }} params */
-const selectAgent = ({ ctx, id, isRange }) => {
+const selectRow = ({ ctx, id, isRange }) => {
   const sel = readSelection();
-  writeSelection(isRange ? selectRange({ sel, visibleIds: getRowAgentIds({ rows: ctx.rows }), id }) : toggleSelected({ sel, id }));
+  if (!isRange) {
+    writeSelection(toggleSelected({ sel, id }));
+    return;
+  }
+  const open = ctx.rows.find((r) => (r.kind === "agent" || r.kind === "terminal") && r.isCurrent);
+  const current = open?.kind === "agent" || open?.kind === "terminal" ? open.id : null;
+  writeSelection(selectRange({ sel, visibleIds: getSelectableIds({ rows: ctx.rows }), id, current }));
 };
 
-/** @param {{ ctx: Ctx, r: import("../model/sidebar.js").AgentRow, cx: any, e: any }} params */
-const handleAgentClick = ({ ctx, r, cx, e }) => {
+/** @param {{ ctx: Ctx, r: import("../model/sidebar.js").AgentRow | import("../model/sidebar.js").TerminalRow, cx: any, e: any }} params */
+const handleSelectableClick = ({ ctx, r, cx, e }) => {
   // The release of a drag is no click (slice 2.9).
   if (isDragClick(ctx.data.drag)) return;
   const mods = e?.modifiers ?? {};
   if (mods.platform || mods.control || mods.shift) {
-    selectAgent({ ctx, id: r.id, isRange: Boolean(mods.shift) });
+    selectRow({ ctx, id: r.id, isRange: Boolean(mods.shift) });
     holdTree({ ctx, key: r.key });
     cx.notify();
     return;
@@ -976,8 +1005,9 @@ const handleAgentClick = ({ ctx, r, cx, e }) => {
 // The menu of the keyboard's row (⇧F10, the menu key), under the row, left edges lined up (06 change 123).
 /** @param {{ ctx: Ctx, r: SidebarRow }} params */
 const openKeyMenu = ({ ctx, r }) => {
-  const menuKey = "menuKey" in r && typeof r.menuKey === "string" ? r.menuKey : null;
-  if (!menuKey) return;
+  const ownKey = "menuKey" in r && typeof r.menuKey === "string" ? r.menuKey : null;
+  if (!ownKey) return;
+  const menuKey = getSelectionMenuKey({ menuKey: ownKey, ids: readSelection().ids });
   ctx.data.tree.pointerMenuAt = 0;
   openRowMenu({ menuKey, spot: getMenuSpot({ box: rowBoxOf({ ctx, key: r.key }), pointer: null }), ...menuArgsOf({ ctx, menuKey }) });
 };
@@ -1097,12 +1127,12 @@ const handleTreeKey = ({ ctx, keystroke, keyChar = null, modifiers = {}, cx }) =
       return true;
     case "space":
       if (!r) return false;
-      if (r.kind !== "agent") {
+      if (r.kind !== "agent" && r.kind !== "terminal") {
         activateRow({ ctx, r, cx });
         cx.notify();
         return true;
       }
-      selectAgent({ ctx, id: r.id, isRange: false });
+      selectRow({ ctx, id: r.id, isRange: false });
       break;
     case "f2":
       if (r?.kind !== "agent") return false;
@@ -1198,11 +1228,11 @@ const syncTreeAsks = ({ view, ctx }) => {
   });
 };
 
-// The bar under the tree at two or more selected agents (desk.js renderSelBar, desk.css .selbar).
-/** @param {{ ui: Ui, count: number, side: string, data: SideData }} params */
-const selBar = ({ ui, count, side, data }) => {
+// The bar under the tree at two or more selected rows (desk.js renderSelBar, desk.css .selbar).
+/** @param {{ ui: Ui, ids: string[], side: string, data: SideData }} params */
+const selBar = ({ ui, ids, side, data }) => {
   const { tokens, c } = ui;
-  const bar = getSelBar({ count, side });
+  const bar = getSelBar({ count: ids.length, side, terminalCount: countSelectedTerminals(ids) });
   if (!bar.isShown) return null;
   /** @param {"move" | "pin" | "close"} act @param {string} label */
   const act = (act, label) => {
@@ -1214,9 +1244,10 @@ const selBar = ({ ui, count, side, data }) => {
   };
   return h_flex().id("selbar").flex_none().w_full().items_center().gap(tokens.space.s1).py(tokens.space.s3).px(tokens.space.s4)
     .border_t(1).border_color(c.hairline).bg(c.chrome)
+    .on_mouse_down("left", (/** @type {any} */ e) => keepSelection({ data, e }))
     .child(div().flex_none().pl(tokens.space.s2).pr(tokens.space.s3).whitespace_nowrap().text_size(tokens.type.xs).font_weight(600).text_color(c.text).child(bar.text))
     .when(bar.hasMove, (el) => el.child(act("move", TREE_COPY.move)))
-    .child(act("pin", TREE_COPY.pin))
+    .when(bar.hasPin, (el) => el.child(act("pin", TREE_COPY.pin)))
     .child(act("close", TREE_COPY.close))
     .child(div().flex_1())
     .child(iconButton({ id: "sel-clear", ui, iconName: "x", size: "sm", tooltip: TREE_COPY.clearTip, onClick: () => runSelAction("clear") })
@@ -1328,21 +1359,23 @@ const drawRow = ({ ctx, r }) => {
           ...(r.since ? [mono({ ui, text: r.since, color: r.sinceTone === null ? subtleOn({ ui, id: r.key, isActive: r.isCurrent || isSel }) : r.sinceTone === "blocked" ? c.blockedText : c.needsText })] : []),
         ],
         twistyEl: r.hasTwisty && r.foldKey ? twisty({ ctx, id: `${r.key}-disc`, foldKey: r.foldKey, isOpen: r.isOpen, tooltip: COPY.foldTeam(r.label), shift: isLogosOn() && (r.guide?.inset ?? 0) > 0 ? LOGO_TWISTY_SHIFT : 0 }) : null,
-        onClick: isRenaming ? null : (cx, e) => handleAgentClick({ ctx, r, cx, e }),
-        dragId: isRenaming ? null : r.id,
+        onClick: isRenaming ? null : (cx, e) => handleSelectableClick({ ctx, r, cx, e }),
+        dragId: isRenaming ? null : r.id, isSelectable: !isRenaming,
       });
     }
-    case "terminal":
+    case "terminal": {
+      const isSel = ctx.sel.has(r.id);
       return itemRow({
-        ctx, id: r.key, guide: r.guide, depth: r.depth, isCurrent: r.isCurrent, isTinted: true, tooltip: r.cmd || null, menuKey: r.menuKey,
+        ctx, id: r.key, guide: r.guide, depth: r.depth, isCurrent: r.isCurrent, isSel, isSelectable: true, isTinted: true, tooltip: r.cmd || null, menuKey: r.menuKey,
         lead: icon({ name: "terminal", size: tokens.size.icon, color: c.textSubtle }),
-        name: div().min_w(0).truncate().font_family(ui.mono).text_size(tokens.type.sm).text_color(r.isCurrent || isHovered({ ui, id: r.key }) ? c.text : c.textMuted).child(r.name),
+        name: div().min_w(0).truncate().font_family(ui.mono).text_size(tokens.type.sm).text_color(r.isCurrent || isSel || isHovered({ ui, id: r.key }) ? c.text : c.textMuted).child(r.name),
         // The chip steps off the row's fill: surface is too close to a tinted row's.
         tail: r.ports.map((port) => div().flex_none().px(PORT_CHIP.px).py(PORT_CHIP.py).rounded(tokens.radius.sm).bg(r.isCurrent ? c.surface : c.selected)
           .font_family(ui.mono).text_size(tokens.type.xs).text_color(r.isCurrent ? c.onActive : c.textMuted).child(`:${port}`)),
         // A plain terminal opens as a shell tab (slice 3.6, desk.js openShell); not on a drag's release.
-        onClick: (cx) => { if (!isDragClick(ctx.data.drag)) activateRow({ ctx, r, cx }); },
+        onClick: (cx, e) => handleSelectableClick({ ctx, r, cx, e }),
       });
+    }
     // Round 9: a closed lead with its closed team under it on tree lines, as the live tree. The
     // restore icon restores (a lead: its whole team); a click on the name restores nothing.
     case "closed": {
@@ -1731,8 +1764,8 @@ export const render = ({ view, ui }) => {
   // A scene's pointer (round 4, demo only): the row it names draws as hovered.
   const hoverDemo = isDemo() ? readStore("hoverDemo") : null;
   if (typeof hoverDemo === "string") ui.pointer.hovered = hoverDemo;
-  // Under check, two selected agents and the ring on the first, so check builds the bar and ring too.
-  const checkIds = checking() ? getRowAgentIds({ rows }).slice(0, 2) : [];
+  // Under check, two selected rows and the ring on the first, so check builds the bar and ring too.
+  const checkIds = checking() ? getSelectableIds({ rows }).slice(0, 2) : [];
   const sel = checking() ? { ids: checkIds, anchor: null } : readSelection();
   // The ring shows while the tree has the keyboard and a key moved it (desk.css :focus-visible).
   const isKeyOn = checking() || (Boolean(tree.handle?.is_focused()) && tree.isKeyboard);
@@ -1772,6 +1805,9 @@ export const render = ({ view, ui }) => {
   }
   // After an expand the sidebar's content fades in (slice 2.4, A8 fallback).
   return sideSlide(v_flex().id("sidebar").size_full().bg(c.chrome).overflow_hidden()
+    // A press anywhere but on the selected rows and their bar deselects, in the sidebar or outside it.
+    .on_mouse_down("left", (/** @type {any} */ e) => handleSidePress({ data, e }))
+    .on_mouse_down_out(() => clearSelectionOnPress())
     .child(v_flex().id("side-top").flex_none().px(gutter).pt(tokens.space.s2).gap(tokens.space.s3)
       .on_size_change((/** @type {{ height: number }} */ size) => {
         tree.topH = size.height;
@@ -1781,7 +1817,7 @@ export const render = ({ view, ui }) => {
         .child(newButton({ ui, data }))))
     .child(treeEl)
     .when(sel.ids.length > 0, (el) => {
-      const bar = selBar({ ui, count: sel.ids.length, side, data });
+      const bar = selBar({ ui, ids: sel.ids, side, data });
       return bar ? el.child(bar) : el;
     }), { id: "sidebar", isRail: false });
 };

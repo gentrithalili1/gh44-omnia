@@ -26,6 +26,18 @@ export const SESSION_LABEL = "revive.session";
  *   labels?: Record<string, string>, isLeadRole?: boolean, space?: string | null, root?: string }} MenuMember
  */
 
+/** @typedef {{ agents: number, terminals: number }} CloseCounts */
+
+/** @param {{ n: number, word: string }} params */
+const plural = ({ n, word }) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+// "2 agents and 1 terminal"; a kind with none is left out.
+/** @param {CloseCounts} counts */
+export const getCountText = ({ agents, terminals }) => [
+  ...(agents > 0 ? [plural({ n: agents, word: "agent" })] : []),
+  ...(terminals > 0 ? [plural({ n: terminals, word: "terminal" })] : []),
+].join(" and ");
+
 // Copy from comps/b/desk.js, verbatim.
 export const MENU_COPY = {
   open: "Open",
@@ -89,6 +101,8 @@ export const MENU_COPY = {
   /** @param {string} name */
   sendBack: (name) => `Send back to ${name}`,
   closePane: "Close pane",
+  /** @param {CloseCounts} counts */
+  closeSelected: (counts) => `Close ${getCountText(counts)}`,
   // A close confirm's line for the sub agents that end with it.
   /** @param {number} n */
   alsoEnds: (n) => `This also ends ${n} sub agent${n === 1 ? "" : "s"}.`,
@@ -111,6 +125,9 @@ export const ROW_TOASTS = {
   stopped: (label) => `Sent ctrl+c to ${label}. It keeps its session.`,
   /** @param {{ name: string, count: number }} params */
   closed: ({ name, count }) => `Closed ${count > 1 ? `${count} agents` : name}. Reopen from search, is:closed.`,
+  // A selection's Close with terminals in it: only agents come back.
+  /** @param {CloseCounts} counts */
+  closedSelected: (counts) => `Closed ${getCountText(counts)}.${counts.agents > 0 ? " Undo reopens only the agents." : ""}`,
   /** @param {string} name */
   restarted: (name) => `Restarted ${name} (ctrl+c, then the same command).`,
   /** @param {string} name */
@@ -179,6 +196,12 @@ export const getRowMenu = ({ member, members, side, canQuickView = false }) => {
   );
   return items;
 };
+
+// The menu of several selected rows (model/treeNav.js getSelectionMenuKey): only what fits them all.
+/** @param {{ ids: string[], counts: CloseCounts }} params @returns {MenuEntry[]} */
+export const getSelectionMenu = ({ ids, counts }) => (ids.length === 0 ? [] : [
+  item({ key: "close", label: MENU_COPY.closeSelected(counts), icon: "x", isDanger: true, action: { kind: "close", ids } }),
+]);
 
 /**
  * The menu of a plain terminal (desk.js termMenu, gh44-running's row menu): Open, Rename… (Herdr
@@ -612,17 +635,19 @@ export const getCloseOrder = ({ members, gone }) => {
 
 // Round 8 item 6: the question before a Close ends agents, worded as gh44-omnia asks (gh44-omnia-tabs
 // cmd-w, gh44-agents Close all): who stops, with their state, and how many sub agents go with them.
-// Null when none of ids is live.
-/** @param {{ members: MenuMember[], ids: string[] }} params @returns {{ title: string, detail: string } | null} */
-export const getCloseAsk = ({ members, ids }) => {
+// Null when none of ids is live. terminals: the plain terminals that close with them (a selection).
+/** @param {{ members: MenuMember[], ids: string[], terminals?: { name: string }[] }} params @returns {{ title: string, detail: string } | null} */
+export const getCloseAsk = ({ members, ids, terminals = [] }) => {
   const { gone, tops } = getCloseSet({ members, ids });
-  if (gone.length === 0) return null;
+  if (gone.length === 0 && terminals.length === 0) return null;
   const byId = new Map(members.map((m) => [m.id, m]));
   const who = tops.map((id) => byId.get(id))
-    .map((m) => `${m?.label ?? m?.name ?? ""} (${STATE_WORDS[/** @type {keyof typeof STATE_WORDS} */ (m?.state)] ?? m?.state ?? ""})`).join(", ");
+    .map((m) => `${m?.label ?? m?.name ?? ""} (${STATE_WORDS[/** @type {keyof typeof STATE_WORDS} */ (m?.state)] ?? m?.state ?? ""})`);
+  const names = [...who, ...terminals.map((t) => t.name)].join(", ");
   const subs = gone.length - tops.length;
   const team = subs === 0 ? "" : ` ${MENU_COPY.alsoEnds(subs)}`;
-  return { title: tops.length === 1 ? "Close this agent?" : `Close ${gone.length} agents?`, detail: `${who} will stop.${team}` };
+  const isOneAgent = tops.length === 1 && terminals.length === 0;
+  return { title: isOneAgent ? "Close this agent?" : `Close ${getCountText({ agents: gone.length, terminals: terminals.length })}?`, detail: `${names} will stop.${team}` };
 };
 
 // Round 9: the confirm dialog's Confirm names the agents it asked about (gh44-desk.closeAsked:<ids>),

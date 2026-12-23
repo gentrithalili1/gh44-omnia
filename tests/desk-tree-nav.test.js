@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   getTreeItems, getRowName, getRowFoldKey, getTreeStop, stepTree, getRightMove, getLeftMove, getTypeAheadKey, isTypeAheadKey,
-  readSelection, toggleSelected, selectRange, getSelBar, getPinAll, getSectionMove, getSelMove, getRowBox, NO_SELECTION, TREE_COPY,
+  readSelection, toggleSelected, selectRange, getSelBar, getSelectableIds, getSelectionMenuKey, parseSelectionMenuValue, getPinAll, getSectionMove, getSelMove, getRowBox, NO_SELECTION, TREE_COPY,
 } from "../gh44-omnia/mods/gh44-desk/model/treeNav.js";
 import { getSectionsTree, getMergedTree, getDeskTerminals, FOLD } from "../gh44-omnia/mods/gh44-desk/model/sidebar.js";
 import { getRowAgentIds } from "../gh44-omnia/mods/gh44-desk/model/nav.js";
@@ -148,10 +148,10 @@ test("only plain visible characters feed type-ahead", () => {
 });
 
 test("the stored selection keeps live agents only, once each", () => {
-  assert.deepEqual(readSelection({ sel: null, memberIds: ["t1"] }), NO_SELECTION);
-  assert.deepEqual(readSelection({ sel: "junk", memberIds: ["t1"] }), NO_SELECTION);
-  assert.deepEqual(readSelection({ sel: { ids: ["t1", "t2", "t1", 3], anchor: "t2" }, memberIds: ["t1", "t3"] }), { ids: ["t1"], anchor: null });
-  assert.deepEqual(readSelection({ sel: { ids: ["t3"], anchor: "t3" }, memberIds: ["t1", "t3"] }), { ids: ["t3"], anchor: "t3" });
+  assert.deepEqual(readSelection({ sel: null, liveIds: ["t1"] }), NO_SELECTION);
+  assert.deepEqual(readSelection({ sel: "junk", liveIds: ["t1"] }), NO_SELECTION);
+  assert.deepEqual(readSelection({ sel: { ids: ["t1", "t2", "t1", 3], anchor: "t2" }, liveIds: ["t1", "t3"] }), { ids: ["t1"], anchor: null });
+  assert.deepEqual(readSelection({ sel: { ids: ["t3"], anchor: "t3" }, liveIds: ["t1", "t3"] }), { ids: ["t3"], anchor: "t3" });
 });
 
 test("⌘-click and Space toggle an agent and make it the anchor", () => {
@@ -167,18 +167,51 @@ test("⇧-click adds the visible agent rows from the anchor, either way; no anch
   const { rows } = demo();
   const visibleIds = getRowAgentIds({ rows });
   const start = toggleSelected({ sel: NO_SELECTION, id: "t42" });
-  assert.deepEqual(selectRange({ sel: start, visibleIds, id: "t45" }).ids, ["t42", "t43", "t44", "t45"]);
-  assert.deepEqual(selectRange({ sel: start, visibleIds, id: "t41" }).ids, ["t42", "t41"]);
-  assert.equal(selectRange({ sel: start, visibleIds, id: "t45" }).anchor, "t42");
+  assert.deepEqual(selectRange({ sel: start, visibleIds, id: "t45", current: null }).ids, ["t42", "t43", "t44", "t45"]);
+  assert.deepEqual(selectRange({ sel: start, visibleIds, id: "t41", current: null }).ids, ["t42", "t41"]);
+  assert.equal(selectRange({ sel: start, visibleIds, id: "t45", current: null }).anchor, "t42");
   // The anchor no longer shows (folded away): ⇧-click toggles like ⌘-click.
-  assert.deepEqual(selectRange({ sel: { ids: ["t99"], anchor: "t99" }, visibleIds, id: "t43" }), { ids: ["t99", "t43"], anchor: "t43" });
-  assert.deepEqual(selectRange({ sel: NO_SELECTION, visibleIds, id: "t43" }), { ids: ["t43"], anchor: "t43" });
+  assert.deepEqual(selectRange({ sel: { ids: ["t99"], anchor: "t99" }, visibleIds, id: "t43", current: null }), { ids: ["t99", "t43"], anchor: "t43" });
+  assert.deepEqual(selectRange({ sel: NO_SELECTION, visibleIds, id: "t43", current: null }), { ids: ["t43"], anchor: "t43" });
+});
+
+test("⇧-click with nothing selected ranges from the open agent, so click then ⇧-click selects both", () => {
+  const { rows } = demo();
+  const visibleIds = getRowAgentIds({ rows });
+  const sel = selectRange({ sel: NO_SELECTION, visibleIds, id: "t44", current: "t42" });
+  assert.deepEqual(sel, { ids: ["t42", "t43", "t44"], anchor: "t42" });
+  assert.equal(getSelBar({ count: sel.ids.length, side: "merged" }).isShown, true);
+  // The next ⇧-click keeps the first anchor, whatever is open by then.
+  assert.deepEqual(selectRange({ sel, visibleIds, id: "t45", current: "t41" }).ids, ["t42", "t43", "t44", "t45"]);
+  // An anchor left by a ⌘-click that was taken back gives way to the open agent.
+  assert.deepEqual(selectRange({ sel: { ids: [], anchor: "t45" }, visibleIds, id: "t43", current: "t42" }).ids, ["t42", "t43"]);
+  // The open agent is folded away or not listed: only the clicked one.
+  assert.deepEqual(selectRange({ sel: NO_SELECTION, visibleIds, id: "t43", current: "t99" }), { ids: ["t43"], anchor: "t43" });
 });
 
 test("the selection bar shows from two agents; Move is not in Merged", () => {
-  assert.deepEqual(getSelBar({ count: 1, side: "sections" }), { isShown: false, text: "1 selected", hasMove: true });
-  assert.deepEqual(getSelBar({ count: 3, side: "sections" }), { isShown: true, text: "3 selected", hasMove: true });
-  assert.deepEqual(getSelBar({ count: 2, side: "merged" }), { isShown: true, text: "2 selected", hasMove: false });
+  assert.deepEqual(getSelBar({ count: 1, side: "sections" }), { isShown: false, text: "1 selected", hasMove: true, hasPin: true });
+  assert.deepEqual(getSelBar({ count: 3, side: "sections" }), { isShown: true, text: "3 selected", hasMove: true, hasPin: true });
+  assert.deepEqual(getSelBar({ count: 2, side: "merged" }), { isShown: true, text: "2 selected", hasMove: false, hasPin: true });
+});
+
+test("terminals select too, in row order; with one selected the bar offers only Close", () => {
+  const rows = [{ kind: "group" }, { kind: "agent", id: "t1" }, { kind: "terminal", id: "t2" }, { kind: "closed", id: "t3" }, { kind: "agent", id: "t1" }, { kind: "agent", id: "t4" }];
+  const visibleIds = getSelectableIds({ rows });
+  assert.deepEqual(visibleIds, ["t1", "t2", "t4"]);
+  assert.deepEqual(selectRange({ sel: NO_SELECTION, visibleIds, id: "t4", current: "t1" }).ids, ["t1", "t2", "t4"]);
+  assert.deepEqual(getSelBar({ count: 3, side: "sections", terminalCount: 1 }), { isShown: true, text: "3 selected", hasMove: false, hasPin: false });
+});
+
+test("a right-click on one of several selected rows opens the selection's menu, elsewhere the row's own", () => {
+  const ids = ["t1", "box/t2"];
+  assert.equal(getSelectionMenuKey({ menuKey: "agent:t1", ids }), "selection:t1,box/t2");
+  assert.equal(getSelectionMenuKey({ menuKey: "term:box/t2", ids }), "selection:t1,box/t2");
+  assert.deepEqual(parseSelectionMenuValue("t1,box/t2"), ids);
+  assert.equal(getSelectionMenuKey({ menuKey: "agent:t9", ids }), "agent:t9");
+  assert.equal(getSelectionMenuKey({ menuKey: "space:t1", ids }), "space:t1");
+  // One selected row is just that row.
+  assert.equal(getSelectionMenuKey({ menuKey: "agent:t1", ids: ["t1"] }), "agent:t1");
 });
 
 test("Pin on the bar pins all unless every one is pinned", () => {

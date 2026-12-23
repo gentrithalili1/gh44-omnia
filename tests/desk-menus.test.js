@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  getRowMenu, getTermMenu, getGroupMenu, getSpaceMenu, getSpaceFacts, getCheckoutMenu, getWorktreeMenu, parseWorktreeMenuValue, getMachineMenu, getClosedMenu, withoutHidden, getGroupMembers, getCloseSet, getCloseAsk, getCloseOrder, getMenuSize, getMenuSpot, getFirstIndex, stepMenu,
+  getRowMenu, getSelectionMenu, getTermMenu, getGroupMenu, getSpaceMenu, getSpaceFacts, getCheckoutMenu, getWorktreeMenu, parseWorktreeMenuValue, getMachineMenu, getClosedMenu, withoutHidden, getGroupMembers, getCloseSet, getCloseAsk, getCloseOrder, getMenuSize, getMenuSpot, getFirstIndex, stepMenu,
   getRenameOutcome, getPaneTitle, parseMenuKey, getPaneMenu, getPaneMenuKey, parsePaneMenuValue, getSplitLead, PANE_COMMANDS, readMenuDemo, withDemoMenu, withDemoClosed, addDemoClose, dropDemoClose, MENU_COPY, ROW_TOASTS, MENU_SIZE,
 } from "../gh44-omnia/mods/gh44-desk/model/menus.js";
 import { getWorktreeMenuKey } from "../gh44-omnia/mods/gh44-desk/model/sidebar.js";
@@ -219,6 +219,21 @@ test("round 8 item 6: a Close asks first, naming who stops with its state and th
   assert.deepEqual(getCloseAsk({ members, ids: ["t41", "t62"] }), { title: "Close 6 agents?", detail: `${word("t41")}, ${word("t62")} will stop. This also ends 4 sub agents.` });
   assert.equal(getCloseAsk({ members, ids: ["gone"] }), null);
   assert.deepEqual(getCloseOrder({ members, gone: ["t41", "t42", "t43"] }), ["t42", "t43", "t41"]);
+});
+
+test("a selection's menu has only Close; its confirm and toast count agents and terminals", () => {
+  const menu = getSelectionMenu({ ids: ["t42", "t62", "tm1"], counts: { agents: 2, terminals: 1 } });
+  assert.deepEqual(keys(menu), ["close"]);
+  assert.equal(itemOf(menu, "close").label, "Close 2 agents and 1 terminal");
+  assert.deepEqual(itemOf(menu, "close").action, { kind: "close", ids: ["t42", "t62", "tm1"] });
+  assert.deepEqual(getSelectionMenu({ ids: [], counts: { agents: 0, terminals: 0 } }), []);
+  const terminals = [{ name: "pnpm dev" }, { name: "tail" }];
+  assert.deepEqual(getCloseAsk({ members, ids: ["tm1", "tm2"], terminals }), { title: "Close 2 terminals?", detail: "pnpm dev, tail will stop." });
+  const mixed = getCloseAsk({ members, ids: ["t42", "tm1"], terminals: terminals.slice(0, 1) });
+  assert.equal(mixed?.title, "Close 1 agent and 1 terminal?");
+  assert.match(mixed?.detail ?? "", /, pnpm dev will stop\.$/);
+  assert.equal(ROW_TOASTS.closedSelected({ agents: 1, terminals: 2 }), "Closed 1 agent and 2 terminals. Undo reopens only the agents.");
+  assert.equal(ROW_TOASTS.closedSelected({ agents: 0, terminals: 2 }), "Closed 2 terminals.");
 });
 
 test("menu sizes follow desk.css: rows 28, rules 9, padding and border, width 228 to 320", () => {

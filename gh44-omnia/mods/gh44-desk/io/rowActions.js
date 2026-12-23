@@ -6,11 +6,12 @@
 // and the demo world shows them (model/menus.js withDemoMenu). Thin: the item lists are model/menus.js.
 import { run, openOverlay, closeOverlay, terminals, panes, spaces, focused, hc, checking, settings } from "herdr";
 import {
-  getRowMenu, getTermMenu, getGroupMenu, getSpaceMenu, getCheckoutMenu, parseCheckoutMenuValue, getWorktreeMenu, parseWorktreeMenuValue, getMachineMenu, getClosedMenu, getMenuSize, CLOSED_HIDDEN_KEPT, getCloseSet, getCloseAsk, getCloseAskedCommand, parseCloseAsked, getCloseOrder, getSpaceCloseOrder, getPaneTitle, parseMenuKey,
+  getRowMenu, getTermMenu, getSelectionMenu, getGroupMenu, getSpaceMenu, getCheckoutMenu, parseCheckoutMenuValue, getWorktreeMenu, parseWorktreeMenuValue, getMachineMenu, getClosedMenu, getMenuSize, CLOSED_HIDDEN_KEPT, getCloseSet, getCloseAsk, getCloseAskedCommand, parseCloseAsked, getCloseOrder, getSpaceCloseOrder, getPaneTitle, parseMenuKey,
   getMenuPoint, readMenuSpot, getLensMenu, getSelMoveMenu, getSectionRuleMenu, getPaneMenu, getSplitLead, parsePaneMenuValue, PANE_COMMANDS,
   readMenuDemo, addDemoClose, dropDemoClose, ROW_TOASTS, SESSION_LABEL,
 } from "../model/menus.js";
 import { getDeskTerminals, FOLD, SIDE } from "../model/sidebar.js";
+import { parseSelectionMenuValue } from "../model/treeNav.js";
 import { LOCAL_MACHINE } from "../model/world.js";
 import { getRuleFieldItems, getRuleValueItems, readRules } from "../model/rules.js";
 import { getMember } from "../model/world.js";
@@ -68,8 +69,12 @@ const getOpenShellTab = () => {
 /** @param {string} id */
 const readTermPane = (id) => /** @type {any[]} */ (panes() ?? []).find((p) => p.terminal === id)?.pane ?? null;
 
+// The plain terminals among some ids (a selection holds agents and terminals).
+/** @param {string[]} ids */
+const readPickedTerms = (ids) => getDeskTerminals(readInput()).filter((t) => ids.includes(t.id));
+
 /**
- * A menu's items, read fresh from the world: `agent:<id>`, `term:<id>`, `space:<id>`, `wtrow:<space>`
+ * A menu's items, read fresh from the world: `agent:<id>`, `term:<id>`, `selection:<id>,<id>` (several selected rows), `space:<id>`, `wtrow:<space>`
  * (a worktree row open as a space), `wtfolder:<json>` (one that is not), `machine:<machine>`, `closed:<id>`, `status:<group>`, or the
  * search funnel's picker: `filter:pick` (the field), `filter:<field>` (its values; slice 2.7), or a
  * terminal pane's: `pane:<pane> <terminal>` (round 8).
@@ -91,6 +96,13 @@ export const readMenuItems = ({ menuKey, ports = [], facts = null, closed = null
     case "term": {
       const terminal = getDeskTerminals(readInput()).find((t) => t.id === value);
       return terminal ? getTermMenu({ terminal, ports, canOpen: getOpenShellTab() !== null, canRename: isDemo() || readTermPane(value) !== null }) : [];
+    }
+    // Several selected rows: only what fits them all.
+    case "selection": {
+      const picked = parseSelectionMenuValue(value);
+      const terms = readPickedTerms(picked);
+      const agents = world.members.filter((m) => picked.includes(m.id));
+      return getSelectionMenu({ ids: [...agents, ...terms].map((x) => x.id), counts: { agents: agents.length, terminals: terms.length } });
     }
     case "space":
       return world.spaces.some((s) => s.id === value)
@@ -608,7 +620,7 @@ const resumeAgent = async (id) => {
 // the ids it asked about (model/menus.js getCloseAskedCommand); Cancel closes nothing.
 /** @param {string[]} ids */
 const askCloseAgents = (ids) => {
-  const ask = getCloseAsk({ members: readWorld().members, ids });
+  const ask = getCloseAsk({ members: readWorld().members, ids, terminals: readPickedTerms(ids) });
   if (!ask) return;
   openOverlay({ mod: "confirm", kind: "dialog", ...CLOSE_ASK_BOX, props: { ...ask, command: { name: getCloseAskedCommand(ids) } } });
 };
@@ -620,13 +632,19 @@ export const runAskedClose = (value) => {
   if (ids.length > 0) closeAgents(ids);
 };
 
+// ids: agents, and a selection's plain terminals; those have no Undo.
 /** @param {string[]} ids */
 const closeAgents = (ids) => {
   const world = readWorld();
   const { gone, tops } = getCloseSet({ members: world.members, ids });
-  if (gone.length === 0) return;
-  const first = getMember({ world, id: gone[0] });
-  const text = ROW_TOASTS.closed({ name: first?.name ?? gone[0], count: gone.length });
+  const terms = readPickedTerms(ids);
+  if (gone.length === 0 && terms.length === 0) return;
+  const name = getMember({ world, id: gone[0] })?.name ?? terms[0]?.name ?? gone[0];
+  const text = terms.length > 0
+    ? ROW_TOASTS.closedSelected({ agents: gone.length, terminals: terms.length })
+    : ROW_TOASTS.closed({ name, count: gone.length });
+  /** @type {{ undo?: import("../model/toasts.js").UndoAction }} */
+  const undo = tops.length > 0 ? { undo: { kind: "rowAct", action: { kind: "reopen", ids: tops } } } : {};
   if (isDemo()) {
     const before = readStore("menuDemo");
     let m = readMenuDemo(before);
@@ -639,18 +657,19 @@ const closeAgents = (ids) => {
       m = addDemoClose({ menu: m, close: { id: top, name: member?.name ?? top, space: member?.space ?? null, at: now, ids, team } });
     }
     writeStore({ name: "menuDemo", value: m });
-    showToast({ text, undo: { kind: "rowAct", action: { kind: "reopen", ids: tops } } });
+    showToast({ text, ...undo });
     return;
   }
-  tabsIo.dropEndedTabsNow({ gone });
+  const termIds = terms.map((t) => t.id);
+  tabsIo.dropEndedTabsNow({ gone: [...gone, ...termIds] });
   // Children first, so no lead ends with agents still under it; a lead's links band goes with it
   // (one left behind drew an empty pane).
-  const failed = endAgents({ order: getCloseOrder({ members: world.members, gone }) });
+  const failed = endAgents({ order: [...getCloseOrder({ members: world.members, gone }), ...termIds] });
   if (failed.length > 0) {
-    showToast({ text: ROW_TOASTS.failed({ what: "close", name: first?.name ?? gone[0], reason: failed[0].reason }) });
+    showToast({ text: ROW_TOASTS.failed({ what: "close", name, reason: failed[0].reason }) });
     return;
   }
-  showToast({ text, undo: { kind: "rowAct", action: { kind: "reopen", ids: tops } } });
+  showToast({ text, ...undo });
 };
 
 // Round 7 item 2: Close space ends all of its agents. Herdr asks first and ends the space's panes;

@@ -21,7 +21,7 @@ import { getSectionOrder, getRuleFieldItems, getRuleValueItems, ruleText, valueL
 import { DRAG_THRESHOLD } from "../model/drop.js";
 import { getSpaceColors } from "../model/tokens.js";
 import { hoverLayer, kbd, trackHover, isHovered, dot } from "../ui/kit.js";
-import { icon, iconPath } from "../ui/icons.js";
+import { icon, iconPath, hueColor } from "../ui/icons.js";
 import { glyph } from "../ui/glyphs.js";
 import { pop, enter, isEntered } from "../ui/motion.js";
 import { readWorld } from "../io/live.js";
@@ -76,7 +76,6 @@ const DROP_LINE_H = 2;
 const REST_W = 150;
 // desk.css .menu .lbl, as parts/menu.js HEAD_PAD: s3 above, s2 below.
 const MENU_HEAD_PAD = { top: 6, bottom: 4 };
-const SECTION_DOT = 8;
 // The rule picker and the select's menu (desk.css .menu): 228 wide at least.
 const MENU_W = 228;
 const REST_MENU_W = 160;
@@ -585,8 +584,8 @@ const menuPanel = ({ view, ui, id, width, entries, lit, onPick }) => {
         switch (pre.kind) {
           case "glyph":
             return glyph({ id: `${itemId}-glyph`, state: pre.state, tokens, motion: ui.motion, role: pre.role ?? "agent" });
-          case "spaceDot":
-            return dot({ color: pre.hue ? getSpaceColors({ hue: pre.hue, appearance: tokens.appearance }).color : c.textMuted, size: SECTION_DOT });
+          case "space":
+            return icon({ name: "space", size: tokens.size.icon, color: hueColor({ ui, hue: pre.hue, fallback: c.textMuted }) });
           case "unseenDot":
             return dot({ color: c.action, size: tokens.size.dotBadge });
           default:

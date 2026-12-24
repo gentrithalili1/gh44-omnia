@@ -21,12 +21,11 @@
 import { div, View } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState, ScrollHandle } from "gpui-base";
 import { shared, checking, settings } from "herdr";
-import { icon } from "../ui/icons.js";
+import { icon, hueColor } from "../ui/icons.js";
 import { glyph } from "../ui/glyphs.js";
 import { crewMark, spaceMark, familyMark } from "../ui/crew.js";
 import { PRIMARY_HOVER_OPACITY } from "../ui/kit.js";
 import { kbd, row, button, iconButton, hoverLayer, ringLayer, trackHover, isHovered, chevron, badge, tag, dot, getFieldLine } from "../ui/kit.js";
-import { getSpaceColors } from "../model/tokens.js";
 import { isAstronauts, isLogos } from "../model/settings.js";
 import { CLOSED_LOGO, LOGO_SIZE, getSeenState } from "../model/logos.js";
 import { logoMark, stateMark, withStateMark } from "../ui/logos.js";
@@ -417,12 +416,14 @@ const groupHead = ({ ctx, id, foldKey, isOpen, lead = null, name, after = null, 
 /** @param {{ ui: Ui, state: string | null, id: string }} params */
 const urgentGlyph = ({ ui, state, id }) => (state ? lifted(glyph({ id, state, tokens: ui.tokens, motion: ui.motion, isLabelled: true })) : null);
 
-// A space's square in its colour with the white mark of the most urgent state under it (round 8,
-// gh44-omnia's space icon); the other-agents group a server.
-/** @param {{ ui: Ui, id: string, hue: string | null, state: string | null, isBare?: boolean }} params */
+// A space's folder in its color; the other-agents group a server.
+/** @param {{ ui: Ui, hue: string | null }} params */
+const spaceLead = ({ ui, hue }) => icon({ name: hue ? "space" : "server", size: ui.tokens.size.icon, color: hueColor({ ui, hue, fallback: ui.c.textSubtle }) });
+
+// A view section's square in its color with the white mark of the most urgent state under it.
+/** @param {{ ui: Ui, id: string, hue: string, state: string | null, isBare?: boolean }} params */
 const tileOf = ({ ui, id, hue, state, isBare = false }) => {
-  if (!hue) return icon({ name: "server", size: ui.tokens.size.icon, color: ui.c.textSubtle });
-  const { color } = getSpaceColors({ hue, appearance: ui.tokens.appearance });
+  const color = hueColor({ ui, hue, fallback: ui.c.textSubtle });
   return spaceMark({ id: `${id}-tile`, color, state, size: ui.tokens.size.spaceTile, motion: ui.motion, isBare: isBare || isLogosOn() });
 };
 
@@ -1272,7 +1273,7 @@ const drawRow = ({ ctx, r }) => {
     case "space":
       return itemRow({
         ctx, id: r.key, guide: r.guide, depth: r.depth, isCurrent: r.isCurrent, tooltip: r.tooltip, menuKey: r.menuKey,
-        lead: tileOf({ ui, id: r.key, hue: r.hue, state: null, isBare: true }),
+        lead: spaceLead({ ui, hue: r.hue }),
         name: h_flex().min_w(0).items_center().gap(tokens.space.s3)
           .child(div().min_w(0).truncate().text_size(tokens.type.base).text_color(c.text).child(r.name))
           .when(r.count > 0, (el) => el.child(badge({ ui, n: r.count, color: subtleOn({ ui, id: r.key, isActive: r.isCurrent }) }))),
@@ -1286,12 +1287,13 @@ const drawRow = ({ ctx, r }) => {
     case "worktree":
       return itemRow({
         ctx, id: r.key, guide: r.guide, depth: r.depth, tooltip: r.tooltip, menuKey: r.menuKey,
-        lead: icon({ name: r.isMain ? "folder" : "worktree", size: tokens.size.icon, color: c.textSubtle }),
+        lead: icon({ name: r.isMain ? "checkout" : "worktree", size: tokens.size.icon, color: c.textSubtle }),
         name: div().min_w(0).truncate().font_family(ui.mono).text_size(tokens.type.sm).text_color(r.isCurrent ? c.text : c.textMuted).child(r.branch),
         onClick: (cx) => activateRow({ ctx, r, cx }),
       });
     // Round 5: a worktree's space nests under its checkout's, a worktree for its mark, in the same
-    // quiet colors as its row in Spaces.
+    // quiet colors as its row in Spaces. A space's state stands beside its folder in every icon style
+    // (a folder has no room for it); on Logos an open one leaves it to its rows.
     case "group":
       return div().id(`${r.key}-at`).w_full().flex_none().pl(insetOf({ ui, guide: r.guide, depth: r.depth }))
         .child(groupHead({
@@ -1299,7 +1301,7 @@ const drawRow = ({ ctx, r }) => {
           tone: r.isWorktree ? "muted" : "text",
           lead: r.isWorktree
             ? markedLead({ ui, id: r.key, lead: icon({ name: "worktree", size: tokens.size.icon, color: c.textSubtle }), state: r.urgent })
-            : markedLead({ ui, id: r.key, lead: tileOf({ ui, id: r.key, hue: r.hue, state: r.mark, isBare: r.isBare }), state: r.isOpen ? null : r.mark }),
+            : withStateMark({ id: r.key, lead: spaceLead({ ui, hue: r.hue }), state: r.isOpen && isLogosOn() ? null : r.mark, tokens, motion: ui.motion }),
           tail: isLogosOn() ? null : urgentGlyph({ ui, state: r.urgent, id: `${r.key}-urgent` }),
         }));
     case "stateGroup":

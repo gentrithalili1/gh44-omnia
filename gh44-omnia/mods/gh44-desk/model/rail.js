@@ -12,7 +12,7 @@ import { PLAIN_LOGO } from "./logos.js";
 /** @typedef {import("./world.js").DeskMember} DeskMember */
 /** @typedef {import("./world.js").DeskWorld} DeskWorld */
 /**
- * What a cell's mark is: a space's square, a state, a lead's own icon, a section's dot or an icon.
+ * What a cell's mark is: a space's folder, a state, a lead's own icon, a section's dot or an icon.
  * @typedef {{ kind: "space" | "section", hue: string | null } | { kind: "state", state: string }
  *   | { kind: "agent", logo: import("./logos.js").DeskLogo } | { kind: "icon", icon: string }} RailMark
  */
@@ -171,6 +171,6 @@ export const getRailViewIcon = ({ side, lens, views }) => {
     case LENS.lead:
       return "crown";
     default:
-      return "folder";
+      return "space";
   }
 };

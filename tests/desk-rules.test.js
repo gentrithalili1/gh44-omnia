@@ -121,7 +121,7 @@ test("the two-step picker: fields, then values with their tokens as hints", () =
   assert.deepEqual(status[1].action, { kind: "addFilter", rule: { field: "status", op: "is", value: "needs" } });
   const spaces = getRuleValueItems({ field: "space", world });
   assert.deepEqual(spaces.slice(1).map((e) => `${e.label} ${e.kbd}`), ["gh44-omnia space:omnia", "gh44-theme space:theme", "gh44-brain space:brain", "herdr-mods space:herdr-mods"]);
-  assert.deepEqual(spaces[1].pre, { kind: "spaceDot", hue: "seafoam" });
+  assert.deepEqual(spaces[1].pre, { kind: "space", hue: "seafoam" });
   const leads = getRuleValueItems({ field: "lead", world });
   assert.deepEqual(leads.slice(1).map((e) => e.kbd), ['lead:"Omnia redesign"', 'lead:"State tokens"']);
   const machines = getRuleValueItems({ field: "machine", world });

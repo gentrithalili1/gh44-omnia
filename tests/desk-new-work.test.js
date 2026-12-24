@@ -5,7 +5,7 @@ import {
   fitChoice, getStartName, getWorkName, getHcName, getStartNonce, getLabelArgs, getCliArgs, getStartPlan, getStartArgs, getStartToast,
   findStarted, getPickerQuery, getDemoStartTerminal, withDemoStarts,
   START_LABEL, NAME_LABEL, NEW_WORK_COPY,
-  getWhereValue, pickWhere, getWhereLabel, getWhereGroups, addRecentWhere, filterGroups, getChoiceRepo, getRepoMain, fitCheckout,
+  getWhereValue, pickWhere, getWhereLabel, getWhereGroups, filterGroups, getChoiceRepo, getRepoMain, fitCheckout,
   getLeadChoices, getTypeValue, readTypeValue, pickMachine, cleanBranch, getStartProblem, getProblemText, isPromptFixed, getSuggestedWorktree, getLinkMatches,
   getDraftId, saveDraft, removeDraft, getDraftTitle, getDraftRows, isPromptChanged, getDialogWidth, getDraggedWidth,
   getPicksKey, getDraftPrompt, getDraftImageFolders, getHandoff, getOpeningPrompt,
@@ -111,40 +111,53 @@ const SPACE_REPOS = [
 ];
 const LISTED = ["Gentrit/gh44-omnia", "Gentrit/gh44-theme", "Join/frontend", "Join/gateway"];
 
-test("[where] lists Auto, Recent, open spaces, each machine's spaces, then the repos folder without the open ones", () => {
-  const groups = getWhereGroups({ spaces: world.spaces, spaceRepos: SPACE_REPOS, listed: LISTED, recent: ["repo:frontend", "space:gone", "auto"] });
-  assert.deepEqual(groups.map((g) => g.title), [null, "Recent", "Open spaces", "mini", "Gentrit", "Join"]);
+test("[where] lists Auto, open spaces, each machine's spaces, then the repos folder without the open ones", () => {
+  const groups = getWhereGroups({ spaces: world.spaces, spaceRepos: SPACE_REPOS, listed: LISTED });
+  assert.deepEqual(groups.map((g) => g.title), [null, "Open spaces", "mini", "Gentrit", "Join"]);
   assert.deepEqual(groups[0].options.map((o) => o.label), ["Auto"]);
-  assert.deepEqual(groups[1].options.map((o) => o.value), ["repo:frontend"]);
-  const seeded = getWhereGroups({ spaces: world.spaces, spaceRepos: SPACE_REPOS, listed: LISTED, recent: ["repo:gh44-omnia", "space:sp1"] });
-  assert.deepEqual(seeded[1].options.map((o) => o.value), ["space:sp1"]);
-  assert.deepEqual(groups[2].options.map((o) => [o.value, o.hint, o.icon]), [["space:sp1", "main", "folder"], ["space:sp2", "gh44-theme", "worktree"]]);
-  assert.deepEqual(groups[3].options.map((o) => o.value), ["new:mini", "space:sp3"]);
+  assert.deepEqual(groups[1].options.map((o) => [o.value, o.hint, o.icon]), [["space:sp1", "main", "space"]]);
+  assert.deepEqual(groups[2].options.map((o) => o.value), ["new:mini", "space:sp3"]);
   // gh44-omnia's main checkout is the open space sp1: the folder group drops it; gh44-theme is open only as a worktree.
-  assert.deepEqual(groups[4].options.map((o) => o.label), ["gh44-theme"]);
-  assert.deepEqual(groups[5].options.map((o) => o.label), ["frontend", "gateway"]);
+  assert.deepEqual(groups[3].options.map((o) => o.label), ["gh44-theme"]);
+  assert.deepEqual(groups[4].options.map((o) => o.label), ["frontend", "gateway"]);
   const found = filterGroups({ groups, query: "front" });
   assert.deepEqual(found.flatMap((g) => g.options.map((o) => o.value)), ["repo:frontend"]);
   assert.deepEqual(filterGroups({ groups, query: "join" }).flatMap((g) => g.options.map((o) => o.label)), ["frontend", "gateway"]);
   assert.equal(filterGroups({ groups, query: "" }), groups);
 });
 
+test("[where] never lists a worktree: its space reads as its repo, in the chip and the menu", () => {
+  const choice = { space: "sp2", repo: null, checkout: "current", type: "agent", machine: "local" };
+  const at = { choice, spaces: world.spaces };
+  assert.equal(getWhereValue({ ...at, spaceRepos: SPACE_REPOS }), "repo:gh44-theme");
+  // With the repo's main checkout open too, that space.
+  const both = SPACE_REPOS.map((s) => ({ ...s, repo: "gh44-omnia" }));
+  assert.equal(getWhereValue({ ...at, spaceRepos: both }), "space:sp1");
+  const lists = (spaceRepos, listed) => getWhereGroups({ spaces: world.spaces, spaceRepos, listed });
+  const values = (groups, title) => groups.find((g) => g.title === title)?.options.map((o) => o.value);
+  // A repo in no folder, open only as a worktree, still has a row.
+  assert.deepEqual(values(lists(SPACE_REPOS, []), "Open spaces"), ["space:sp1", "repo:gh44-theme"]);
+  for (const groups of [lists(both, LISTED), lists(SPACE_REPOS, LISTED), lists(SPACE_REPOS, [])]) {
+    assert.ok(!groups.some((g) => g.options.some((o) => o.value === "space:sp2" || o.icon === "worktree")));
+  }
+});
+
 test("[where] pins: Pinned after Auto (an open main checkout as its space), out of its folder; repo rows carry their pin", () => {
-  const groups = getWhereGroups({ spaces: world.spaces, spaceRepos: SPACE_REPOS, listed: LISTED, recent: [], pinned: ["frontend", "gh44-omnia", "gone"] });
+  const groups = getWhereGroups({ spaces: world.spaces, spaceRepos: SPACE_REPOS, listed: LISTED, pinned: ["frontend", "gh44-omnia", "gone"] });
   assert.deepEqual(groups.map((g) => g.title), [null, "Pinned", "Open spaces", "mini", "Gentrit", "Join"]);
   assert.deepEqual(groups[1].options.map((o) => [o.value, o.label, o.hint, o.pin, o.isPinned]), [
     ["repo:frontend", "frontend", "", "frontend", true],
     ["space:sp1", "omnia", "gh44-omnia", "gh44-omnia", true],
   ]);
-  // The open main checkout pins its repo; a worktree's space has nothing to pin.
-  assert.deepEqual(groups[2].options.map((o) => [o.value, o.pin ?? null, o.isPinned ?? null]), [["space:sp1", "gh44-omnia", true], ["space:sp2", null, null]]);
+  // The open main checkout pins its repo.
+  assert.deepEqual(groups[2].options.map((o) => [o.value, o.pin ?? null, o.isPinned ?? null]), [["space:sp1", "gh44-omnia", true]]);
   assert.deepEqual(groups[5].options.map((o) => [o.label, o.pin, o.isPinned]), [["gateway", "gateway", false]]);
   // A search shows a row once: the pinned open space is in Pinned, not again in Open spaces.
   assert.deepEqual(filterGroups({ groups, query: "omnia" }).flatMap((g) => g.options.map((o) => `${g.title}:${o.value}`)), ["Pinned:space:sp1"]);
 });
 
 test("[where] folds: a repos folder's group folds by its name, other groups never; a search shows a folded group's matches", () => {
-  const groups = getWhereGroups({ spaces: world.spaces, spaceRepos: SPACE_REPOS, listed: LISTED, recent: [], collapsed: ["Join"] });
+  const groups = getWhereGroups({ spaces: world.spaces, spaceRepos: SPACE_REPOS, listed: LISTED, collapsed: ["Join"] });
   assert.deepEqual(groups.map((g) => [g.title, g.fold ?? null, g.isFolded ?? null]), [
     [null, null, null], ["Open spaces", null, null], ["mini", null, null], ["Gentrit", "Gentrit", false], ["Join", "Join", true],
   ]);
@@ -209,14 +222,12 @@ test("a [where] pick: a space, a repo (its open main checkout is that space), a 
   assert.deepEqual(pickWhere({ world, choice, value: "space:sp3", spaceRepos: SPACE_REPOS }), { ...choice, space: "sp3", machine: "mini" });
   assert.deepEqual(pickWhere({ world, choice, value: "new:mini", spaceRepos: SPACE_REPOS }), { ...choice, space: null, machine: "mini" });
   assert.deepEqual(pickWhere({ world, choice, value: "auto", spaceRepos: SPACE_REPOS }), { ...choice, space: null });
-  assert.equal(getWhereValue({ ...choice, space: null, repo: "frontend" }), "repo:frontend");
-  assert.equal(getWhereValue({ ...choice, space: null, machine: "mini" }), "new:mini");
-  assert.equal(getWhereValue({ ...choice, space: null }), "auto");
+  assert.equal(getWhereValue({ choice: { ...choice, space: null, repo: "frontend" }, spaces: world.spaces, spaceRepos: [] }), "repo:frontend");
+  assert.equal(getWhereValue({ choice: { ...choice, space: null, machine: "mini" }, spaces: world.spaces, spaceRepos: [] }), "new:mini");
+  assert.equal(getWhereValue({ choice: { ...choice, space: null }, spaces: world.spaces, spaceRepos: [] }), "auto");
   assert.equal(getWhereLabel({ choice, spaces: world.spaces }), "theme");
   assert.equal(getWhereLabel({ choice: { ...choice, space: null, machine: "mini" }, spaces: world.spaces }), "a new space");
   assert.equal(getWhereLabel({ choice: { ...choice, space: null }, spaces: world.spaces }), "Auto");
-  assert.deepEqual(addRecentWhere({ recent: ["repo:a", "space:b"], value: "space:b" }), ["space:b", "repo:a"]);
-  assert.deepEqual(addRecentWhere({ recent: ["repo:a"], value: "auto" }), ["repo:a"]);
 });
 
 test("the last repo picked without a space comes back when no tab or menu says where", () => {
@@ -301,13 +312,13 @@ test("model and effort: the button says what is picked, Claude gets only that, t
   assert.notEqual(getPicksKey({ choice: last, lead: null }), getPicksKey({ choice: { ...last, model: null }, lead: null }));
 });
 
-test("icons: a folder is the main checkout, a worktree has its own, in every checkout pick", () => {
+test("icons: the main checkout and a worktree each have their own, in every checkout pick", () => {
   const icons = (space) => getCheckoutOptions({
     choice: { space, repo: null, checkout: "new", type: "agent", machine: "local" }, space: world.spaces.find((x) => x.id === space), repo: space === "sp1" ? "gh44-omnia" : "gh44-theme",
     spaceRepos: SPACE_REPOS, worktrees: [{ folder: "/w/x", branch: "x", space: null }],
   }).map((o) => [o.value, o.icon]);
-  assert.deepEqual(icons("sp1"), [["new", "plus"], ["current", "folder"], ["wt:/w/x", "worktree"]]);
-  assert.deepEqual(icons("sp2"), [["new", "plus"], ["current", "worktree"], ["main", "folder"], ["wt:/w/x", "worktree"]]);
+  assert.deepEqual(icons("sp1"), [["new", "plus"], ["current", "checkout"], ["wt:/w/x", "worktree"]]);
+  assert.deepEqual(icons("sp2"), [["new", "plus"], ["current", "worktree"], ["main", "checkout"], ["wt:/w/x", "worktree"]]);
 });
 
 test("a refused switch says in the form what it would overwrite and what to do", () => {

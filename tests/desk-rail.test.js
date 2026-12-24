@@ -94,7 +94,7 @@ test("a long name breaks at a space or after a hyphen onto two lines; one long w
 
 test("the view button's icon follows the view; Merged has none", () => {
   const iconOf = (lens, side = "sections") => getRailViewIcon({ side, lens, views: [VIEW] });
-  assert.deepEqual([iconOf("spaces"), iconOf("status"), iconOf("lead"), iconOf("week"), iconOf("status", SIDE.merged)], ["folder", "inbox", "crown", "views", null]);
+  assert.deepEqual([iconOf("spaces"), iconOf("status"), iconOf("lead"), iconOf("week"), iconOf("status", SIDE.merged)], ["space", "inbox", "crown", "views", null]);
 });
 
 test("a peek row speaks for its waiting child, so Allow once reaches that child", () => {

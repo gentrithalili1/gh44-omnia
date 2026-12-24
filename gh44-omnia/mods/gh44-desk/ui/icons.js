@@ -1,7 +1,11 @@
 // Desk's icons: the comp's set (comps/shared/session.js ICONS, comps/b/desk.js EXTRA, A's trash,
 // pencil, laptop, server, branch, sections and tree), one SVG each in ui/icons/, drawn on a 16
-// grid with a 1.5 stroke. folder is a main checkout, worktree a linked one, branch only a git branch. svg() tints the shape with the text color.
+// grid with a 1.5 stroke. Places have
+// one icon each, everywhere: laptop (a server for another machine), space in its own color (hueColor),
+// checkout a repo's main checkout, worktree a linked one, branch only a git branch; folder is any other
+// folder on disk. svg() tints the shape with the text color.
 import { svg } from "gpui-kit";
+import { getSpaceColors } from "../model/tokens.js";
 
 export const ICON_DIR = "mods/gh44-desk/ui/icons";
 
@@ -15,3 +19,7 @@ export const icon = ({ name, size, color, id = null }) => {
   const el = svg(iconPath(name)).size(size).flex_none().text_color(color);
   return id ? el.id(id) : el;
 };
+
+// A space's color for its icon; the fallback for an icon with no hue.
+/** @param {{ ui: import("./kit.js").Ui, hue: string | null | undefined, fallback: string }} params */
+export const hueColor = ({ ui, hue, fallback }) => (hue ? getSpaceColors({ hue, appearance: ui.tokens.appearance }).color : fallback);

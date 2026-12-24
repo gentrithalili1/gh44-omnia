@@ -92,7 +92,7 @@ export const getNewPickerGroups = ({ spaces, spaceRepos, listed, pinned, collaps
     return main ? { ...option, value: `space:${main.space}`, hint: NEW_WORK_COPY.open } : option;
   };
   // No local spaces go in, so every repo stays in its folder.
-  const repos = getWhereGroups({ spaces: [], spaceRepos: [], listed, recent: [], pinned, collapsed })
+  const repos = getWhereGroups({ spaces: [], spaceRepos: [], listed, pinned, collapsed })
     .filter((g) => Boolean(g.fold) || g.title === NEW_WORK_COPY.pinned)
     .map((g) => ({ ...g, options: g.options.map(toRepoOption) }));
   const machines = [...new Set(spaces.map((s) => s.machine ?? LOCAL_MACHINE).filter((m) => m !== LOCAL_MACHINE))]

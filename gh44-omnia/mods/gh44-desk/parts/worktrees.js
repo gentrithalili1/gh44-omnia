@@ -9,13 +9,13 @@ import { div } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState, Popup, ScrollHandle } from "gpui-base";
 import { props, closeOverlay, checking } from "herdr";
 import {
-  TABS, TAB_COPY, GROUP_COPY, NO_FACTS, count, getHits, getTab, getGroup, getFact, getRowState, getLead, isOpen, isSafe, isCleanable, getLoss, getAgentsText,
+  TABS, TAB_COPY, GROUP_COPY, NO_FACTS, count, getHits, getTab, getItemIcon, getGroup, getFact, getRowState, getLead, isOpen, isSafe, isCleanable, getLoss, getAgentsText,
   getBranchText, getKeptReason, getRemovedText, getNameProblem, getTypedName, getStarts, getDemoWorktrees,
 } from "../model/worktrees.js";
 import { cleanBranch } from "../model/newWork.js";
 import { formatAge } from "../lib/spaces/worktreeList.js";
 import { button, iconButton, hoverLayer, ringLayer, kbd, trackHover, isHovered, PRIMARY_HOVER_OPACITY } from "../ui/kit.js";
-import { icon } from "../ui/icons.js";
+import { icon, hueColor } from "../ui/icons.js";
 import { glyph } from "../ui/glyphs.js";
 import { pop, enter, isEntered } from "../ui/motion.js";
 import { selectMenu, getMenuChild, MENU_KEYS } from "./newWorkSelect.js";
@@ -24,7 +24,7 @@ import {
   readPlace, loadRepo, initRepo, loadLists, loadFacts, readItems, readFetchedAt, fetchRepo, readRoot, showItem, startAgentIn, showInFinder, runInTabRow, addWorktree,
   addBranch, renameBranch, mergeBase, removeItem, restoreItems, forgetWorktrees,
 } from "../io/worktrees.js";
-import { isDemo } from "../io/live.js";
+import { isDemo, readWorld } from "../io/live.js";
 import { getWorktreePath } from "../lib/omnia/worktree-path.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
@@ -682,9 +682,12 @@ const head = ({ wt, ui, items }) => {
   const { tokens, c } = ui;
   const isLoaded = wt.load.status === "success";
   const fetched = wt.fetchedAt === null ? "Not fetched yet" : `Fetched ${formatAge({ at: wt.fetchedAt, now: Date.now() })}`;
+  // The repo's color: its main checkout's space, else the space the dialog opened on.
+  const mainSpace = items.find((i) => i.isMain)?.spaces[0] ?? wt.space;
+  const hue = readWorld().spaces.find((s) => s.id === mainSpace)?.hue;
   const handleSync = (/** @type {any} */ cx) => handleFetch({ wt, cx });
   return h_flex().id("wt-head").flex_none().h(HEAD_H).w_full().items_center().gap(tokens.space.s4).pl(tokens.space.s6).pr(tokens.space.s4).border_b(1).border_color(c.hairline)
-    .child(icon({ name: "folder", size: tokens.size.icon, color: c.textMuted }))
+    .child(icon({ name: "space", size: tokens.size.icon, color: hueColor({ ui, hue, fallback: c.textMuted }) }))
     .child(div().min_w(0).truncate().text_size(tokens.type.base).font_weight(600).text_color(c.text).child(wt.repo?.name ?? "Worktrees and branches"))
     .child(div().w(tokens.space.s2))
     .when(wt.load.status === "success" || wt.load.status === "loading", (/** @type {any} */ el) => el.child(tabs({ wt, ui, items })))
@@ -728,7 +731,7 @@ const rowMark = ({ wt, ui, item }) => {
   const box = div().size(TICK).rounded(tokens.radius.sm).border(1).border_color(isTicked ? c.actionSolid : c.textSubtle).flex().items_center().justify_center()
     .when(isTicked, (/** @type {any} */ el) => el.bg(c.actionSolid).child(icon({ name: "check", size: tokens.size.iconXs, color: c.onSolid })));
   const el = div().id(id).flex_none().w(tokens.space.s7).h_full().flex().items_center().justify_center()
-    .child(isBox ? box : icon({ name: wt.busy.has(item.id) ? "sync" : TAB_COPY[getTab(item)].icon, size: tokens.size.icon, color: c.textMuted }));
+    .child(isBox ? box : icon({ name: wt.busy.has(item.id) ? "sync" : getItemIcon(item), size: tokens.size.icon, color: c.textMuted }));
   if (!canTick) return el;
   return trackHover(el.role("check_box").accessibility_label(`Select ${item.name}`).tooltip("Select, or ⌘ click the row")
     .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => {
@@ -1093,7 +1096,7 @@ const bulkPane = ({ wt, ui, items }) => {
   const isOn = wt.shouldDeleteBranch;
   return [
     title({ ui, title: `${all.length} selected`, lead: "Only what has nothing to lose goes." }),
-    ...(go.length > 0 ? [ledger({ label: `Goes away (${go.length})`, rows: go.map((item) => ({ item, iconName: TAB_COPY[getTab(item)].icon, why: item.pr ? `#${item.pr.number} ${item.pr.state}` : "" })) })] : []),
+    ...(go.length > 0 ? [ledger({ label: `Goes away (${go.length})`, rows: go.map((item) => ({ item, iconName: getItemIcon(item), why: item.pr ? `#${item.pr.number} ${item.pr.state}` : "" })) })] : []),
     ...(keep.length > 0 ? [ledger({ label: `Kept (${keep.length})`, rows: keep.map((item) => ({ item, iconName: "check", why: getKeptReason(item) })) })] : []),
     ...(go.some((i) => i.path !== null) ? [tabStop(h_flex().id("wt-also").flex_none().mt(tokens.space.s6).gap(tokens.space.s4).items_center().cursor_pointer().role("check_box").aria_selected(isOn)
       .child(div().size(TICK).rounded(tokens.radius.sm).border(1).border_color(isOn ? c.actionSolid : isFocused({ wt, name: "also" }) ? c.focus : c.textSubtle).flex().items_center().justify_center()

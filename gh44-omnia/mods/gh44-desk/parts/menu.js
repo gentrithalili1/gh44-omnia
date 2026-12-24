@@ -13,9 +13,8 @@ import { getFirstIndex, stepMenu, getPaneMenuKey, ROW_TOASTS, MENU_SIZE, readMen
 import { readWorld, isDemo } from "../io/live.js";
 import { readMenuItems, queueRowAction, forgetRowMenu, readSession, openRowMenu } from "../io/rowActions.js";
 import { showToast } from "../io/toasts.js";
-import { icon, iconPath } from "../ui/icons.js";
+import { icon, iconPath, hueColor } from "../ui/icons.js";
 import { glyph } from "../ui/glyphs.js";
-import { getSpaceColors } from "../model/tokens.js";
 import { kbd, hoverLayer } from "../ui/kit.js";
 import { pop, enter, isEntered } from "../ui/motion.js";
 
@@ -42,8 +41,6 @@ const HEAD_PAD = { top: 6, bottom: 4 };
 // A head is MENU_SIZE.headH tall, the height the overlay box counts it at: GPUI's default line
 // height (1.618 × 11px) drew it 3px taller, so a menu with heads lost its bottom padding.
 const HEAD_LINE = `${MENU_SIZE.headH - HEAD_PAD.top - HEAD_PAD.bottom}px`;
-// desk.css .sp-dot: a space's 8px color dot.
-const SPACE_DOT = 8;
 
 /** @param {any} view @returns {MenuState | null} */
 const stateOf = (view) => view.menuUi ?? null;
@@ -151,7 +148,7 @@ const head = ({ ui, entry }) => div().id(`mh-${entry.key}`).flex_none().w_full()
 const ruleLine = ({ ui, entry }) => div().id(`mr-${entry.key}`).flex_none().w_full().py(ui.tokens.space.s2)
   .child(div().w_full().h(1).bg(ui.c.hairline));
 
-// A picker value's lead (desk.js valueItems pre): the state glyph, the space's dot or the not-seen
+// A picker value's lead (desk.js valueItems pre): the state glyph, the space's folder or the not-seen
 // dot in the icon's 14px cell (desk.css .menu .mi-pre).
 /** @param {{ ui: Ui, entry: MenuItem, iconColor: string }} params */
 const leadOf = ({ ui, entry, iconColor }) => {
@@ -162,10 +159,8 @@ const leadOf = ({ ui, entry, iconColor }) => {
   switch (pre.kind) {
     case "glyph":
       return cell.child(glyph({ id: `mi-${entry.key}-glyph`, state: pre.state, tokens, motion: ui.motion, role: pre.role ?? "agent" }));
-    case "spaceDot": {
-      const color = pre.hue ? getSpaceColors({ hue: pre.hue, appearance: tokens.appearance }).color : c.textSubtle;
-      return cell.child(div().size(SPACE_DOT).rounded(SPACE_DOT / 2).bg(color));
-    }
+    case "space":
+      return icon({ name: "space", size: tokens.size.icon, color: hueColor({ ui, hue: pre.hue, fallback: c.textSubtle }) });
     case "unseenDot":
       return cell.child(div().size(tokens.size.dotBadge).rounded(tokens.size.dotBadge / 2).bg(c.action));
     default:

@@ -69,17 +69,17 @@ const answerGroup = ({ id, ui, ask, fit, onAnswer }) => {
     .child(button({ id: `${id}-deny`, ui, label: "Deny", variant: "ghost", size: "sm", onClick: (cx) => onAnswer("deny", cx) }));
 };
 
-// Where the pane works: the repo quiet, its worktree lit (a main checkout's folder with the folder
-// mark), then the branch; both truncate when the head is short. The whole path is the tooltip.
+// Where the pane works: the repo quiet, its worktree lit (each with its own icon: a worktree, a main
+// checkout, a folder outside a repo), then the branch; both truncate when the head is short. The whole path is the tooltip.
 /** @param {{ id: string, ui: Ui, place: HeadPlace, fit: HeadFit }} params */
 const placeLine = ({ id, ui, place, fit }) => {
   const { tokens, c } = ui;
-  const { repo, folder, isWorktree, branch, path } = place;
+  const { repo, folder, kind, branch, path } = place;
   const mark = (/** @type {string} */ name) => icon({ name, size: tokens.size.icon, color: c.textSubtle });
   const isBranchShown = branch !== null && fit !== "tight";
   const folderEl = folder === null ? null : h_flex().id(`${id}-folder`).flex_shrink(1).min_w(0).items_center().gap(tokens.space.s3)
     .when(path !== null, (el) => el.tooltip(path))
-    .child(mark(isWorktree ? "worktree" : "folder"))
+    .child(mark(kind))
     .child(h_flex().flex_shrink(1).min_w(0)
       .when(repo !== null && fit === "full", (el) => el.child(div().flex_none().text_color(c.textSubtle).child(`${repo}/`)))
       .child(div().flex_shrink(1).min_w(0).truncate().text_color(c.text).child(folder)));

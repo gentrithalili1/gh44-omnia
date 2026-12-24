@@ -543,7 +543,7 @@ export const getLensMenu = ({ lens, views }) => {
   /** @type {MenuEntry[]} */
   const items = [
     { kind: "head", key: "show", label: MENU_COPY.showAgents },
-    item({ key: "spaces", label: MENU_COPY.bySpace, icon: "folder", kbd: "⌥1", isChecked: lens === LENS.spaces, action: { kind: "setLens", lens: LENS.spaces } }),
+    item({ key: "spaces", label: MENU_COPY.bySpace, icon: "space", kbd: "⌥1", isChecked: lens === LENS.spaces, action: { kind: "setLens", lens: LENS.spaces } }),
     item({ key: "status", label: MENU_COPY.byStatus, icon: "inbox", kbd: "⌥2", isChecked: lens === LENS.status, action: { kind: "setLens", lens: LENS.status } }),
     item({ key: "lead", label: MENU_COPY.byLeader, icon: "crown", kbd: "⌥3", isChecked: lens === LENS.lead, action: { kind: "setLens", lens: LENS.lead } }),
   ];

@@ -86,7 +86,7 @@ export const getFolderText = ({ cwd, home }) => {
 };
 
 /** @typedef {ReturnType<typeof import("./sidebar.js").getRepoPlace>} RepoPlace */
-/** @typedef {{ repo: string | null, folder: string | null, isWorktree: boolean, branch: string | null, path: string | null }} HeadPlace */
+/** @typedef {{ repo: string | null, folder: string | null, kind: "folder" | "checkout" | "worktree", branch: string | null, path: string | null }} HeadPlace */
 
 /** @param {string} path */
 const getBase = (path) => path.replace(/\/+$/, "").split("/").pop() ?? path;
@@ -97,9 +97,9 @@ const getBase = (path) => path.replace(/\/+$/, "").split("/").pop() ?? path;
 /** @param {{ repoPlace: RepoPlace | null, cwd: string | null, home: string | null, branch: string | null }} params @returns {HeadPlace} */
 export const getHeadPlace = ({ repoPlace, cwd, home, branch }) => {
   const path = getFolderText({ cwd, home });
-  if (!repoPlace?.repo || !repoPlace.top) return { repo: null, folder: path, isWorktree: false, branch, path };
+  if (!repoPlace?.repo || !repoPlace.top) return { repo: null, folder: path, kind: "folder", branch, path };
   const common = JSON.parse(repoPlace.repo)[1];
-  return { repo: repoPlace.isLinked ? repoName(common) : null, folder: getBase(repoPlace.top), isWorktree: repoPlace.isLinked, branch, path };
+  return { repo: repoPlace.isLinked ? repoName(common) : null, folder: getBase(repoPlace.top), kind: repoPlace.isLinked ? "worktree" : "checkout", branch, path };
 };
 
 const MAIN_BRANCH = "main";

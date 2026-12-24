@@ -234,9 +234,9 @@ export const readRules = (raw) => (Array.isArray(raw) ? raw : []).filter((r) => 
 // ── The two-step picker (desk.js rulePicker, valueItems) ──
 
 /**
- * A picker entry in model/menus.js's shape; `pre` draws a glyph, a space dot or the not-seen dot
+ * A picker entry in model/menus.js's shape; `pre` draws a glyph, a space's folder or the not-seen dot
  * in place of the icon.
- * @typedef {{ kind: "glyph", state: string, role?: "lead" | "agent" } | { kind: "spaceDot", hue: string | null } | { kind: "unseenDot" }} MenuPre
+ * @typedef {{ kind: "glyph", state: string, role?: "lead" | "agent" } | { kind: "space", hue: string | null } | { kind: "unseenDot" }} MenuPre
  */
 
 // Step one: the field (desk.js rulePicker). Each item opens step two for its field. hasClosed: the
@@ -245,7 +245,7 @@ export const readRules = (raw) => (Array.isArray(raw) ? raw : []).filter((r) => 
 export const getRuleFieldItems = ({ head = "Filter by", hasClosed = false } = {}) => [
   { kind: "head", key: "h", label: head },
   { kind: "item", key: "status", label: "Status", icon: "inbox", kbd: "is:", isDisabled: false, isDanger: false, isChecked: null, action: { kind: "ruleField", field: "status" } },
-  { kind: "item", key: "space", label: "Space", icon: "folder", kbd: "space:", isDisabled: false, isDanger: false, isChecked: null, action: { kind: "ruleField", field: "space" } },
+  { kind: "item", key: "space", label: "Space", icon: "space", kbd: "space:", isDisabled: false, isDanger: false, isChecked: null, action: { kind: "ruleField", field: "space" } },
   { kind: "item", key: "lead", label: "Lead", icon: "tree", kbd: "lead:", isDisabled: false, isDanger: false, isChecked: null, action: { kind: "ruleField", field: "lead" } },
   { kind: "item", key: "machine", label: "Machine", icon: "laptop", kbd: "on:", isDisabled: false, isDanger: false, isChecked: null, action: { kind: "ruleField", field: "machine" } },
   ...(hasClosed ? [{ kind: "item", key: "closed", label: RULE_COPY.closedTitle, icon: "restore", kbd: `is:${CLOSED_STATUS}`, isDisabled: false, isDanger: false,
@@ -253,7 +253,7 @@ export const getRuleFieldItems = ({ head = "Filter by", hasClosed = false } = {}
 ];
 
 // Step two: the field's values (desk.js valueItems), each with its token as the kbd hint.
-// hues: space id → hue for the space dots; states: lead id → its glyph state.
+// hues: space id → hue for the space icons; states: lead id → its glyph state.
 /**
  * @param {{ field: string, world: RuleWorld & { spaces: (RuleSpace & { hue?: string | null })[] } }} params
  */
@@ -276,7 +276,7 @@ export const getRuleValueItems = ({ field, world }) => {
         pre: s === "unseen" ? { kind: "unseenDot" } : { kind: "glyph", state: s },
       }))];
     case "space":
-      return [head, ...world.spaces.map((sp) => item({ value: sp.id, label: sp.name, pre: { kind: "spaceDot", hue: sp.hue ?? null } }))];
+      return [head, ...world.spaces.map((sp) => item({ value: sp.id, label: sp.name, pre: { kind: "space", hue: sp.hue ?? null } }))];
     case "lead":
       return [head, ...getLeads(world).map((a) => item({ value: a.id, label: a.name, pre: { kind: "glyph", state: a.state, role: "lead" } }))];
     case "machine":

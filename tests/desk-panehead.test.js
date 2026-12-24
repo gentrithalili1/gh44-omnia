@@ -74,24 +74,24 @@ test("a head's place: repo and worktree, a main checkout's folder, a folder outs
   const read = (common, top) => getRepoPlace({ on: null, text: `${common}\n${top}\n` });
   assert.deepEqual(
     getHeadPlace({ repoPlace: read("/Users/g/Code/gh44-omnia/.git", "/Users/g/.herdr/worktrees/gh44-omnia/omnia-v2"), cwd: "/Users/g/.herdr/worktrees/gh44-omnia/omnia-v2/docs", home, branch: "feature/x" }),
-    { repo: "gh44-omnia", folder: "omnia-v2", isWorktree: true, branch: "feature/x", path: "~/.herdr/worktrees/gh44-omnia/omnia-v2/docs" },
+    { repo: "gh44-omnia", folder: "omnia-v2", kind: "worktree", branch: "feature/x", path: "~/.herdr/worktrees/gh44-omnia/omnia-v2/docs" },
   );
   assert.deepEqual(
     getHeadPlace({ repoPlace: read("/Users/g/Code/frontend/.git", "/Users/g/Code/frontend"), cwd: "/Users/g/Code/frontend", home, branch: "main" }),
-    { repo: null, folder: "frontend", isWorktree: false, branch: "main", path: "~/Code/frontend" },
+    { repo: null, folder: "frontend", kind: "checkout", branch: "main", path: "~/Code/frontend" },
   );
   assert.deepEqual(
     getHeadPlace({ repoPlace: getRepoPlace({ on: null, text: "" }), cwd: "/Users/g/notes", home, branch: null }),
-    { repo: null, folder: "~/notes", isWorktree: false, branch: null, path: "~/notes" },
+    { repo: null, folder: "~/notes", kind: "folder", branch: null, path: "~/notes" },
   );
   // Before git answers, only the branch shows.
-  assert.deepEqual(getHeadPlace({ repoPlace: null, cwd: null, home, branch: "main" }), { repo: null, folder: null, isWorktree: false, branch: "main", path: null });
+  assert.deepEqual(getHeadPlace({ repoPlace: null, cwd: null, home, branch: "main" }), { repo: null, folder: null, kind: "folder", branch: "main", path: null });
 });
 
 test("the demo world's place: main is the checkout, another branch a worktree", () => {
   const place = (branch) => getHeadPlace({ repoPlace: getDemoRepoPlace({ repo: "gh44-omnia", branch }), cwd: null, home: null, branch });
-  assert.deepEqual(place("omnia-v2"), { repo: "gh44-omnia", folder: "omnia-v2", isWorktree: true, branch: "omnia-v2", path: null });
-  assert.deepEqual(place("main"), { repo: null, folder: "gh44-omnia", isWorktree: false, branch: "main", path: null });
+  assert.deepEqual(place("omnia-v2"), { repo: "gh44-omnia", folder: "omnia-v2", kind: "worktree", branch: "omnia-v2", path: null });
+  assert.deepEqual(place("main"), { repo: null, folder: "gh44-omnia", kind: "checkout", branch: "main", path: null });
   assert.equal(getDemoRepoPlace({ repo: null, branch: "main" }), null);
 });
 

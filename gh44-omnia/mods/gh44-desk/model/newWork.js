@@ -141,8 +141,6 @@ export const START_LABEL = "omnia.start";
 export const NAME_LABEL = "omnia.name";
 export const ROLE_LABEL = "omnia.role";
 export const LEAD_ROLE = "lead";
-// [where] picks the menu's Recent group keeps.
-export const RECENT_WHERE_MAX = 4;
 // hc names: 1-32 of a-z 0-9 - _ (omnia-child slugs a name the same way).
 const HC_NAME_MAX = 32;
 // The branch pick that makes one, typed in place as a new worktree's is; a start carries it as
@@ -222,9 +220,19 @@ export const pickSpace = ({ world, choice, space }) => ({
 
 // ── [where]: a repo or a space ──
 
-// The [where] value of a choice: its space, else its repo, else a new space on another machine, else Auto.
-/** @param {NwChoice} choice */
-export const getWhereValue = (choice) => {
+// A repo's [where] value: its main checkout's open space (the same place), else the repo.
+/** @param {{ repo: string, spaces: NwSpace[], spaceRepos: SpaceRepo[] }} params */
+const getRepoValue = ({ repo, spaces, spaceRepos }) => {
+  const main = spaceRepos.find((s) => s.repo === repo && !s.isWorktree && spaces.some((x) => x.id === s.space));
+  return main ? `${WHERE_SPACE}${main.space}` : `${WHERE_REPO}${repo}`;
+};
+
+// The [where] value of a choice: its space, else its repo, else a new space on another machine, else
+// Auto. A worktree's space reads as its repo: [checkout] says which worktree.
+/** @param {{ choice: NwChoice, spaces: NwSpace[], spaceRepos: SpaceRepo[] }} params */
+export const getWhereValue = ({ choice, spaces, spaceRepos }) => {
+  const own = choice.space ? spaceRepos.find((s) => s.space === choice.space) : null;
+  if (own?.isWorktree) return getRepoValue({ repo: own.repo, spaces, spaceRepos });
   if (choice.space) return `${WHERE_SPACE}${choice.space}`;
   if (choice.machine !== LOCAL_MACHINE) return `${WHERE_NEW}${choice.machine}`;
   return choice.repo ? `${WHERE_REPO}${choice.repo}` : AUTO_REPO;
@@ -268,16 +276,16 @@ export const getWhereLabel = ({ choice, spaces }) => {
 };
 
 // The [where] menu (the New agent box's repo menu, with spaces): Auto; the pinned repos (an open
-// main checkout as its space); the recent picks; this computer's open spaces (a worktree's with its
-// branch); each other machine's spaces after "a new space" there; then the repos folder by folder,
+// main checkout as its space); this computer's open spaces (never a worktree's: its
+// repo is here, the worktree in [checkout]; a repo open only as a worktree and in no folder shows here); each other machine's spaces after "a new space" there; then the repos folder by folder,
 // without the repos an open space already shows or Pinned holds. A repo row and an open main
 // checkout's row carry the repo to pin (pin). A folder's group folds (fold: its name), as the New
 // agent box's does: collapsed lists the folded ones (hub/new-agent.json collapsedFolders).
 /**
- * @param {{ spaces: NwSpace[], spaceRepos: SpaceRepo[], listed: string[], recent: unknown, pinned?: string[], collapsed?: string[] }} params
+ * @param {{ spaces: NwSpace[], spaceRepos: SpaceRepo[], listed: string[], pinned?: string[], collapsed?: string[] }} params
  * @returns {NwGroup[]}
  */
-export const getWhereGroups = ({ spaces, spaceRepos, listed, recent, pinned = [], collapsed = [] }) => {
+export const getWhereGroups = ({ spaces, spaceRepos, listed, pinned = [], collapsed = [] }) => {
   const local = spaces.filter((s) => (s.machine ?? LOCAL_MACHINE) === LOCAL_MACHINE);
   const repoOf = (/** @type {string} */ id) => spaceRepos.find((s) => s.space === id) ?? null;
   const localRepos = spaceRepos.filter((s) => local.some((x) => x.id === s.space));
@@ -288,74 +296,59 @@ export const getWhereGroups = ({ spaces, spaceRepos, listed, recent, pinned = []
   /** @param {NwSpace} s @returns {NwOption} */
   const spaceOption = (s) => {
     const repo = repoOf(s.id);
-    const hint = repo?.isWorktree ? repo.repo : s.branch ?? "";
-    return { value: `${WHERE_SPACE}${s.id}`, label: s.name, hint, icon: repo?.isWorktree ? "worktree" : "folder", ...(repo && !repo.isWorktree ? pinOf(repo.repo) : {}) };
+    return { value: `${WHERE_SPACE}${s.id}`, label: s.name, hint: s.branch ?? "", icon: "space", ...(repo ? pinOf(repo.repo) : {}) };
   };
   const mainOf = new Map(localRepos.filter((s) => !s.isWorktree).map((s) => [s.repo, s.space]));
   const shown = new Set(mainOf.keys());
   const folders = getRepoGroups({ listed, spaceRepos: localRepos })
-    .map((g) => ({ title: g.title, fold: g.title, isFolded: collapsed.includes(g.title), options: g.repos.filter((r) => !shown.has(r) && !pins.includes(r)).map((r) => ({ value: `${WHERE_REPO}${r}`, label: r, icon: "folder", ...pinOf(r) })) }))
+    .map((g) => ({ title: g.title, fold: g.title, isFolded: collapsed.includes(g.title), options: g.repos.filter((r) => !shown.has(r) && !pins.includes(r)).map((r) => ({ value: `${WHERE_REPO}${r}`, label: r, icon: "space", ...pinOf(r) })) }))
     .filter((g) => g.options.length > 0 && g.title !== NEW_WORK_COPY.openSpaces);
   const pinnedOptions = pins.map((r) => {
     const space = mainOf.get(r);
     const name = space ? local.find((x) => x.id === space)?.name ?? r : r;
-    return { value: space ? `${WHERE_SPACE}${space}` : `${WHERE_REPO}${r}`, label: name, hint: name === r ? "" : r, icon: "folder", ...pinOf(r) };
+    return { value: space ? `${WHERE_SPACE}${space}` : `${WHERE_REPO}${r}`, label: name, hint: name === r ? "" : r, icon: "space", ...pinOf(r) };
   });
+  const inFolders = new Set(folders.flatMap((g) => g.options.map((o) => o.label)));
+  const unlisted = [...new Set(localRepos.filter((s) => s.isWorktree).map((s) => s.repo))].filter((r) => !shown.has(r) && !pins.includes(r) && !inFolders.has(r))
+    .map((r) => ({ value: `${WHERE_REPO}${r}`, label: r, icon: "space", ...pinOf(r) }));
   const machines = [...new Set(spaces.map((s) => s.machine ?? LOCAL_MACHINE).filter((m) => m !== LOCAL_MACHINE))];
   const remote = machines.map((m) => ({
     title: m,
     options: [
       { value: `${WHERE_NEW}${m}`, label: NEW_WORK_COPY.newSpace, icon: "plus" },
-      ...spaces.filter((s) => s.machine === m).map((s) => ({ value: `${WHERE_SPACE}${s.id}`, label: s.name, hint: s.branch ?? "", icon: "server" })),
+      ...spaces.filter((s) => s.machine === m).map((s) => ({ value: `${WHERE_SPACE}${s.id}`, label: s.name, hint: s.branch ?? "", icon: "space" })),
     ],
   }));
   /** @type {NwGroup[]} */
   const all = [
     { title: null, options: [{ value: AUTO_REPO, label: NEW_WORK_COPY.auto, hint: NEW_WORK_COPY.autoHint, icon: "search" }] },
-    { title: NEW_WORK_COPY.openSpaces, options: local.map(spaceOption) },
+    { title: NEW_WORK_COPY.openSpaces, options: [...local.filter((s) => !repoOf(s.id)?.isWorktree).map(spaceOption), ...unlisted] },
     ...remote,
     ...folders,
   ];
-  const byValue = new Map(all.flatMap((g) => g.options).map((o) => [o.value, o]));
-  // A recent repo whose main checkout is open shows as that space.
-  const mainSpace = new Map(spaceRepos.filter((s) => !s.isWorktree && local.some((x) => x.id === s.space)).map((s) => [`${WHERE_REPO}${s.repo}`, `${WHERE_SPACE}${s.space}`]));
-  const recentValues = [...new Set((Array.isArray(recent) ? recent : []).flatMap((v) => (typeof v === "string" ? [mainSpace.get(v) ?? v] : [])))];
-  const recentOptions = recentValues.flatMap((v) => (v !== AUTO_REPO && byValue.has(v) ? [/** @type {NwOption} */ (byValue.get(v))] : []))
-    .slice(0, RECENT_WHERE_MAX);
   return [
     all[0],
     ...(pinnedOptions.length ? [{ title: NEW_WORK_COPY.pinned, options: pinnedOptions }] : []),
-    ...(recentOptions.length ? [{ title: NEW_WORK_COPY.recent, options: recentOptions }] : []),
     ...all.slice(1),
   ].filter((g) => g.options.length > 0);
 };
 
-// A [where] pick first in the Recent group, no repeats; Auto is never recent.
-/** @param {{ recent: unknown, value: string }} params @returns {string[]} */
-export const addRecentWhere = ({ recent, value }) => {
-  const list = Array.isArray(recent) ? recent.filter((r) => typeof r === "string" && r && r !== value) : [];
-  return (value === AUTO_REPO ? list : [value, ...list]).slice(0, RECENT_WHERE_MAX * 2);
-};
-
-// A search over grouped options: a label or hint holding the words, in order; Recent goes, since
-// its rows show in their own groups too, and a row shows once (a pinned open space is in Pinned).
-// A search shows every match, a folded group's too.
+// A search over grouped options: a label or hint holding the words, in order. A row
+// shows once (a pinned open space is in Pinned). A search shows every match, a folded group's too.
 /** @param {{ groups: NwGroup[], query: string }} params @returns {NwGroup[]} */
 export const filterGroups = ({ groups, query }) => {
   const q = query.trim().toLowerCase();
   if (!q) return groups;
   const seen = new Set();
-  return groups.filter((g) => g.title !== NEW_WORK_COPY.recent)
-    .map((g) => ({
-      ...g,
-      isFolded: false,
-      options: g.options.filter((o) => {
-        if (seen.has(o.value) || !`${o.label} ${o.hint ?? ""} ${g.title ?? ""}`.toLowerCase().includes(q)) return false;
-        seen.add(o.value);
-        return true;
-      }),
-    }))
-    .filter((g) => g.options.length > 0);
+  return groups.map((g) => ({
+    ...g,
+    isFolded: false,
+    options: g.options.filter((o) => {
+      if (seen.has(o.value) || !`${o.label} ${o.hint ?? ""} ${g.title ?? ""}`.toLowerCase().includes(q)) return false;
+      seen.add(o.value);
+      return true;
+    }),
+  })).filter((g) => g.options.length > 0);
 };
 
 // ── The + menu (the New agent box's Add context) ──
@@ -414,14 +407,14 @@ export const readRepoList = (stdout) => [...new Set(stdout.split("\n").map((l) =
 export const getCheckoutOptions = ({ choice, space, repo, spaceRepos, worktrees = [], isChild = false }) => {
   const own = choice.space ? spaceRepos.find((s) => s.space === choice.space) ?? null : null;
   const isMainShown = !isChild && Boolean(own) && !own?.isWorktree;
-  const ownIcon = own?.isWorktree ? "worktree" : "folder";
+  const ownIcon = own?.isWorktree ? "worktree" : own ? "checkout" : "folder";
   // The main checkout goes by that name: its branch has a pick of its own beside it.
   const current = isMainShown
-    ? [{ value: CURRENT_CHECKOUT, label: NEW_WORK_COPY.mainCheckout, icon: "folder", isMain: true }]
+    ? [{ value: CURRENT_CHECKOUT, label: NEW_WORK_COPY.mainCheckout, icon: "checkout", isMain: true }]
     : isChild
     ? [{ value: CURRENT_CHECKOUT, label: NEW_WORK_COPY.leadCheckout, icon: ownIcon }]
     : space ? [{ value: CURRENT_CHECKOUT, label: `${space.branch || space.name || "this folder"} (current)`, icon: ownIcon }] : [];
-  const main = isMainShown || (isChild && repo === AUTO_REPO) ? [] : [{ value: MAIN_CHECKOUT, label: NEW_WORK_COPY.mainCheckout, icon: "folder", isMain: true }];
+  const main = isMainShown || (isChild && repo === AUTO_REPO) ? [] : [{ value: MAIN_CHECKOUT, label: NEW_WORK_COPY.mainCheckout, icon: "checkout", isMain: true }];
   const others = repo === AUTO_REPO ? [] : worktrees.filter((w) => isChild || w.space !== choice.space).map((w) => ({
     value: toWorktreeValue(w.folder), label: w.branch, icon: "worktree", ...(w.space ? { hint: NEW_WORK_COPY.open } : {}),
   }));

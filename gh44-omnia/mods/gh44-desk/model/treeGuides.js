@@ -11,9 +11,8 @@
 
 // px at zoom 1, from a row's left edge: gh44-omnia's tree grid (gh44-agents kids(), subRow()), the
 // same at every level. A chevron (a twisty, or a head's) starts `mark` into its box and its icon
-// `chevronSlot` further. An agent or terminal with no chevron starts its icon where the chevron would
-// (gh44-omnia's subRow), so its name gets the room; a space or worktree keeps that slot free, so its
-// icon lines up with its siblings'. A parent's children hang off a line from its icon's middle, their box starts `boxGap`
+// `chevronSlot` further. A row with no chevron, whatever its kind, starts its icon where the chevron
+// would (gh44-omnia's subRow): one gap after the line in every view. A parent's children hang off a line from its icon's middle, their box starts `boxGap`
 // right of it, and every elbow ends `elbowGap` before the chevron's spot: the same width on every row.
 export const TREE_GRID = {
   mark: 4,
@@ -51,8 +50,6 @@ const GUIDE_KINDS = ["machine", "group", "viewSection", "space", "agent", "close
 // (gh44-agents statusMark, sectionMark), Pinned's pin.
 /** @param {GuideRow} r */
 const isGuideRow = (r) => (r.kind === "stateGroup" ? Boolean(r.hasTile) : GUIDE_KINDS.includes(r.kind));
-// Rows that start their icon where a chevron would when they have none.
-const LEAF_KINDS = ["agent", "closed", "terminal"];
 
 // Its level in the tree: a section resets the tree; heads start it; a worktree sits under its
 // space; a worktree's space group under its checkout's (depth 1); a team member under its lead, one
@@ -120,10 +117,10 @@ export const withTreeGuides = (rows) => {
     chain[level] = i;
   });
   const isGuided = (/** @type {number} */ p) => p >= 0 && isGuideRow(rows[p]);
-  // Where a guided row's icon starts: after its chevron, or at the chevron's spot on a leaf without
+  // Where a guided row's icon starts: after its chevron, or at the chevron's spot on a row without
   // one. Per row, as gh44-omnia: a sibling's chevron never moves it.
   /** @param {GuideRow} r */
-  const iconPadOf = (r) => (!hasChevron(r) && LEAF_KINDS.includes(r.kind) ? TREE_GRID.subIcon : TREE_GRID.slotIcon);
+  const iconPadOf = (r) => (hasChevron(r) ? TREE_GRID.slotIcon : TREE_GRID.subIcon);
 
   /** @type {TreeGuide[]} */
   const guides = [];

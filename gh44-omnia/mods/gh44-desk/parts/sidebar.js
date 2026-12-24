@@ -322,15 +322,15 @@ const lifted = (mark) => (isAstronauts(readStore("settings")) || isLogosOn() ? m
 /** @param {{ ui: Ui, r: import("../model/sidebar.js").AgentRow }} params */
 const agentGlyph = ({ ui, r }) => lifted(glyph({ id: `${r.key}-glyph`, state: isLogosOn() ? getSeenState({ state: r.mark, isUnseen: r.isUnseen && isUnseenDotsOn() }) : r.mark, logo: r.logo, tokens: ui.tokens, motion: ui.motion, role: r.isLead ? "lead" : "agent", isBare: r.isBare }));
 
-// The row box every item shares (desk.css .row): state layers under a 14px lead cell, the name and
+// The row box every item shares (desk.css .row): one light tint at rest, state layers under a 14px lead cell, the name and
 // a right tail; an optional second line; the twisty and tree lines over it. A right-click opens
 // its menu (menuKey).
 /**
  * @param {{ ctx: Ctx, id: string, guide: import("../model/treeGuides.js").TreeGuide | undefined, depth: number, lead: any, name: any, tail?: any[], sub?: any,
- *   isCurrent?: boolean, isSel?: boolean, isTinted?: boolean, twistyEl?: any, menuKey?: string | null, tooltip?: string | null,
+ *   isCurrent?: boolean, isSel?: boolean, twistyEl?: any, menuKey?: string | null, tooltip?: string | null,
  *   onClick?: ((cx: any, e: any) => void) | null, dragId?: string | null, isSelectable?: boolean }} params
  */
-const itemRow = ({ ctx, id, guide, depth, lead, name, tail = [], sub = null, isCurrent = false, isSel = false, isTinted = false, twistyEl = null, menuKey = null, tooltip = null, onClick = null, dragId = null, isSelectable = false }) => {
+const itemRow = ({ ctx, id, guide, depth, lead, name, tail = [], sub = null, isCurrent = false, isSel = false, twistyEl = null, menuKey = null, tooltip = null, onClick = null, dragId = null, isSelectable = false }) => {
   const { ui, data } = ctx;
   const { tokens, c } = ui;
   const radius = tokens.radius.sm;
@@ -347,7 +347,7 @@ const itemRow = ({ ctx, id, guide, depth, lead, name, tail = [], sub = null, isC
       if (dragId !== null) pressRow({ drag, id: dragId, e });
     }))
     .when(dragId !== null, (el) => el.opacity(isDragged({ held: ctx.held, id: String(dragId) }) ? DRAG_DIM : 1))
-    .child(hoverLayer({ id: `${id}-rest`, ui, isOn: isTinted && !isHot && !isCurrent && !isSel, color: c.rowRest, radius }))
+    .child(hoverLayer({ id: `${id}-rest`, ui, isOn: !isHot && !isCurrent && !isSel, color: c.rowRest, radius }))
     .child(hoverLayer({ id: `${id}-cur`, ui, isOn: isCurrent, color: c.rowCurrent, radius }))
     .child(hoverLayer({ id: `${id}-multi`, ui, isOn: isSel, color: c.multiSelected, radius }))
     .child(hoverLayer({ id: `${id}-hover`, ui, isOn: isHot && !isCurrent && !isSel, color: c.hover, radius }))
@@ -1349,7 +1349,7 @@ const drawRow = ({ ctx, r }) => {
         : null;
       const isRenaming = ctx.data.rename.id === r.id && ctx.data.rename.input !== null;
       return itemRow({
-        ctx, id: r.key, guide: r.guide, depth: r.depth, isCurrent: r.isCurrent, isSel, isTinted: true, tooltip: isRenaming ? null : r.tooltip,
+        ctx, id: r.key, guide: r.guide, depth: r.depth, isCurrent: r.isCurrent, isSel, tooltip: isRenaming ? null : r.tooltip,
         menuKey: isRenaming ? null : r.menuKey,
         lead: agentGlyph({ ui, r }),
         name: isRenaming ? renameField({ ctx, id: r.id, label: r.label }) : name, sub: isRenaming ? null : sub,
@@ -1367,7 +1367,7 @@ const drawRow = ({ ctx, r }) => {
     case "terminal": {
       const isSel = ctx.sel.has(r.id);
       return itemRow({
-        ctx, id: r.key, guide: r.guide, depth: r.depth, isCurrent: r.isCurrent, isSel, isSelectable: true, isTinted: true, tooltip: r.cmd || null, menuKey: r.menuKey,
+        ctx, id: r.key, guide: r.guide, depth: r.depth, isCurrent: r.isCurrent, isSel, isSelectable: true, tooltip: r.cmd || null, menuKey: r.menuKey,
         lead: icon({ name: "terminal", size: tokens.size.icon, color: c.textSubtle }),
         name: div().min_w(0).truncate().font_family(ui.mono).text_size(tokens.type.sm).text_color(r.isCurrent || isSel || isHovered({ ui, id: r.key }) ? c.text : c.textMuted).child(r.name),
         // The chip steps off the row's fill: surface is too close to a tinted row's.
@@ -1381,7 +1381,7 @@ const drawRow = ({ ctx, r }) => {
     // restore icon restores (a lead: its whole team); a click on the name restores nothing.
     case "closed": {
       const isHot = isHovered({ ui, id: r.key });
-      const color = isHot ? c.text : c.textSubtle;
+      const color = isHot ? c.text : c.rowSubtle;
       const restoreId = `${r.key}-restore`;
       return itemRow({
         ctx, id: r.key, guide: r.guide, depth: r.depth, menuKey: r.menuKey,
@@ -1404,7 +1404,7 @@ const drawRow = ({ ctx, r }) => {
     // Search's hints keep their wrapped words. A bare line_height is a multiple of the text size
     // (06 change 53): the 18 this row had drew a 216px block.
     case "empty": {
-      const box = div().id(`${r.key}-in`).relative().w_full().min_w(0).pl(ROW_PAD.lead).pr(tokens.space.s3).text_size(tokens.type.sm).text_color(c.textSubtle)
+      const box = div().id(`${r.key}-in`).relative().w_full().min_w(0).pl(r.guide?.iconPad ?? ROW_PAD.lead).pr(tokens.space.s3).text_size(tokens.type.sm).text_color(c.textSubtle)
         .when(ctx.held !== null, (el) => el.children(dropLayers({ ui, id: r.key, isLit: isDropLit({ held: ctx.held, key: r.key }), radius: tokens.radius.sm })))
         .when(Boolean(r.runs), (el) => el.py(tokens.space.s4).child(hintWords({ ui, runs: r.runs ?? [], key: r.key })))
         .when(!r.runs, (el) => el.h(tokens.size.rowH).flex().items_center().child(div().relative().min_w(0).truncate().child(r.text)))

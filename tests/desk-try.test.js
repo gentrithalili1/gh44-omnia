@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const SCRIPT = fileURLToPath(new URL("../desk-try.sh", import.meta.url));
+const RELOAD = fileURLToPath(new URL("../reload.sh", import.meta.url));
 const MOD = fileURLToPath(new URL("../gh44-omnia/mods/gh44-desk", import.meta.url));
 
 // A stand-in for herdr-app: a window showing $HERDR_APP_HOME/shown, every check passing,
@@ -127,4 +128,32 @@ test("a check that fails for another reason is not tried again and shows why", (
   assert.match(r.stderr, /ReferenceError: x is not defined/);
   assert.match(r.stderr, /herdr-app check failed/);
   assert.equal(readFileSync(join(home.appHome, "checks.log"), "utf8").trim().split("\n").length, 1);
+});
+
+// reload.sh with every mod linked, on the layout shown.
+const runReload = ({ shown, flaky = "" }) => {
+  const home = makeHome();
+  const mods = join(MOD, "..");
+  for (const name of readdirSync(mods)) symlinkSync(join(mods, name), join(home.appHome, "mods", name));
+  writeFileSync(join(home.appHome, "shown"), `${shown}\n`);
+  const r = spawnSync("bash", [RELOAD], {
+    encoding: "utf8", env: { ...process.env, STUB_FLAKY: flaky, HERDR_APP_HOME: home.appHome, PATH: `${home.bin}:${process.env.PATH}` },
+  });
+  return { home, r };
+};
+const switchesTo = (name) => ['layout.switch {"name":"main"}', `layout.switch {"name":"${name}"}`];
+
+test("reload.sh tries an interrupted check again and comes back to the layout shown", () => {
+  const { home, r } = runReload({ shown: "gh44-desk", flaky: "once" });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.deepEqual(doLog(home), switchesTo("gh44-desk"));
+  assert.deepEqual(doLog(runReload({ shown: "main" }).home), switchesTo("gh44-omnia"));
+});
+
+test("reload.sh stops at any other failure, once, and leaves the window alone", () => {
+  const { home, r } = runReload({ shown: "gh44-desk", flaky: "error" });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /ReferenceError/);
+  assert.equal(readFileSync(join(home.appHome, "checks.log"), "utf8").trim().split("\n").length, 1);
+  assert.deepEqual(doLog(home), []);
 });

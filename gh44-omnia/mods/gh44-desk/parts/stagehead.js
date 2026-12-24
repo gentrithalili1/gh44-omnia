@@ -1,7 +1,7 @@
 // The stage card's head (40px): shown only while the stage is one card, a diff, or a paneless
 // agent's or shell's terminal (round 6). The team's panes each draw their own head
 // (parts/panehead.js) and the stage then has none. A member's head is the pane head's row
-// (parts/head.js): glyph, `n · name`, the gold Lead pill and count, its repo, worktree and
+// (parts/head.js): glyph, `n · name`, a lead's count, its repo, worktree and
 // branch, and ×. No ⤢: the card already fills the stage
 // (round 8 removed the Focus layout). A shell tab draws its terminal's head instead (slice 3.6,
 // parts/shell.js), a diff the diff's.
@@ -60,8 +60,8 @@ const headRoot = ({ view, ui, id }) => v_flex().id(id).size_full().bg(ui.c.islan
     cx.notify();
   });
 
-// A member's card head (round 6: the pane head's row, parts/head.js): glyph, `n · name`, the gold
-// Lead pill, its place and ×, on the paneless card. idPrefix
+// A member's card head (round 6: the pane head's row, parts/head.js): glyph, `n · name`, a lead's
+// count, its place and ×, on the paneless card. idPrefix
 // keeps its ids apart.
 /**
  * @param {{ view: any, ui: Ui, world: import("../model/world.js").DeskWorld, m: DeskMember, idPrefix: string }} params
@@ -69,7 +69,7 @@ const headRoot = ({ view, ui, id }) => v_flex().id(id).size_full().bg(ui.c.islan
 const memberHead = ({ view, ui, world, m, idPrefix }) => {
   const { role } = getPaneRole({ members: world.members, member: m });
   return teamHead({
-    id: idPrefix, ui, fit: view.headFit ?? "full", state: m.state, title: m.label, logo: m.logo, isLeadPill: role === "lead",
+    id: idPrefix, ui, fit: view.headFit ?? "full", state: m.state, title: m.label, logo: m.logo, isLead: role === "lead",
     count: getHeadCount({ members: world.members, member: m, role }),
     place: readHeadPlace({ view, folder: getMemberFolder({ world, m }), branch: m.branch, demoRepo: world.spaces.find((s) => s.id === m.space)?.name ?? null }),
     // ×: the row menu's Close (round 5): a lead takes its team, Undo reopens from Recently closed.

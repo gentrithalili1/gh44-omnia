@@ -121,9 +121,6 @@ export const ROLES = {
   crown: { from: "ochre" },
   // Claude's logo, its own color in both themes.
   claude: { from: "claude" },
-  // Round 6: the gold Lead pill on a lead's pane header.
-  crownSubtle: { from: "ochreSubtle" },
-  crownText: { dark: { from: "ochre" }, light: { mix: ["ochre", "fg"], amount: 0.6 } },
   text: { from: "fg" },
   textCode: { from: "fgCode" },
   textMuted: { from: "fgMuted" },

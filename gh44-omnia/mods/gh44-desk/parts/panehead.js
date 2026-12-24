@@ -1,7 +1,7 @@
 // The pane header (round 6): the stage's tab block draws one copy on every pane of the shown tab
 // (gh44-desk.json `content.pane.header`, props().pane), as gh44-omnia's gh44-pane does, so a lead,
-// each child and every split the person makes has its own head: glyph, name (the lead's gold Lead
-// pill and count, a child's `n · name`), its repo, worktree and branch, a permission's Allow once and Deny, ⋯ (the pane
+// each child and every split the person makes has its own head: glyph, name (the lead's
+// sub agent count, a child's `n · name`), its repo, worktree and branch, a permission's Allow once and Deny, ⋯ (the pane
 // menu: Herdr's, with New sub agent… for the splits in a team tab), zoom (pane.zoom) and close.
 // Demo mode maps the render probes' panes to the demo team (io/paneMember.js) and sends no pane
 // commands.
@@ -168,7 +168,7 @@ export const render = ({ view, ui }) => {
   const { role } = getPaneRole({ members: world.members, member: m });
   const ask = readAsk({ view, m });
   return root.child(teamHead({
-    id, ui, fit, state: m.state, title: m.label, logo: m.logo, isLeadPill: role === "lead", isFocused, isZoomed: pane.zoomed === true, isPaneOutlined: true,
+    id, ui, fit, state: m.state, title: m.label, logo: m.logo, isLead: role === "lead", isFocused, isZoomed: pane.zoomed === true, isPaneOutlined: true,
     count: getHeadCount({ members: world.members, member: m, role }), place,
     ask, onAnswer: (choice, cx) => handleAnswer({ world, m, choice, cx }),
     onMenu, onZoom,

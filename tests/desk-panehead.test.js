@@ -58,7 +58,7 @@ test("a pane's role: a lead, a child (a grandchild too), a lone agent, or a plai
   assert.deepEqual(role("t1"), { role: "lead" });
   assert.deepEqual(role("t9"), { role: "agent" });
   assert.deepEqual(role("nope"), { role: "plain" });
-  // omnia.role=lead keeps the Lead pill with no child live.
+  // omnia.role=lead keeps the lead's crown with no child live.
   assert.equal(getPaneRole({ members: [member("t8", null, { isLeadRole: true })], member: member("t8", null, { isLeadRole: true }) }).role, "lead");
 });
 

@@ -119,7 +119,7 @@ export const dropEndedTabs = ({ tabs, active, gone, spaceOf }) => {
 };
 
 // Holding a tab's × this long ends what it shows, instead of only closing the tab.
-export const TAB_HOLD_MS = 500;
+export const TAB_HOLD_MS = 300;
 
 // The ×'s tooltip: what a click does, and what a hold ends.
 /** @param {{ kind: "team" | "shell", title: string, count: number | null }} info */

@@ -6,7 +6,6 @@
 // fits at its width.
 import { getTeam, isLead, getChildren } from "./team.js";
 import { getChildrenText } from "./stage.js";
-import { STATE_RANK } from "./states.js";
 import { repoName } from "../lib/spaces/spaceGit.js";
 
 /** @typedef {import("./world.js").DeskMember} DeskMember */
@@ -68,16 +67,6 @@ export const getPaneRole = ({ members, member }) => {
   if (!member) return { role: "plain" };
   if (member.lead) return { role: "child" };
   return { role: isLead({ members, id: member.id }) ? "lead" : "agent" };
-};
-
-// The glyph's state: a lead's head shows its team's most urgent state, as the team's tab and its
-// sidebar row do (round 7 item 13: a lead idle on `hc wait` showed ○ while its tab showed ✓);
-// any other head its member's own.
-/** @param {{ members: DeskMember[], member: DeskMember, role: PaneRole }} params @returns {string} */
-export const getHeadState = ({ members, member, role }) => {
-  if (role !== "lead") return member.state;
-  return members.filter((m) => m.root === member.id)
-    .reduce((worst, m) => (STATE_RANK[m.state] < STATE_RANK[worst] ? m.state : worst), member.state);
 };
 
 // A lead's "3 sub agents", else null.

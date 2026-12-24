@@ -26,7 +26,7 @@ export const getUrgentState = ({ members, isOpen, unseen = null }) => {
 
 // The most urgent state among agents (round 8, "the mark is the team"): what a space's square, a
 // folded lead's ring and a folded worktree's ring show. Needs you, then an error, then working, done,
-// idle (STATE_RANK, as a team's tab and a lead's pane head); null without agents.
+// idle (STATE_RANK, as a team's tab; a lead's pane head shows its own state); null without agents.
 /** @param {{ members: { state: string }[] }} params @returns {string | null} */
 export const getTeamState = ({ members }) => members.reduce(
   (/** @type {string | null} */ worst, m) => (worst === null || STATE_RANK[m.state] < STATE_RANK[worst] ? m.state : worst), null);

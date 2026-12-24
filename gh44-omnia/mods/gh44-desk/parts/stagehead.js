@@ -12,7 +12,7 @@ import { islandHead } from "../ui/kit.js";
 import { getMember, LOCAL_MACHINE } from "../model/world.js";
 import { getStageMember } from "../model/tabs.js";
 import { NARROW_HEAD_W } from "../model/stage.js";
-import { getHeadFit, getPaneRole, getHeadState, getHeadCount } from "../model/paneHead.js";
+import { getHeadFit, getPaneRole, getHeadCount } from "../model/paneHead.js";
 import { readWorld, isDemo } from "../io/live.js";
 import { readStore } from "../io/shared.js";
 import { readHeadPlace, startPlaceReads } from "../io/place.js";
@@ -69,7 +69,7 @@ const headRoot = ({ view, ui, id }) => v_flex().id(id).size_full().bg(ui.c.islan
 const memberHead = ({ view, ui, world, m, idPrefix }) => {
   const { role } = getPaneRole({ members: world.members, member: m });
   return teamHead({
-    id: idPrefix, ui, fit: view.headFit ?? "full", state: getHeadState({ members: world.members, member: m, role }), title: m.label, logo: m.logo, isLeadPill: role === "lead",
+    id: idPrefix, ui, fit: view.headFit ?? "full", state: m.state, title: m.label, logo: m.logo, isLeadPill: role === "lead",
     count: getHeadCount({ members: world.members, member: m, role }),
     place: readHeadPlace({ view, folder: getMemberFolder({ world, m }), branch: m.branch, demoRepo: world.spaces.find((s) => s.id === m.space)?.name ?? null }),
     // ×: the row menu's Close (round 5): a lead takes its team, Undo reopens from Recently closed.

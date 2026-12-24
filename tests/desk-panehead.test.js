@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  getHeadFit, getHeadState, getPaneMember, getDemoPaneMember, getPaneRole, getHeadCount, getHeadPlace, getDemoRepoPlace, getPlainTitle, getFolderText, getMemberPane, getLinksPane, getLinkXs, getBranchYs,
+  getHeadFit, getPaneMember, getDemoPaneMember, getPaneRole, getHeadCount, getHeadPlace, getDemoRepoPlace, getPlainTitle, getFolderText, getMemberPane, getLinksPane, getLinkXs, getBranchYs,
   HEAD_FULL_W, HEAD_COMPACT_W, HEAD_TIGHT_W, DEMO_KID_PREFIX, DEMO_SPLIT_NAME,
 } from "../gh44-omnia/mods/gh44-desk/model/paneHead.js";
 import { getArrangeAsk, getTeamGap, getRowMembers, getArrangeFlags, getTeamGrid, getTabBlockId, getRowCounts } from "../gh44-omnia/mods/gh44-desk/model/arrange.js";
@@ -191,15 +191,6 @@ test("round 6: the render checks' probe agents are known by the app they report"
   assert.equal(isProbeTerminal({ report: { app: "probe" } }), true);
   assert.equal(isProbeTerminal({ agent: "claude-code", report: { app: "claude-code" } }), false);
   assert.equal(isProbeTerminal(null), false);
-});
-
-test("round 7: a lead's head shows its team's most urgent state, as its tab does; other heads their own", () => {
-  const idleLead = members.map((m) => (m.id === "t1" ? { ...m, state: "idle" } : m));
-  const lead = idleLead.find((m) => m.id === "t1");
-  assert.equal(getHeadState({ members: idleLead, member: lead, role: "lead" }), "needs");
-  const done = idleLead.map((m) => (m.id === "t1" ? m : { ...m, state: "done" }));
-  assert.equal(getHeadState({ members: done, member: lead, role: "lead" }), "done");
-  assert.equal(getHeadState({ members: idleLead, member: idleLead.find((m) => m.id === "t2"), role: "child" }), "working");
 });
 
 test("round 8: the team's panes keep Pane gaps' px apart, 8 when the stored choice is gone (off)", () => {

@@ -11,7 +11,7 @@ import { div } from "gpui-kit";
 import { props, checking, panes, spaces, run, settings } from "herdr";
 import { teamHead, withHeadFit } from "./head.js";
 import { readTeamLines, getRowTones, bandLines, bracketLines, spineLines } from "./teamLines.js";
-import { getPaneRole, getHeadState, getHeadCount, getPlainTitle, getLinksPane, SPINE_PREFIX } from "../model/paneHead.js";
+import { getPaneRole, getHeadCount, getPlainTitle, getLinksPane, SPINE_PREFIX } from "../model/paneHead.js";
 import { LINKS_BAND_PX } from "../model/arrange.js";
 import { getPendingAsk, getDemoAsk } from "../model/permission.js";
 import { readTaskDoc } from "../model/taskDoc.js";
@@ -168,7 +168,7 @@ export const render = ({ view, ui }) => {
   const { role } = getPaneRole({ members: world.members, member: m });
   const ask = readAsk({ view, m });
   return root.child(teamHead({
-    id, ui, fit, state: getHeadState({ members: world.members, member: m, role }), title: m.label, logo: m.logo, isLeadPill: role === "lead", isFocused, isZoomed: pane.zoomed === true, isPaneOutlined: true,
+    id, ui, fit, state: m.state, title: m.label, logo: m.logo, isLeadPill: role === "lead", isFocused, isZoomed: pane.zoomed === true, isPaneOutlined: true,
     count: getHeadCount({ members: world.members, member: m, role }), place,
     ask, onAnswer: (choice, cx) => handleAnswer({ world, m, choice, cx }),
     onMenu, onZoom,

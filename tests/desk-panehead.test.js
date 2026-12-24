@@ -5,7 +5,7 @@ import {
   HEAD_FULL_W, HEAD_COMPACT_W, HEAD_TIGHT_W, DEMO_KID_PREFIX, DEMO_SPLIT_NAME,
 } from "../gh44-omnia/mods/gh44-desk/model/paneHead.js";
 import { getArrangeAsk, getTeamGap, getRowMembers, getArrangeFlags, getTeamGrid, getTabBlockId, getRowCounts } from "../gh44-omnia/mods/gh44-desk/model/arrange.js";
-import { getOutlineAsk, getOutlineColor } from "../gh44-omnia/mods/gh44-desk/model/outline.js";
+import { getOutlineAsk, getOutlineColor, needsOutlineWrite } from "../gh44-omnia/mods/gh44-desk/model/outline.js";
 import { getRepoPlace } from "../gh44-omnia/mods/gh44-desk/model/sidebar.js";
 import { isProbeTerminal } from "../gh44-omnia/mods/gh44-desk/model/world.js";
 
@@ -147,18 +147,35 @@ test("round 6: a mod pane stands for no one", () => {
   assert.equal(getPaneMember({ members, pane: { pane: "omnia-slot:t2", terminal: null, tab: "A", mod: "gh44-desk" } }), null);
 });
 
+const outlinePanes = [{ pane: "p1", terminal: "t1" }, { pane: "p3", terminal: "t3" }];
+
 test("round 6: the needs outline asks for the waiting agents in this appearance's ochre and clears the other's", () => {
-  const dark = getOutlineAsk({ members, appearance: "dark" });
-  const light = getOutlineAsk({ members, appearance: "light" });
+  const dark = getOutlineAsk({ members, appearance: "dark", panes: outlinePanes });
+  const light = getOutlineAsk({ members, appearance: "light", panes: outlinePanes });
   assert.deepEqual(dark.args, ["outline", "--clear", getOutlineColor("light"), getOutlineColor("dark"), "t3"]);
   assert.deepEqual(light.args, ["outline", "--clear", getOutlineColor("dark"), getOutlineColor("light"), "t3"]);
   assert.notEqual(dark.key, light.key);
-  assert.deepEqual(getOutlineAsk({ members: [], appearance: "dark" }).args, ["outline", "--clear", getOutlineColor("light"), getOutlineColor("dark")]);
-  // Round 8: a new pane asks again, so it gets its unseen outline at once.
-  const before = getOutlineAsk({ members, appearance: "dark", panes: [{ pane: "p1" }] });
-  assert.equal(getOutlineAsk({ members, appearance: "dark", panes: [{ pane: "p1" }] }).key, before.key);
-  assert.notEqual(getOutlineAsk({ members, appearance: "dark", panes: [{ pane: "p1" }, { pane: "p2" }] }).key, before.key);
-  assert.deepEqual(getOutlineAsk({ members, appearance: "dark", panes: [{ pane: "p1" }, { pane: "p2" }] }).args, dark.args);
+  assert.deepEqual(getOutlineAsk({ members: [], appearance: "dark", panes: outlinePanes }).args, ["outline", "--clear", getOutlineColor("light"), getOutlineColor("dark")]);
+  // A waiting agent with no pane has nothing to outline.
+  assert.deepEqual(getOutlineAsk({ members, appearance: "dark", panes: [outlinePanes[0]] }).waiting, []);
+});
+
+test("the needs outline is written for a new pane and an agent that starts or stops waiting, never for a pane that closed", () => {
+  const ask = (panes, list = members) => getOutlineAsk({ members: list, appearance: "dark", panes });
+  const last = ask(outlinePanes);
+  const calm = members.map((m) => ({ ...m, state: "working" }));
+  const is = (from, to) => needsOutlineWrite({ last: from, ask: to });
+  assert.equal(is(null, last), true, "the first look");
+  assert.equal(is(last, ask(outlinePanes)), false);
+  // Round 8: a new pane gets its resting outline, so a later one never resizes it.
+  assert.equal(is(last, ask([...outlinePanes, { pane: "p9", terminal: "t9" }])), true, "opened");
+  assert.equal(is(last, ask([...outlinePanes, { pane: "omnia-links:t1/0/0/2", terminal: null }])), false, "a pane with no terminal");
+  assert.equal(is(last, ask([outlinePanes[1]])), false, "closed");
+  assert.equal(is(last, ask([outlinePanes[0]])), false, "the waiting agent closed: its outline went with it");
+  assert.equal(is(last, ask(outlinePanes, calm)), true, "answered");
+  assert.equal(is(ask(outlinePanes, calm), last), true, "waits");
+  assert.equal(is(last, ask([outlinePanes[0], { pane: "p33", terminal: "t3" }])), true, "a waiting agent in a new pane");
+  assert.equal(is(last, getOutlineAsk({ members, appearance: "light", panes: outlinePanes })), true, "the other appearance");
 });
 
 test("round 6: a member's pane is its own while Herdr has it, else none", () => {

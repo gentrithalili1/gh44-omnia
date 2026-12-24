@@ -3,9 +3,11 @@
 // in omnia.desk.task, so every pane head draws the same value; it waits for the
 // next change with io/docs.js and switches as soon as another tab shows. Demo mode reads the
 // comp's tasks instead and never reaches hc. Thin.
-import { checking } from "herdr";
+import { checking, terminals } from "herdr";
 import { TASK_LABEL } from "../model/taskDoc.js";
+import { getQuickTaskRoot } from "../model/taskRoot.js";
 import { getMember } from "../model/world.js";
+import { getActiveTab } from "../model/tabs.js";
 import { DEMO_SHARED } from "../model/demo.js";
 import { getTaskDocName } from "../store.js";
 import { readStore, writeStore } from "./shared.js";
@@ -22,7 +24,7 @@ const TARGET_CHECK_MS = 500;
  */
 
 // The doc name of a team's task, or null when its lead carries none (or an id hc would refuse).
-/** @param {DeskMember | null | undefined} root */
+/** @param {Pick<DeskMember, "id" | "labels"> | null | undefined} root */
 const getTaskName = (root) => {
   const id = root?.labels?.[TASK_LABEL];
   if (!id) return null;
@@ -50,8 +52,15 @@ export const readTask = ({ root }) => {
 };
 
 // The doc name of the active tab's team, or null (no tab, a shell tab, no task, demo mode).
+// Asked twice a second, so it reads the lead straight from the terminals (model/taskRoot.js) and
+// builds the world only when they cannot tell.
 const readShownName = () => {
   if (isDemo()) return null;
+  const stored = getActiveTab({ tabs: readStore("tabs"), active: readStore("active") });
+  if (!stored) return null;
+  const quick = getQuickTaskRoot({ tab: stored, terminals: /** @type {any[]} */ (terminals() ?? []) });
+  if (quick.status === "none") return null;
+  if (quick.status === "root") return getTaskName(quick.root);
   const world = readWorld();
   const { tabs, active } = readTabs({ world });
   const shown = tabs.find((t) => t.id === active);

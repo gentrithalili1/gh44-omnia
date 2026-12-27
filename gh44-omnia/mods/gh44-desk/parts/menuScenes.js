@@ -9,7 +9,7 @@ import { openNewPicker } from "../io/newPicker.js";
 import { loadNwSources, toggleFolder } from "../io/newWork.js";
 import { getDemoSidebar } from "../model/demo.js";
 import { getSpaceFacts } from "../model/menus.js";
-import { FOLD } from "../model/sidebar.js";
+import { FOLD, getCheckoutMenuKey, getCheckoutSpaceId } from "../model/sidebar.js";
 
 /** @typedef {import("./scenes.js").SceneTools} SceneTools */
 
@@ -81,6 +81,29 @@ const menuSpace = (tools) => {
   tools.writeStore({ name: "fold", value: { ...getStoreDefault("fold"), [FOLD.spaces]: false } });
   tools.writeStore({ name: "hoverDemo", value: "sp-omnia" });
   openRowMenu({ menuKey: "space:omnia", spot: SPOT.space, facts: factsOf("omnia") });
+};
+
+// Right-click on a main checkout with no space of its own: New agent…, New tab, the worktree items,
+// Close done (1). The gh44-omnia space stands for its first worktree's.
+/** @param {SceneTools} tools */
+const menuCheckout = (tools) => {
+  base(tools);
+  const space = getCheckoutSpaceId({ machine: "local", folder: "/c/gh44-omnia" });
+  openRowMenu({ menuKey: getCheckoutMenuKey({ space, kids: ["omnia"] }), spot: SPOT.omnia });
+};
+
+// Close the team on Omnia redesign: the close dialog.
+/** @param {SceneTools} tools */
+const closeAsk = (tools) => {
+  base(tools);
+  queueRowAction({ kind: "close", ids: ["t41"] });
+};
+
+// Close space on gh44-omnia: the same dialog, naming what runs in it.
+/** @param {SceneTools} tools */
+const closeAskSpace = (tools) => {
+  base(tools);
+  queueRowAction({ kind: "closeSpace", space: "omnia" });
 };
 
 // Right-click on omnia-decision under Terminals: Open, Rename…, Open localhost:4444, Restart, Stop, Close.
@@ -192,6 +215,10 @@ export const MENU_SCENES = {
   "menu-group-light": menuGroup,
   "menu-space": menuSpace,
   "menu-space-light": menuSpace,
+  "menu-checkout": menuCheckout,
+  "close-ask": closeAsk,
+  "close-ask-light": closeAsk,
+  "close-ask-space": closeAskSpace,
   "menu-term": menuTerm,
   "menu-machine": menuMachine,
   "menu-closed-row": menuClosedRow,

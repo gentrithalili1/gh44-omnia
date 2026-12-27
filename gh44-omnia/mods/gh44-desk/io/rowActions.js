@@ -6,16 +6,17 @@
 // and the demo world shows them (model/menus.js withDemoMenu). Thin: the item lists are model/menus.js.
 import { run, openOverlay, closeOverlay, terminals, panes, spaces, focused, hc, checking, settings } from "herdr";
 import {
-  getRowMenu, getTermMenu, getSelectionMenu, getGroupMenu, getSpaceMenu, getCheckoutMenu, parseCheckoutMenuValue, getWorktreeMenu, parseWorktreeMenuValue, getMachineMenu, getClosedMenu, getMenuSize, CLOSED_HIDDEN_KEPT, getCloseSet, getCloseAsk, getCloseAskedCommand, parseCloseAsked, getCloseOrder, getSpaceCloseOrder, getPaneTitle, parseMenuKey,
+  getRowMenu, getTermMenu, getSelectionMenu, getGroupMenu, getSpaceMenu, getCheckoutMenu, parseCheckoutMenuValue, getWorktreeMenu, parseWorktreeMenuValue, getMachineMenu, getClosedMenu, getMenuSize, CLOSED_HIDDEN_KEPT, getCloseSet, getCloseAsk, getSpaceCloseAsk, getCloseOrder, getSpaceCloseOrder, getPaneTitle, parseMenuKey,
   getMenuPoint, readMenuSpot, getLensMenu, getSelMoveMenu, getSectionRuleMenu, getPaneMenu, getSplitLead, parsePaneMenuValue, PANE_COMMANDS,
   readMenuDemo, addDemoClose, dropDemoClose, ROW_TOASTS, SESSION_LABEL,
 } from "../model/menus.js";
-import { getDeskTerminals, FOLD, SIDE } from "../model/sidebar.js";
+import { getDeskTerminals, parseCheckoutSpaceId, FOLD, SIDE } from "../model/sidebar.js";
 import { parseSelectionMenuValue } from "../model/treeNav.js";
 import { LOCAL_MACHINE } from "../model/world.js";
 import { getRuleFieldItems, getRuleValueItems, readRules } from "../model/rules.js";
 import { getMember } from "../model/world.js";
-import { toWorktreeValue } from "../lib/agents/newAgent.js";
+import { openMainSpace } from "./mainSpaces.js";
+import { MAIN_CHECKOUT, toWorktreeValue } from "../lib/agents/newAgent.js";
 import { addRequest, getNewRequests } from "../lib/agents/requests.js";
 import { readStore, writeStore } from "./shared.js";
 import { readWorld, readInput, isDemo } from "./live.js";
@@ -45,10 +46,10 @@ const RESUME_TEXT = "Continue where you left off.";
 const RESTART_PAUSE_MS = 600;
 // A close's Undo waits for hc to list the closed agents as finished: this often, this many times.
 const REOPEN_WAIT = { everyMs: 500, tries: 12 };
-// Close space waits this long for Herdr's ask to be answered (2 minutes).
-const SPACE_CLOSE_WAIT = { everyMs: 500, tries: 240 };
-// Herdr's confirm dialog, the size gh44-omnia-tabs opens it at.
-const CLOSE_ASK_BOX = { width: 420, height: 180 };
+// Close space waits this long for Herdr to end the space (10 seconds).
+const SPACE_CLOSE_WAIT = { everyMs: 500, tries: 20 };
+// The close dialog's box: its panel (parts/closeAsk.js) is centered in it, with room for its shadow.
+const CLOSE_ASK_BOX = { width: 560, height: 360 };
 
 /** @typedef {import("../model/menus.js").MenuAction} MenuAction */
 /** @typedef {import("../model/menus.js").MenuEntry} MenuEntry */
@@ -118,8 +119,10 @@ export const readMenuItems = ({ menuKey, ports = [], facts = null, closed = null
       return world.spaces.some((s) => s.id === worktree.space) ? getWorktreeMenu(worktree) : [];
     }
     case "checkout": {
-      const { kids } = parseCheckoutMenuValue(value);
-      return getCheckoutMenu({ kids: kids.filter((k) => world.spaces.some((s) => s.id === k)), members: world.members });
+      const { space, kids } = parseCheckoutMenuValue(value);
+      const checkout = parseCheckoutSpaceId(space);
+      if (!checkout) return [];
+      return getCheckoutMenu({ folder: checkout.folder, kids: kids.filter((k) => world.spaces.some((s) => s.id === k)), members: world.members });
     }
     case "machine": {
       const machines = [...new Set(world.spaces.map((s) => s.machine))];
@@ -401,8 +404,16 @@ const runRowAction = async ({ action, cx }) => {
       if (!isDemo()) run("space.rename", { id: String(action.space) });
       return;
     case "closeSpace":
-      await closeSpace({ space: String(action.space), cx });
+      if (action.isConfirmed === true) await closeSpace({ space: String(action.space), cx });
+      else askCloseSpace(String(action.space));
       return;
+    // A main checkout not open as a space: open it, then Herdr asks for its name.
+    case "renameCheckout": {
+      const before = String(action.space);
+      const id = isDemo() ? null : await openMainSpace({ folder: String(action.folder), machine: toHerdrMachine(readSpaceMachine(before)), before, cx });
+      if (id) run("space.rename", { id });
+      return;
+    }
     case "worktree":
       openWorktrees({ space: String(action.space), step: String(action.step), folder: typeof action.folder === "string" ? action.folder : null });
       return;
@@ -411,7 +422,7 @@ const runRowAction = async ({ action, cx }) => {
       await runWorktreeJob({ id: String(action.id), cx });
       return;
     case "worktreeAgent":
-      startInWorktree({ space: String(action.space), folder: String(action.folder) });
+      startInWorktree({ space: String(action.space), folder: String(action.folder), isMain: action.isMain === true });
       return;
     case "worktreeTab":
       if (!isDemo()) run("space.new", { folder: String(action.folder), machine: toHerdrMachine(readSpaceMachine(String(action.space))), focus: true });
@@ -612,20 +623,28 @@ const resumeAgent = async (id) => {
 // ── Close (desk.js closeAgents): a lead takes its team; Undo reopens from Recently closed ──
 
 // Round 8 item 6: every Close (a row menu, the selection bar, an agent's last pane) asks first in
-// Herdr's confirm dialog, as gh44-omnia's cmd-w does. Its Confirm runs gh44-desk.closeAsked:<ids>,
-// the ids it asked about (model/menus.js getCloseAskedCommand); Cancel closes nothing.
+// Desk's close dialog (parts/closeAsk.js). Its Close queues the same action with isConfirmed, so it
+// ends what it asked about; Cancel closes nothing.
 /** @param {string[]} ids */
 const askCloseAgents = (ids) => {
   const ask = getCloseAsk({ members: readWorld().members, ids, terminals: readPickedTerms(ids) });
   if (!ask) return;
-  openOverlay({ mod: "confirm", kind: "dialog", ...CLOSE_ASK_BOX, props: { ...ask, command: { name: getCloseAskedCommand(ids) } } });
+  openCloseAsk({ ask, action: { kind: "close", ids } });
 };
 
-// The tab row's closeAsked command: the Close a confirm dialog confirmed.
-/** @param {string | null} value */
-export const runAskedClose = (value) => {
-  const ids = parseCloseAsked(value);
-  if (ids.length > 0) closeAgents(ids);
+// One close dialog at a time: a second replaces the first.
+/** @param {{ ask: { title: string, detail: string }, action: MenuAction }} params */
+const openCloseAsk = ({ ask, action }) => {
+  const open = readStore("closeAskOverlay");
+  if (open) closeOverlay(String(open));
+  const id = openOverlay({ mod: "gh44-desk", kind: "dialog", frame: "none", modal: true, ...CLOSE_ASK_BOX, props: { part: "closeAsk", ask, action } });
+  writeStore({ name: "closeAskOverlay", value: id });
+};
+
+// The dialog was answered or went: forget it if it is still the open one.
+/** @param {string | null} id */
+export const forgetCloseAsk = (id) => {
+  if (id && readStore("closeAskOverlay") === id) writeStore({ name: "closeAskOverlay", value: null });
 };
 
 // ids: agents, and a selection's plain terminals; those have no Undo.
@@ -668,14 +687,23 @@ const closeAgents = (ids) => {
   showToast({ text, ...undo });
 };
 
-// Round 7 item 2: Close space ends all of its agents. Herdr asks first and ends the space's panes;
-// once the space is gone, the agents it did not end (paneless sub agents, a team member paned
-// elsewhere) end too, sub agents first. Cancelled, the space stays and nothing ends.
+/** @param {string} space */
+const askCloseSpace = (space) => {
+  const world = readWorld();
+  const name = world.spaces.find((s) => s.id === space)?.name;
+  if (name === undefined) return;
+  const terms = getDeskTerminals(readInput()).filter((t) => t.space === space);
+  openCloseAsk({ ask: getSpaceCloseAsk({ name, space, members: world.members, terminals: terms }), action: { kind: "closeSpace", space } });
+};
+
+// Round 7 item 2: Close space ends all of its agents. Herdr ends the space's panes; once the space
+// is gone, the agents it did not end (paneless sub agents, a team member paned elsewhere) end too,
+// sub agents first.
 /** @param {{ space: string, cx: any }} params */
 const closeSpace = async ({ space, cx }) => {
   if (isDemo()) return;
   const order = getSpaceCloseOrder({ members: readWorld().members, space });
-  run("space.close", { id: space });
+  run("space.close", { id: space, confirmed: true });
   if (order.length === 0) return;
   for (let i = 0; i < SPACE_CLOSE_WAIT.tries; i += 1) {
     await cx.sleep(SPACE_CLOSE_WAIT.everyMs);
@@ -809,10 +837,11 @@ const readSpaceMachine = (space) => readWorld().spaces.find((s) => s.id === spac
 
 // New agent… on a worktree without a space: New work with that checkout picked. New work picks no
 // checkout on another machine, so there Claude starts in the worktree right away, in a new space.
-/** @param {{ space: string, folder: string }} params */
-export const startInWorktree = ({ space, folder }) => {
+// isMain: the folder is the repo's main checkout, which New work picks by its own value.
+/** @param {{ space: string, folder: string, isMain?: boolean }} params */
+export const startInWorktree = ({ space, folder, isMain = false }) => {
   const machine = readSpaceMachine(space);
-  if (machine === LOCAL_MACHINE) openNewWork({ space, checkout: toWorktreeValue(folder) });
+  if (machine === LOCAL_MACHINE) openNewWork({ space, checkout: isMain ? MAIN_CHECKOUT : toWorktreeValue(folder) });
   else if (!isDemo()) run("space.new", { folder, machine, argv: ["claude"], focus: true });
 };
 

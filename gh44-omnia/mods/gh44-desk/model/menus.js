@@ -357,19 +357,23 @@ export const parseCheckoutMenuValue = (value) => {
 
 /**
  * A main checkout's stand-in (model/sidebar.js withCheckoutSpaces): no Herdr space behind it, so
- * the worktree items open Desk's worktrees dialog on a worktree space of the same repo, and
- * Close done covers the agents of its worktrees. A click on the row opens the checkout.
- * @param {{ kids: string[], members: MenuMember[] }} params
+ * New agent… and New tab open the checkout as one, the worktree items open Desk's worktrees dialog
+ * on a worktree space of the same repo, Rename… opens the checkout and asks for its name, and Close
+ * done covers the agents of its worktrees. There is no space to close. A click on the row opens the checkout.
+ * @param {{ folder: string, kids: string[], members: MenuMember[] }} params folder: the main checkout's
  * @returns {MenuEntry[]}
  */
-export const getCheckoutMenu = ({ kids, members }) => {
+export const getCheckoutMenu = ({ folder, kids, members }) => {
   const done = getDoneIds({ group: members.filter((m) => kids.includes(m.space ?? "")) });
   const repoSpace = kids[0] ?? null;
   return [
     ...(repoSpace
       ? [
+        item({ key: "newAgent", label: MENU_COPY.newAgent, icon: "plus", action: { kind: "worktreeAgent", space: repoSpace, folder, isMain: true } }),
+        item({ key: "newTab", label: MENU_COPY.newTab, icon: "plus", action: { kind: "worktreeTab", space: repoSpace, folder } }),
         item({ key: "manageWorktrees", label: MENU_COPY.manageWorktrees, icon: "worktree", action: { kind: "worktree", space: repoSpace, step: "manage" } }),
         rule("r1"),
+        item({ key: "rename", label: MENU_COPY.rename, icon: "pencil", action: { kind: "renameCheckout", space: repoSpace, folder } }),
       ]
       : []),
     item({ key: "closeDone", label: MENU_COPY.closeDone(done.length), icon: "x", isDisabled: done.length === 0, action: { kind: "close", ids: done } }),
@@ -642,14 +646,15 @@ export const getCloseAsk = ({ members, ids, terminals = [] }) => {
   return { title: isOneAgent ? "Close this agent?" : `Close ${getCountText({ agents: gone.length, terminals: terminals.length })}?`, detail: `${names} will stop.${team}` };
 };
 
-// Round 9: the confirm dialog's Confirm names the agents it asked about (gh44-desk.closeAsked:<ids>),
-// so each open dialog closes what it says. One parked ask in the store let a second ask (⌘⇧W again,
-// a × beside it) retarget the first dialog's Confirm, and left the other closing nothing.
-const ASKED_SEP = ",";
-/** @param {string[]} ids @returns {string} */
-export const getCloseAskedCommand = (ids) => `gh44-desk.closeAsked:${ids.join(ASKED_SEP)}`;
-/** @param {string | null} value @returns {string[]} */
-export const parseCloseAsked = (value) => String(value ?? "").split(ASKED_SEP).filter((id) => id !== "");
+// The close dialog's buttons (parts/closeAsk.js).
+export const CLOSE_ASK_COPY = { cancel: "Cancel", close: "Close" };
+
+// The question before Close space: its agents with their state, the sub agents and terminals that go too.
+/** @param {{ name: string, space: string, members: (MenuMember & { space: string | null })[], terminals: { name: string }[] }} params */
+export const getSpaceCloseAsk = ({ name, space, members, terminals }) => {
+  const ask = getCloseAsk({ members, ids: members.filter((m) => m.space === space).map((m) => m.id), terminals });
+  return { title: `Close ${name}?`, detail: ask?.detail ?? "Nothing is running in it." };
+};
 
 // Round 7 item 2: what Close space ends besides the space's panes, in close order: every agent of
 // the space with its whole team (a paneless sub agent, or one paned in another space, outlives

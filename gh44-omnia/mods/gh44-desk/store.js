@@ -67,6 +67,8 @@ export const STORE = {
   // Slice 6.2: the Settings section last shown (model/settings.js SETTINGS_NAV id), and the open dialog's overlay id
   settingsTab: { key: "omnia.desk.settingsTab", initial: "desk" },
   settingsOverlay: { key: "omnia.desk.settingsOverlay", initial: null },
+  // The open close dialog's overlay id (parts/closeAsk.js)
+  closeAskOverlay: { key: "omnia.desk.closeAskOverlay", initial: null },
   // Slice 2.4: the sidebar's width before it collapsed to the rail, to expand back to it (px)
   sidePx: { key: "omnia.desk.sidePx", initial: 272 },
   // Slice 3.5: permissions answered in demo mode, { address: { choice, at } } (model/permission.js withDemoAnswers)

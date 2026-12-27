@@ -11,6 +11,7 @@ import * as panehead from "./panehead.js";
 import * as empty from "./empty.js";
 import * as status from "./status.js";
 import * as menu from "./menu.js";
+import * as closeAsk from "./closeAsk.js";
 import * as newWork from "./newWork.js";
 import * as newPicker from "./newPicker.js";
 import * as settings from "./settings.js";
@@ -24,10 +25,10 @@ import * as links from "./links.js";
  *   close?: (p: { view: any, cx: any }) => void | Promise<void>, handleFocus?: (p: { view: any, cx: any }) => void }} Part */
 
 /** @type {Record<string, Part>} */
-export const PARTS = { sidehead, sidebar, rail, railPeek, railfoot, tabrow, stagehead, panehead, empty, status, menu, newWork, newPicker, settings, viewEditor, worktrees, shell, links, spine: links };
+export const PARTS = { sidehead, sidebar, rail, railPeek, railfoot, tabrow, stagehead, panehead, empty, status, menu, closeAsk, newWork, newPicker, settings, viewEditor, worktrees, shell, links, spine: links };
 
 // How tall each part draws under `herdr-app check`, where main.js stacks them all.
 export const CHECK_HEIGHTS = {
   sidehead: 40, sidebar: 160, rail: 80, railPeek: 200, railfoot: 32, tabrow: 40, stagehead: 40, panehead: 40, empty: 400,
-  status: 28, menu: 60, newWork: 60, newPicker: 60, settings: 60, viewEditor: 60, worktrees: 580, shell: 160, links: 24, spine: 24,
+  status: 28, menu: 60, closeAsk: 60, newWork: 60, newPicker: 60, settings: 60, viewEditor: 60, worktrees: 580, shell: 160, links: 24, spine: 24,
 };

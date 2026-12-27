@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  getRowMenu, getSelectionMenu, getTermMenu, getGroupMenu, getSpaceMenu, getSpaceFacts, getCheckoutMenu, getWorktreeMenu, parseWorktreeMenuValue, getMachineMenu, getClosedMenu, withoutHidden, getGroupMembers, getCloseSet, getCloseAsk, getCloseOrder, getMenuSize, getMenuSpot, getFirstIndex, stepMenu,
+  getRowMenu, getSelectionMenu, getTermMenu, getGroupMenu, getSpaceMenu, getSpaceFacts, getCheckoutMenu, getWorktreeMenu, parseWorktreeMenuValue, getMachineMenu, getClosedMenu, withoutHidden, getGroupMembers, getCloseSet, getCloseAsk, getSpaceCloseAsk, getCloseOrder, getMenuSize, getMenuSpot, getFirstIndex, stepMenu,
   getRenameOutcome, getPaneTitle, parseMenuKey, getPaneMenu, getPaneMenuKey, parsePaneMenuValue, getSplitLead, PANE_COMMANDS, readMenuDemo, withDemoMenu, withDemoClosed, addDemoClose, dropDemoClose, MENU_COPY, ROW_TOASTS, MENU_SIZE,
 } from "../gh44-omnia/mods/gh44-desk/model/menus.js";
 import { getWorktreeMenuKey } from "../gh44-omnia/mods/gh44-desk/model/sidebar.js";
@@ -135,12 +135,15 @@ test("the menu of a worktree not open as a space: New agent…, New tab, Worktre
   assert.deepEqual(keys(getWorktreeMenu({ ...at, isMain: true })), ["newAgent", "newTab", "manageWorktrees"]);
 });
 
-test("a main checkout's stand-in menu: the worktree items on its first worktree's space, no Open space", () => {
-  const stand = getCheckoutMenu({ kids: ["omnia"], members });
-  assert.deepEqual(keys(stand), ["manageWorktrees", "-", "closeDone"]);
+test("a main checkout's stand-in menu: New agent… and New tab in the checkout, the worktree items on its first worktree's space", () => {
+  const stand = getCheckoutMenu({ folder: "/c/gh44-omnia", kids: ["omnia"], members });
+  assert.deepEqual(keys(stand), ["newAgent", "newTab", "manageWorktrees", "-", "rename", "closeDone"]);
+  assert.deepEqual(itemOf(stand, "rename").action, { kind: "renameCheckout", space: "omnia", folder: "/c/gh44-omnia" });
+  assert.deepEqual(itemOf(stand, "newAgent").action, { kind: "worktreeAgent", space: "omnia", folder: "/c/gh44-omnia", isMain: true });
+  assert.deepEqual(itemOf(stand, "newTab").action, { kind: "worktreeTab", space: "omnia", folder: "/c/gh44-omnia" });
   assert.deepEqual(itemOf(stand, "manageWorktrees").action, { kind: "worktree", space: "omnia", step: "manage" });
   // No worktree space open: no worktree items, and no rule to lead the menu.
-  assert.deepEqual(keys(getCheckoutMenu({ kids: [], members })), ["closeDone"]);
+  assert.deepEqual(keys(getCheckoutMenu({ folder: "/c/gh44-omnia", kids: [], members })), ["closeDone"]);
 });
 
 test("a machine's menu: New space and New agent… there, Rename…, Collapse all with more than one machine", () => {
@@ -364,4 +367,12 @@ test("a split's lead: a lead's pane itself, a sub agent's its lead, a team tab's
   assert.equal(getSplitLead({ members, member: member("t46"), tab: { kind: "team", root: "t46" } }), null, "a lone agent");
   assert.equal(getSplitLead({ members, member: null, tab: { kind: "shell", term: "t9" } }), null, "a terminal's tab");
   assert.equal(getSplitLead({ members, member: { ...member("t42"), lead: "gone" }, tab: null }), null, "a lead no longer there");
+});
+
+test("Close space asks with the space's name, the agents and terminals that stop, or that nothing runs in it", () => {
+  const { space } = member("t41");
+  const ask = getSpaceCloseAsk({ name: "gh44-omnia", space, members, terminals: [{ name: "pnpm dev" }] });
+  assert.equal(ask.title, "Close gh44-omnia?");
+  assert.match(ask.detail, /Omnia redesign \(.+\).*, pnpm dev will stop\. This also ends \d+ sub agents\./);
+  assert.deepEqual(getSpaceCloseAsk({ name: "app", space: "none", members, terminals: [] }), { title: "Close app?", detail: "Nothing is running in it." });
 });

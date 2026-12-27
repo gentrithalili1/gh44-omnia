@@ -13,7 +13,7 @@ import { fadeIn } from "../ui/motion.js";
 import { getTabInfo, getTabCloseTip } from "../model/tabs.js";
 import { parseNewWorkValue } from "../commands.js";
 import { openNewWork, runQueuedStarts } from "../io/newWork.js";
-import { runQueuedRowActions, runAskedClose, splitFocused, closeFocusedTab, closeFocusedPane, endTab } from "../io/rowActions.js";
+import { runQueuedRowActions, splitFocused, closeFocusedTab, closeFocusedPane, endTab } from "../io/rowActions.js";
 import { readStore, writeStore } from "../io/shared.js";
 import { readWorld, readInput } from "../io/live.js";
 import { putOnStage } from "../io/stage.js";
@@ -234,10 +234,6 @@ export const handleCommand = ({ name, value, cx }) => {
     // Slice 2.5: what the sidebar's menus picked (io/rowActions.js).
     case "rowAct":
       runQueuedRowActions({ cx });
-      return;
-    // Round 8 item 6: the confirm dialog's Confirm on a Close (io/rowActions.js askCloseAgents).
-    case "closeAsked":
-      runAskedClose(value);
       return;
     case "closeTab":
       closeFocusedTab();

@@ -1,8 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { getPaneClose, getEndCalls, getGhostCalls } from "../gh44-omnia/mods/gh44-desk/model/paneClose.js";
-import { getCloseAskedCommand, parseCloseAsked } from "../gh44-omnia/mods/gh44-desk/model/menus.js";
-import { parseCommand } from "../gh44-omnia/mods/gh44-desk/commands.js";
 
 const band = (pane) => ({ pane, terminal: null, mod: "gh44-desk" });
 const panes = [
@@ -65,14 +63,6 @@ test("a confirmed Close ends each agent's terminal, then removes a lead's links 
   ]);
   // A paneless sub agent: only its terminal ends.
   assert.deepEqual(getEndCalls({ order: ["t7"], panes }), [{ command: "terminal.kill", args: { terminal: "t7" } }]);
-});
-
-test("a confirm dialog's Confirm carries the agents it asked about, so two open dialogs each close their own", () => {
-  assert.equal(getCloseAskedCommand(["t3", "t4"]), "gh44-desk.closeAsked:t3,t4");
-  const { name, value } = parseCommand(getCloseAskedCommand(["t3", "t4"]).slice("gh44-desk.".length));
-  assert.deepEqual([name, parseCloseAsked(value)], ["closeAsked", ["t3", "t4"]]);
-  assert.deepEqual(parseCloseAsked(null), []);
-  assert.deepEqual(parseCloseAsked(""), []);
 });
 
 test("a links band whose lead ended goes on its own (it exited, or a stale layout write put it back)", () => {

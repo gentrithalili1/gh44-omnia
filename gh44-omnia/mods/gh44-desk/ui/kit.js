@@ -105,6 +105,7 @@ const BUTTON_LOOK = {
   default: { bg: "surface", text: "text", hover: "hover" },
   primary: { bg: "actionSolid", text: "onSolid", hover: "onSolid" },
   ghost: { bg: null, text: "textMuted", hover: "hover" },
+  danger: { bg: "redSolid", text: "onSolid", hover: "onSolid" },
 };
 // The primary button's hover: the comp's brightness(1.08), as on-solid at this opacity.
 export const PRIMARY_HOVER_OPACITY = 0.08;
@@ -112,11 +113,11 @@ export const PRIMARY_KBD_OPACITY = 0.8;
 
 // A button: 28px (sm 24px), radius md, 12px (sm 8px) side padding, sm (sm xs) text at weight 500.
 // size "slim" is a plain button held to 24px (desk.css .isl-head .btn, .b-toast
-// .btn): sm text and 12px padding kept. variant: default (surface), primary (lavender solid), ghost
+// .btn): sm text and 12px padding kept. variant: default (surface), primary (lavender solid), danger (red solid: it ends something), ghost
 // (no fill until hover). Its kbd hint is fg-muted (dialogs remap subtle to muted, desk.css), on a
 // primary button on-solid at 0.8 (base.css .btn.primary kbd).
 /**
- * @param {{ id: string, ui: Ui, label: string, variant?: "default" | "primary" | "ghost", size?: "md" | "sm" | "slim",
+ * @param {{ id: string, ui: Ui, label: string, variant?: "default" | "primary" | "danger" | "ghost", size?: "md" | "sm" | "slim",
  *   iconName?: string | null, kbdText?: string | null, isDisabled?: boolean, isFocused?: boolean, onClick?: Handler | null, tooltip?: string | null }} params
  */
 export const button = ({ id, ui, label, variant = "default", size = "md", iconName = null, kbdText = null, isDisabled = false, isFocused = false, onClick = null, tooltip = null }) => {
@@ -127,8 +128,9 @@ export const button = ({ id, ui, label, variant = "default", size = "md", iconNa
   const radius = tokens.radius.md;
   const isHover = isHovered({ ui, id }) && !isDisabled;
   const textColor = isDisabled ? c.textDisabled : variant === "ghost" && isHover ? c.text : c[look.text];
-  const bg = isDisabled ? null : look.bg ? c[look.bg] : null;
-  const hover = variant === "primary"
+  const isSolid = variant === "primary" || variant === "danger";
+  const bg = isDisabled || !look.bg ? null : c[look.bg] ?? c.palette[look.bg];
+  const hover = isSolid
     ? hoverLayer({ id: `${id}-hover`, ui, isOn: isHover, color: c.onSolid, radius }).opacity(isHover ? PRIMARY_HOVER_OPACITY : 0)
     : hoverLayer({ id: `${id}-hover`, ui, isOn: isHover, color: c[look.hover], radius });
   const el = div().id(id).relative().flex_none().h(isShort ? tokens.size.ctlHSm : tokens.size.ctlH).rounded(radius)
@@ -139,7 +141,7 @@ export const button = ({ id, ui, label, variant = "default", size = "md", iconNa
       .text_size(isSmall ? tokens.type.xs : tokens.type.sm).font_weight(500).text_color(textColor).whitespace_nowrap()
       .when(Boolean(iconName), (b) => b.child(icon({ name: iconName ?? "", size: tokens.size.icon, color: textColor })))
       .child(div().child(label))
-      .when(Boolean(kbdText), (b) => b.child(variant === "primary"
+      .when(Boolean(kbdText), (b) => b.child(isSolid
         ? kbd({ ui, text: kbdText ?? "", color: c.onSolid }).opacity(PRIMARY_KBD_OPACITY)
         : kbd({ ui, text: kbdText ?? "", color: c.textMuted }))));
   const tracked = trackHover(clickable(el, { onClick, isDisabled }), { ui, id });

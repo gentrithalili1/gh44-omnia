@@ -13,9 +13,9 @@ import { showToast } from "./toasts.js";
 
 /** @typedef {import("../model/settings.js").DeskSettings} DeskSettings */
 
-// desk.css dialog.b-dlg: 760 wide. Herdr centers a dialog; the panel is centered inside a box tall
-// enough for its longest section (Keyboard), so a section switch never clips it.
-export const SETTINGS_BOX = { width: 760, height: 780 };
+// One size for every section, so a section switch never moves or resizes the dialog: a section
+// longer than it (Keyboard) scrolls. The panel fills this box.
+export const SETTINGS_BOX = { width: 880, height: 620 };
 // Open at start waits this long, at most, for Herdr to list the agents.
 const START_WAIT_MS = 10_000;
 const START_POLL_MS = 300;

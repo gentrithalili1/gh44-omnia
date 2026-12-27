@@ -115,7 +115,7 @@ test("[where] lists Auto, open spaces, each machine's spaces, then the repos fol
   const groups = getWhereGroups({ spaces: world.spaces, spaceRepos: SPACE_REPOS, listed: LISTED });
   assert.deepEqual(groups.map((g) => g.title), [null, "Open spaces", "mini", "Gentrit", "Join"]);
   assert.deepEqual(groups[0].options.map((o) => o.label), ["Auto"]);
-  assert.deepEqual(groups[1].options.map((o) => [o.value, o.hint, o.icon]), [["space:sp1", "main", "space"]]);
+  assert.deepEqual(groups[1].options.map((o) => [o.value, o.label, o.hint, o.icon]), [["space:sp1", "gh44-omnia", "omnia · main", "space"]]);
   assert.deepEqual(groups[2].options.map((o) => o.value), ["new:mini", "space:sp3"]);
   // gh44-omnia's main checkout is the open space sp1: the folder group drops it; gh44-theme is open only as a worktree.
   assert.deepEqual(groups[3].options.map((o) => o.label), ["gh44-theme"]);
@@ -142,12 +142,30 @@ test("[where] never lists a worktree: its space reads as its repo, in the chip a
   }
 });
 
+test("[where] names a repo's space by its repo: found by it, its own name in the hint, the same in the rail", () => {
+  const spaces = [{ id: "s1", name: "~", branch: "main" }, { id: "s2", name: "notes", branch: null }, { id: "s3", name: "gateway", branch: "main" }];
+  const spaceRepos = [
+    { space: "s1", repo: "frontend", main: "/c/Join/frontend", isWorktree: false },
+    { space: "s3", repo: "gateway", main: "/c/Join/gateway", isWorktree: false },
+  ];
+  const groups = getWhereGroups({ spaces, spaceRepos, listed: LISTED });
+  assert.deepEqual(groups[1].options.map((o) => [o.label, o.hint]), [["frontend", "~ · main"], ["notes", ""], ["gateway", "main"]]);
+  for (const query of ["frontend", "~"]) {
+    assert.deepEqual(filterGroups({ groups, query }).flatMap((g) => g.options.map((o) => o.value)), ["space:s1"]);
+  }
+  const choice = { space: "s1", repo: null, checkout: "current", type: "agent", machine: "local" };
+  assert.equal(getWhereLabel({ choice, spaces, spaceRepos }), "frontend");
+  assert.equal(getWhereLabel({ choice: { ...choice, space: "s2" }, spaces, spaceRepos }), "notes");
+  const drafts = [{ id: "da", name: "Fix it", text: "", branch: "", choice, lead: null, at: NOW }];
+  assert.deepEqual(getDraftRows({ drafts, spaces, spaceRepos, now: NOW }).map((r) => r.where), ["frontend"]);
+});
+
 test("[where] pins: Pinned after Auto (an open main checkout as its space), out of its folder; repo rows carry their pin", () => {
   const groups = getWhereGroups({ spaces: world.spaces, spaceRepos: SPACE_REPOS, listed: LISTED, pinned: ["frontend", "gh44-omnia", "gone"] });
   assert.deepEqual(groups.map((g) => g.title), [null, "Pinned", "Open spaces", "mini", "Gentrit", "Join"]);
   assert.deepEqual(groups[1].options.map((o) => [o.value, o.label, o.hint, o.pin, o.isPinned]), [
     ["repo:frontend", "frontend", "", "frontend", true],
-    ["space:sp1", "omnia", "gh44-omnia", "gh44-omnia", true],
+    ["space:sp1", "gh44-omnia", "omnia · main", "gh44-omnia", true],
   ]);
   // The open main checkout pins its repo.
   assert.deepEqual(groups[2].options.map((o) => [o.value, o.pin ?? null, o.isPinned ?? null]), [["space:sp1", "gh44-omnia", true]]);
@@ -660,19 +678,19 @@ test("the image folders a draft's words point at", () => {
   assert.deepEqual(getDraftImageFolders([]), []);
 });
 
-test("the dialog's width: 760 by default, dragged from either side, held between 600 and 1400 and inside the window", () => {
-  assert.equal(getDialogWidth({ width: null, viewport: 1600, railW: 0 }), 760);
+test("the dialog's width: 956 by default, dragged from either side, held between 600 and 1400 and inside the window", () => {
+  assert.equal(getDialogWidth({ width: null, viewport: 1600, railW: 0 }), 956);
   assert.equal(getDialogWidth({ width: 1100, viewport: 1600, railW: 0 }), 1100);
   assert.equal(getDialogWidth({ width: 300, viewport: 1600, railW: 0 }), 600);
   assert.equal(getDialogWidth({ width: 2000, viewport: null, railW: 0 }), 1400);
   // The window and the rail cap it.
   assert.equal(getDialogWidth({ width: 2000, viewport: 1440, railW: 220 }), 1172);
-  // Near 760 it snaps back, unless the window is too narrow for 760.
-  assert.equal(getDialogWidth({ width: 770, viewport: 1600, railW: 0 }), 760);
-  assert.equal(getDialogWidth({ width: 770, viewport: 1020, railW: 220 }), 752);
+  // Near 956 it snaps back, unless the window is too narrow for 956.
+  assert.equal(getDialogWidth({ width: 950, viewport: 1600, railW: 0 }), 956);
+  assert.equal(getDialogWidth({ width: 950, viewport: 1172, railW: 220 }), 904);
   // The right edge dragged 50 right, the left edge 50 left: both grow it by 100.
-  assert.equal(getDraggedWidth({ startW: 760, startX: 1000, x: 1050, side: 1 }), 860);
-  assert.equal(getDraggedWidth({ startW: 760, startX: 400, x: 350, side: -1 }), 860);
+  assert.equal(getDraggedWidth({ startW: 956, startX: 1000, x: 1050, side: 1 }), 1056);
+  assert.equal(getDraggedWidth({ startW: 956, startX: 400, x: 350, side: -1 }), 1056);
 });
 
 test("New work opens blank after a saved draft, a discard, a start or a close; only full screen carries the prompt", () => {

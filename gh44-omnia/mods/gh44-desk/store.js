@@ -36,7 +36,7 @@ export const STORE = {
   nwDrafts: { key: "omnia.desk.nwDrafts", initial: /** @type {unknown[]} */ ([]) },
   // Whether New work shows its drafts rail (the head's toggle hides it)
   nwRail: { key: "omnia.desk.nwRail", initial: true },
-  // The New work prompt column's width, dragged from its sides (null: 760)
+  // The New work prompt column's width, dragged from its sides (null: 956)
   nwWidth: { key: "omnia.desk.nwWidth", initial: /** @type {number | null} */ (null) },
   // Settings dialog values (comp S.settings)
   settings: { key: "omnia.desk.settings", initial: { layout: "stage", reports: true, icons: "logos" } },

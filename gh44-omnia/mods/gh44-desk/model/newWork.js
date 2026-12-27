@@ -93,6 +93,7 @@ export const NEW_WORK_COPY = {
   discard: "Discard",
   keepWriting: "Keep writing",
   branchPlaceholder: "branch name",
+  worktreePlaceholder: "new worktree",
   branchTip: "The new worktree's branch",
   branchMissing: "Name the new worktree's branch to start.",
   open: "open",
@@ -267,10 +268,11 @@ export const getChoiceRepo = ({ choice, spaceRepos }) => {
 export const getRepoMain = ({ repo, spaceRepos, listed = [], reposFolder = null, userHome = "" }) => (
   repo === AUTO_REPO ? null : getRepoFolder({ repo, spaceRepos, listed, reposFolder, userHome }));
 
-// The [where] label: the space's name, the repo, "a new space" on another machine, else Auto.
-/** @param {{ choice: NwChoice, spaces: NwSpace[] }} params */
-export const getWhereLabel = ({ choice, spaces }) => {
-  if (choice.space) return spaces.find((s) => s.id === choice.space)?.name ?? choice.space;
+// The [where] label: the repo (a space's too), else the space's name, "a new space" on another
+// machine, else Auto.
+/** @param {{ choice: NwChoice, spaces: NwSpace[], spaceRepos?: SpaceRepo[] }} params */
+export const getWhereLabel = ({ choice, spaces, spaceRepos = [] }) => {
+  if (choice.space) return spaceRepos.find((s) => s.space === choice.space)?.repo ?? spaces.find((s) => s.id === choice.space)?.name ?? choice.space;
   if (choice.machine !== LOCAL_MACHINE) return NEW_WORK_COPY.newSpace;
   return choice.repo || NEW_WORK_COPY.auto;
 };
@@ -279,7 +281,8 @@ export const getWhereLabel = ({ choice, spaces }) => {
 // main checkout as its space); this computer's open spaces (never a worktree's: its
 // repo is here, the worktree in [checkout]; a repo open only as a worktree and in no folder shows here); each other machine's spaces after "a new space" there; then the repos folder by folder,
 // without the repos an open space already shows or Pinned holds. A repo row and an open main
-// checkout's row carry the repo to pin (pin). A folder's group folds (fold: its name), as the New
+// checkout's row carry the repo to pin (pin). A repo's space is labeled with the repo; its own name,
+// when it differs, goes in the hint before the branch. A folder's group folds (fold: its name), as the New
 // agent box's does: collapsed lists the folded ones (hub/new-agent.json collapsedFolders).
 /**
  * @param {{ spaces: NwSpace[], spaceRepos: SpaceRepo[], listed: string[], pinned?: string[], collapsed?: string[] }} params
@@ -295,8 +298,10 @@ export const getWhereGroups = ({ spaces, spaceRepos, listed, pinned = [], collap
   const pinOf = (repo) => ({ pin: repo, isPinned: pins.includes(repo) });
   /** @param {NwSpace} s @returns {NwOption} */
   const spaceOption = (s) => {
-    const repo = repoOf(s.id);
-    return { value: `${WHERE_SPACE}${s.id}`, label: s.name, hint: s.branch ?? "", icon: "space", ...(repo ? pinOf(repo.repo) : {}) };
+    const repo = repoOf(s.id)?.repo ?? null;
+    const label = repo ?? s.name;
+    const hint = [label === s.name ? null : s.name, s.branch].filter(Boolean).join(" · ");
+    return { value: `${WHERE_SPACE}${s.id}`, label, hint, icon: "space", ...(repo ? pinOf(repo) : {}) };
   };
   const mainOf = new Map(localRepos.filter((s) => !s.isWorktree).map((s) => [s.repo, s.space]));
   const shown = new Set(mainOf.keys());
@@ -304,9 +309,8 @@ export const getWhereGroups = ({ spaces, spaceRepos, listed, pinned = [], collap
     .map((g) => ({ title: g.title, fold: g.title, isFolded: collapsed.includes(g.title), options: g.repos.filter((r) => !shown.has(r) && !pins.includes(r)).map((r) => ({ value: `${WHERE_REPO}${r}`, label: r, icon: "space", ...pinOf(r) })) }))
     .filter((g) => g.options.length > 0 && g.title !== NEW_WORK_COPY.openSpaces);
   const pinnedOptions = pins.map((r) => {
-    const space = mainOf.get(r);
-    const name = space ? local.find((x) => x.id === space)?.name ?? r : r;
-    return { value: space ? `${WHERE_SPACE}${space}` : `${WHERE_REPO}${r}`, label: name, hint: name === r ? "" : r, icon: "space", ...pinOf(r) };
+    const space = local.find((x) => x.id === mainOf.get(r));
+    return space ? spaceOption(space) : { value: `${WHERE_REPO}${r}`, label: r, hint: "", icon: "space", ...pinOf(r) };
   });
   const inFolders = new Set(folders.flatMap((g) => g.options.map((o) => o.label)));
   const unlisted = [...new Set(localRepos.filter((s) => s.isWorktree).map((s) => s.repo))].filter((r) => !shown.has(r) && !pins.includes(r) && !inFolders.has(r))
@@ -982,13 +986,13 @@ export const getDraftTitle = ({ name, text }) => name.trim() || (text.split("\n"
 // The rail's rows: the title, where it would start and how long ago it was saved. Newest first, but
 // in the order the dialog opened with (order: its ids), so a draft saved while typing stays put;
 // drafts that order does not know (saved since) go on top.
-/** @param {{ drafts: NwDraft[], spaces: { id: string, name: string }[], now: number, order?: string[] | null }} params @returns {NwDraftRow[]} */
-export const getDraftRows = ({ drafts, spaces, now, order = null }) => {
+/** @param {{ drafts: NwDraft[], spaces: { id: string, name: string }[], spaceRepos?: SpaceRepo[], now: number, order?: string[] | null }} params @returns {NwDraftRow[]} */
+export const getDraftRows = ({ drafts, spaces, spaceRepos = [], now, order = null }) => {
   const place = (/** @type {string} */ id) => order?.indexOf(id) ?? -1;
   const newest = [...drafts].sort((a, b) => b.at - a.at);
   const sorted = [...newest.filter((d) => place(d.id) < 0), ...newest.filter((d) => place(d.id) >= 0).sort((a, b) => place(a.id) - place(b.id))];
   return sorted.map((d) => ({
-    id: d.id, title: getDraftTitle(d), isNamed: Boolean(d.name.trim()), where: getWhereLabel({ choice: d.choice, spaces }), age: getWaitText({ since: d.at, now }),
+    id: d.id, title: getDraftTitle(d), isNamed: Boolean(d.name.trim()), where: getWhereLabel({ choice: d.choice, spaces, spaceRepos }), age: getWaitText({ since: d.at, now }),
   }));
 };
 
@@ -1048,9 +1052,10 @@ export const getOpeningPrompt = ({ handoff, drafts }) => {
 
 // ── The dialog's width ──
 
-// The prompt column's width (the rail is beside it): 760 by default, dragged between min and max,
-// never closer than margin to the window's sides, snapping to 760 when near it.
-export const NW_WIDTH = { base: 760, min: 600, max: 1400, margin: 24, snap: 12 };
+// The prompt column's width (the rail is beside it): 956 by default (the line of five picks, all one
+// width, fits on one line), dragged between min and max,
+// never closer than margin to the window's sides, snapping to 956 when near it.
+export const NW_WIDTH = { base: 956, min: 600, max: 1400, margin: 24, snap: 12 };
 
 // A width for the dialog: the dragged or kept one, held to the window (viewport null: unknown).
 /** @param {{ width: number | null, viewport: number | null, railW: number }} params */

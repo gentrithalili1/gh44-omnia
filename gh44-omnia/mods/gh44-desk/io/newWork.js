@@ -38,12 +38,12 @@ import { fileNewTeam } from "./views.js";
  *   spaceRepos?: SpaceRepo[], worktrees?: NwWorktree[], place?: NwPlace | null }} StartRequest
  */
 
-// The dialog: 760 wide (desk.css #nwDlg), dragged wider from its sides, plus its drafts rail (220).
+// The dialog: 956 wide (NW_WIDTH), dragged wider from its sides, plus its drafts rail (220).
 // Herdr centers a dialog, and the comp puts it 14vh from the top of a 922px window, so the overlay
 // is taller than the panel and the panel sits at its top; the room below holds the / and @ picker.
 // The overlay spans the window's width (a share of 1) and the panel is centered in it, so a drag
 // widens it without opening it again. Its own frame, so the whole panel pops (A5).
-export const DIALOG_BOX = { width: 1, height: 694 };
+export const DIALOG_BOX = { width: 1, height: 756 };
 // Full screen: the whole window (a share of 1); the dialog draws its own inset.
 const FULL_BOX = { width: 1, height: 1 };
 // omnia-child runs as if from the lead's terminal (gh44-agents starts.js START_CHILD).

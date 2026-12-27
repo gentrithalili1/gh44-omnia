@@ -66,11 +66,11 @@ import { MENU_KEYS, columnsMenu, selectMenu, getMenuItems, getMenuChild } from "
 /** @typedef {"where" | "checkout" | "mainBranch" | "type" | "machine"} PickerKey */
 /** @typedef {"list" | "docs" | "note"} PlusMode */
 
-// desk.css #nwDlg: 760 wide (NW_WIDTH, dragged wider from its sides), the field 200 tall, 15px text; the bar under it (+ and /). The Name row,
+// The dialog: 956 wide (NW_WIDTH, dragged wider from its sides), the field 262 tall, 15px text; the bar under it (+ and /). The Name row,
 // the field and its bar sit in an inset well (bg-subtle, a hairline, lavender while typing); the
 // bar's buttons keep the same gap to the well's left and bottom edges. The Name row is one line with
 // a hairline under it.
-const TEXT_H = 200;
+const TEXT_H = 262;
 const NAME_ROW_H = 36;
 // Full screen: the dialog's inset from the window's edges, and about how much of its height is not
 // the field (head, Name row, bar, the line of picks, footer), for where the / @ # list goes.
@@ -94,9 +94,9 @@ const MENU_W = { where: 300, other: 240 };
 const MODEL_MENU_W = 360;
 // The type menu searches once it lists this many (a child of each lead).
 const TYPE_SEARCH_MIN = 7;
-// A new worktree's or new branch's field: wide enough for a ticket's or a few words' branch; the new
-// branch's is narrower, so the line with its extra pick stays one line.
-const BRANCH_W = { checkout: 150, mainBranch: 110 };
+// Every pick in the line has this width whatever it shows (a long value ends in …, whole in its
+// tooltip), so another value never resizes the line. They pack from the left; five fit NW_WIDTH.base.
+const PICK_W = 170;
 // A press outside an open menu closes it; its click on the same picker must not reopen it.
 const REOPEN_GUARD_MS = 400;
 // The draft is saved once typing pauses this long (every save re-renders every Desk part).
@@ -602,7 +602,7 @@ const handleUndoDelete = ({ view, cx }) => {
 
 // The rail's rows as drawn: in the order the dialog opened with.
 /** @param {NwState} nw */
-const readRailRows = (nw) => getDraftRows({ drafts: readNwDrafts(), spaces: readWorld().spaces, now: Date.now(), order: nw.railOrder });
+const readRailRows = (nw) => getDraftRows({ drafts: readNwDrafts(), spaces: readWorld().spaces, spaceRepos: readSpaceRepos(nw), now: Date.now(), order: nw.railOrder });
 
 // The rail shows while there is a draft (or one just deleted) and its head toggle leaves it open.
 const isRailOpen = () => readStore("nwRail") !== false;
@@ -1304,7 +1304,7 @@ const closeMenu = ({ view, key, value, cx }) => {
 // ── Pieces ──
 
 /**
- * A select in the sentence: the field look sized to its value, a 12px chevron; its menu pops under
+ * A select in the sentence: the field look at its set width (PICK_W), a 12px chevron; its menu pops under
  * it (Popup, parts/newWorkSelect.js). children: what the field shows in place of the value's label.
  * @param {{ view: any, ui: Ui, key: PickerKey, groups: NwGroup[], value: string | null, isSearchable?: boolean, searchPlaceholder?: string,
  *   children?: any[] | null, iconName?: string | null, label?: string | null, isInvalid?: boolean }} params
@@ -1327,14 +1327,15 @@ const picker = ({ view, ui, key, groups, value, isSearchable = false, searchPlac
   };
   const shown = label ?? getOptionLabel({ options, value });
   let trigger = field({
-    id, ui, isFocused, isInvalid,
+    id, ui, isFocused, isInvalid, width: PICK_W,
     onClick: children ? null : toggle,
     children: children ?? [
       ...(iconName ? [icon({ name: iconName, size: tokens.size.iconSm, color: iconName === "crown" ? c.crown : c.textMuted })] : []),
-      div().whitespace_nowrap().child(shown),
+      div().flex_1().min_w(0).truncate().child(shown),
       icon({ name: "down", size: tokens.size.iconSm, color: c.textMuted }),
     ],
   });
+  if (!children) trigger = trigger.tooltip(shown);
   if (handle && !children) {
     trigger = trigger.track_focus(handle).on_key_down((/** @type {any} */ e, /** @type {any} */ cx) => {
       if (!["enter", "space", "down"].includes(e.key)) return;
@@ -1571,11 +1572,11 @@ const branchChildren = ({ view, ui, key, groups }) => {
   const isChevronHover = isHovered({ ui, id: chevronId });
   return [
     icon({ name: isWorktree ? "worktree" : "branch", size: tokens.size.iconSm, color: c.textMuted }),
-    div().id("nw-branch").relative().w(BRANCH_W[key]).key_context(BRANCH_CONTEXT)
+    div().id("nw-branch").relative().flex_1().min_w(0).key_context(BRANCH_CONTEXT)
       .on_action("nw-start", (/** @type {any} */ _e, /** @type {any} */ cx) => handleStart({ view, cx }))
       .on_action("nw-branch-menu", (/** @type {any} */ _e, /** @type {any} */ cx) => openMenu({ ...menuOf, cx }))
       .when(nw.branch.value() === "", (/** @type {any} */ b) => b.child(div().absolute().top(0).left(0).w_full().truncate().text_size(tokens.type.sm)
-        .text_color(nw.problem === "branch" ? c.blockedText : c.textSubtle).child(NEW_WORK_COPY.branchPlaceholder)))
+        .text_color(nw.problem === "branch" ? c.blockedText : c.textSubtle).child(isWorktree ? NEW_WORK_COPY.worktreePlaceholder : NEW_WORK_COPY.branchPlaceholder)))
       .child(Input.new(nw.branch).w_full().text_size(tokens.type.sm).text_color(c.text))
       .tooltip(isWorktree ? NEW_WORK_COPY.branchTip : NEW_WORK_COPY.newBranchTip),
     trackHover(div().id(chevronId).relative().flex_none().size(tokens.size.ctlHSm - 4).flex().items_center().justify_center().rounded(tokens.radius.sm).cursor_pointer()
@@ -1806,7 +1807,7 @@ const focusable = ({ view, el, stop, onPress }) => {
   });
 };
 
-// The width drag ends: its width is kept for the next open (760 is no width of its own).
+// The width drag ends: its width is kept for the next open (956 is no width of its own).
 /** @param {NwState} nw */
 const endWidthDrag = (nw) => {
   nw.widthDrag = null;
@@ -1881,7 +1882,7 @@ export const render = ({ view, ui }) => {
   const isIn = nw ? isEntered({ stages: nw.stages, key: STAGE_KEY }) : true;
   const now = Date.now();
   const drafts = readNwDrafts();
-  const rows = getDraftRows({ drafts, spaces: readWorld().spaces, now, order: nw?.railOrder ?? null });
+  const rows = getDraftRows({ drafts, spaces: readWorld().spaces, spaceRepos: readSpaceRepos(nw), now, order: nw?.railOrder ?? null });
   const openDraft = nw?.draftId ? drafts.find((d) => d.id === nw.draftId) ?? null : null;
   const hasDraftRows = rows.length > 0 || Boolean(nw?.deleted);
   const isRailOn = isRailOpen();

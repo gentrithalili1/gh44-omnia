@@ -26,7 +26,7 @@ export const followStore = ({ view }) => {
   // A pane left in Clean (gone in 2026-12) shows its terminal again, before the team is laid out.
   const isRestoring = followSlotRestore({ view });
   // The lead on top and its children in one row under it, again when the tab's panes change.
-  if (!isRestoring) followArrange({ view, wish });
+  if (!isRestoring) followArrange({ view, wish, readWish: readCanvasWish });
   // The ochre outline around every pane that waits on you (round 6).
   followOutline({ view });
   // Round 9: a links band whose agent ended goes, so no empty pane headed gh44-desk stays.

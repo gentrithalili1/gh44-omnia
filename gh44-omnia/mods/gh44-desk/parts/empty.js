@@ -9,8 +9,6 @@ import { readWorld } from "../io/live.js";
 import { readPaletteKey } from "../io/keys.js";
 import { openNewWork } from "../io/newWork.js";
 import { focusSearch } from "../io/search.js";
-import { readUnseen } from "../io/seen.js";
-import { isUnseenDotsOn } from "../io/settings.js";
 import { putOnStage } from "../io/stage.js";
 import { glyph } from "../ui/glyphs.js";
 import { icon } from "../ui/icons.js";
@@ -69,7 +67,7 @@ const actionRow = ({ ui, id, iconName, text, keyText, onClick }) => row({
 /** @param {{ view: any, ui: Ui }} params */
 export const render = ({ ui }) => {
   const { tokens, c } = ui;
-  const { rows, restCount } = getResumeRows({ world: readWorld(), unseen: isUnseenDotsOn() ? readUnseen() : null });
+  const { rows, restCount } = getResumeRows({ world: readWorld() });
   const hasRows = rows.length > 0;
   return v_flex().id("empty-desk").size_full().bg(c.chrome).items_center().justify_center().px(tokens.space.s7).overflow_hidden()
     .child(v_flex().w_full().max_w(WIDTH)

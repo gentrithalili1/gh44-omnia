@@ -1,4 +1,5 @@
-// Not-seen tracking (slice 2.2, model/unseen.js): the seen map lives in omnia.desk.seen, the demo
+// Tracks which agents you opened since their last turn, so done shows only until then
+// (model/unseen.js withSeenDone): the seen map lives in omnia.desk.seen, the demo
 // world's apart in omnia.desk.seenDemo (demo ids can match real addresses). Thin.
 import { checking } from "herdr";
 import { getTurns, getUnseen, getSeenUpdate, getSeenStageId, markSeen } from "../model/unseen.js";
@@ -17,7 +18,7 @@ const readSeen = () => {
   return isDemo() ? getDemoSeen() : {};
 };
 
-// Turns of the world's agents only: plain terminals never get a dot.
+// Turns of the world's agents only.
 const readTurns = () => {
   const ids = new Set(readRawWorld().members.map((m) => m.id));
   return getTurns({ terminals: readInput().terminals.filter((t) => ids.has(t.address)) });
@@ -25,8 +26,8 @@ const readTurns = () => {
 
 const readStageId = () => getSeenStageId({ tab: getActiveTab({ tabs: readStore("tabs"), active: readStore("active") }) });
 
-// The addresses that carry the not-seen dot now, once per run (io/runCache.js): the sidebar, the
-// rail and the views read it in every render. Read-only.
+// The agents not opened since their last turn, once per run (io/runCache.js): io/live.js readWorld
+// reads it in every render. Read-only.
 export const readUnseen = () => keepForRun("unseen", () => getUnseen({ seen: readSeen(), turns: readTurns(), stageId: readStageId() }));
 
 // Record new agents at their turn and keep the stage member seen. A store write is not for render
@@ -43,7 +44,7 @@ export const syncSeen = ({ view }) => {
   });
 };
 
-// Opening agents, or "Mark all seen" (2.5): seen at their current turn.
+// Opening agents: seen at their current turn.
 /** @param {{ ids: string[] }} params */
 export const markSeenNow = ({ ids }) => {
   if (checking()) return;

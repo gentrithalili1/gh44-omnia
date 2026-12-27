@@ -1570,7 +1570,7 @@ const branchChildren = ({ view, ui, key, groups }) => {
   const menuOf = { view, key, groups, value: isWorktree ? NEW_WORKTREE : NEW_BRANCH, isSearchable: !isWorktree };
   const isChevronHover = isHovered({ ui, id: chevronId });
   return [
-    icon({ name: isWorktree ? "worktree" : "branch", size: tokens.size.iconSm, color: c.action }),
+    icon({ name: isWorktree ? "worktree" : "branch", size: tokens.size.iconSm, color: c.textMuted }),
     div().id("nw-branch").relative().w(BRANCH_W[key]).key_context(BRANCH_CONTEXT)
       .on_action("nw-start", (/** @type {any} */ _e, /** @type {any} */ cx) => handleStart({ view, cx }))
       .on_action("nw-branch-menu", (/** @type {any} */ _e, /** @type {any} */ cx) => openMenu({ ...menuOf, cx }))
@@ -1718,13 +1718,11 @@ const sentence = ({ view, ui }) => {
   const checkout = fitCheckout({ checkout: choice.checkout, options: checkoutOptions });
   const typeGroups = getTypeGroups({ leads });
   const typeValue = getTypeValue({ choice, lead: readLeadId() });
-  const recent = /** @type {unknown[]} */ (readStore("nwWhere") ?? []);
-  const seeded = recent.length ? recent : (nw?.sources?.recentRepos ?? []).map((r) => `repo:${r}`);
-  const whereGroups = getWhereGroups({ spaces: world.spaces, spaceRepos: readSpaceRepos(nw), listed: nw?.sources?.listed ?? [], recent: seeded, pinned: nw?.sources?.pinned ?? [],
+  const whereGroups = getWhereGroups({ spaces: world.spaces, spaceRepos: readSpaceRepos(nw), listed: nw?.sources?.listed ?? [], pinned: nw?.sources?.pinned ?? [],
     collapsed: nw?.sources?.collapsed ?? [],
   });
-  const whereValue = getWhereValue(choice);
-  const whereIcon = !isLocal ? "server" : whereValue === AUTO_REPO ? "search" : "folder";
+  const whereValue = getWhereValue({ choice, spaces: world.spaces, spaceRepos: readSpaceRepos(nw) });
+  const where = whereGroups.flatMap((g) => g.options).find((o) => o.value === whereValue) ?? null;
   const sep = (/** @type {string} */ text) => div().flex_none().text_color(c.textSubtle).child(text);
   /** @type {NwGroup[]} */
   const checkoutGroups = [{ title: null, options: checkoutOptions }];
@@ -1741,7 +1739,7 @@ const sentence = ({ view, ui }) => {
     }))
     .child(sep("/"))
     .child(picker({
-      view, ui, key: "where", groups: whereGroups, value: whereValue, isSearchable: true, searchPlaceholder: NEW_WORK_COPY.searchWhere, iconName: whereIcon,
+      view, ui, key: "where", groups: whereGroups, value: whereValue, isSearchable: true, searchPlaceholder: NEW_WORK_COPY.searchWhere, iconName: where?.icon ?? "space",
     }))
     .when(isLocal, (/** @type {any} */ el) => el.child(sep("/"))
       .child(picker({

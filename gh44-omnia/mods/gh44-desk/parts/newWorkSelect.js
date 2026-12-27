@@ -4,7 +4,8 @@
 // closes; typing searches. The list scrolls past MENU_ROWS. A row with a repo to pin (option.pin)
 // shows a pin at its end: lit while pinned, else on hover; a click pins or unpins without picking.
 // A group with a fold (a repos folder) folds on a click on its title: a chevron before the title, its
-// count after it while folded (the New agent box's repo menu); its rows step in under its name.
+// count after it while folded (the New agent box's repo menu). Its rows step in under its name, and in a menu with
+// folders so do every titled group's (Pinned), so all icons line up.
 // The New picker (parts/newPicker.js) adds onTab (tab, and a button on the lit row) and a footer line.
 // Presentational: parts/newWork.js and parts/newPicker.js own the state (the highlight, the search
 // and scroll handles) and pass the handlers.
@@ -47,21 +48,22 @@ export const MENU_KEYS = [
 /**
  * The menu's children in order: a title per titled group, a row per option (none in a folded group).
  * n: the option's place among the options (the highlight's index); child: its place among the list's
- * children (scrolling).
+ * children (scrolling). isInset: the row steps in as a folder's do.
  * @param {NwGroup[]} groups
- * @returns {{ items: (MenuTitle | { kind: "option", option: NwOption, n: number, isInFolder: boolean })[], options: NwOption[] }}
+ * @returns {{ items: (MenuTitle | { kind: "option", option: NwOption, n: number, isInset: boolean })[], options: NwOption[] }}
  */
 export const getMenuItems = (groups) => {
-  /** @type {(MenuTitle | { kind: "option", option: NwOption, n: number, isInFolder: boolean })[]} */
+  /** @type {(MenuTitle | { kind: "option", option: NwOption, n: number, isInset: boolean })[]} */
   const items = [];
   /** @type {NwOption[]} */
   const options = [];
+  const hasFolders = groups.some((g) => g.fold);
   for (const g of groups) {
     const isFolded = Boolean(g.fold && g.isFolded);
     if (g.title) items.push({ kind: "title", title: g.title, fold: g.fold ?? null, isFolded, count: g.options.length });
     if (isFolded) continue;
     for (const option of g.options) {
-      items.push({ kind: "option", option, n: options.length, isInFolder: Boolean(g.fold) });
+      items.push({ kind: "option", option, n: options.length, isInset: hasFolders && Boolean(g.title) });
       options.push(option);
     }
   }
@@ -136,15 +138,15 @@ export const selectMenu = ({
   const lit = Math.min(index, options.length - 1);
   const rows = items.map((item) => {
     if (item.kind === "title") return titleRow({ id: `${id}-fold-${item.title}`, ui, item, onFold });
-    const { option, n, isInFolder } = item;
+    const { option, n, isInset } = item;
     const rowId = `${id}-row-${n}`;
     const isChosen = option.value === value;
     const isLit = n === lit || isHovered({ ui, id: rowId });
     return trackHover(div().id(rowId).relative().flex_none().h(tokens.size.rowH).w_full().rounded(tokens.radius.sm).cursor_pointer()
       .child(hoverLayer({ id: `${rowId}-hover`, ui, isOn: isLit, color: c.hover, radius: tokens.radius.sm }))
       .child(h_flex().relative().size_full().min_w(0).items_center().gap(tokens.space.s4).px(tokens.space.s4).text_size(tokens.type.sm)
-        // A folder's repo starts under its folder's name, past the chevron.
-        .when(isInFolder, (/** @type {any} */ b) => b.pl(tokens.space.s4 + tokens.size.iconXs + tokens.space.s2))
+        // Past the chevron of a folder's title.
+        .when(isInset, (/** @type {any} */ b) => b.pl(tokens.space.s4 + tokens.size.iconXs + tokens.space.s2))
         .child(div().flex_none().size(tokens.size.icon)
           .when(Boolean(option.icon), (/** @type {any} */ b) => b.child(icon({ name: option.icon ?? "folder", size: tokens.size.icon, color: option.icon === "crown" ? c.crown : c.textMuted }))))
         .child(div().flex_1().min_w(0).truncate().text_color(c.text).when(isChosen, (/** @type {any} */ b) => b.font_weight(600)).child(option.label))

@@ -3,7 +3,7 @@
 // fileInto, moveBetweenSections, addRule): the views in the hc doc omnia.views, a team's section in
 // a view as the omnia.section.<view> label on its root, the view editor's draft and its edits, and
 // moving teams between sections. Every function returns new values; inputs are never changed.
-import { readRules, getSectionOrder, getClaims, isSameRule, ruleText, valueLabel, RULE_COPY } from "./rules.js";
+import { readRules, getSectionOrder, getClaims, isSameRule, ruleText, valueLabel } from "./rules.js";
 import { STATE_WORDS } from "./states.js";
 import { readAgentViews } from "../lib/agents/views.js";
 
@@ -231,9 +231,9 @@ export const getTeams = (world) => world.members.filter((m) => m.root === m.id)
   .map((r) => ({ root: r.id, members: world.members.filter((m) => m.root === r.id) }));
 
 // A view's claims over the world (model/rules.js getClaims with the membership from labels).
-/** @param {{ view: DeskView, world: RuleWorld & { members: any[] }, unseen?: ReadonlySet<string> | null }} params */
-export const getViewClaims = ({ view, world, unseen = null }) => getClaims({
-  view, teams: getTeams(/** @type {any} */ (world)), membership: getMembership({ members: world.members, viewId: view.id }), world, unseen,
+/** @param {{ view: DeskView, world: RuleWorld & { members: any[] } }} params */
+export const getViewClaims = ({ view, world }) => getClaims({
+  view, teams: getTeams(/** @type {any} */ (world)), membership: getMembership({ members: world.members, viewId: view.id }), world,
 });
 
 // "status is needs you, space is gh44-theme": a section's rules in words.
@@ -651,7 +651,7 @@ const spaceHue = (world, space) => (space ? world.spaces.find((s) => s.id === sp
 /** @param {{ rules: Rule[], world: RuleWorld }} params */
 export const getFilterViewName = ({ rules, world }) => rules.map((rule) => {
   const label = rule.field === "status"
-    ? (rule.value === "unseen" ? RULE_COPY.notSeenTitle : STATE_WORDS[/** @type {keyof typeof STATE_WORDS} */ (rule.value)] ?? rule.value)
+    ? STATE_WORDS[/** @type {keyof typeof STATE_WORDS} */ (rule.value)] ?? rule.value
     : valueLabel({ rule, world });
   return `${rule.op === "not" ? "not " : ""}${label}`;
 }).join(" · ");

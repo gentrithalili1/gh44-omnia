@@ -1,7 +1,7 @@
 // Pure, so tests/ can load it.
 // The sidebar's menus (04 ★2, desk.js rowMenu, termMenu, groupMenu, showMenu): what each context
 // offers, with the comp's labels, icons, kbd hints and disabled rules, plus the sizes and keyboard
-// steps parts/menu.js draws them with and the agent sets Close and Mark all seen act on. Each item
+// steps parts/menu.js draws them with and the agent sets Close acts on. Each item
 // carries an action as JSON ({ kind, ... }): the menu overlay sends it back through the request
 // queue (omnia.desk.rowActs) and io/rowActions.js runs it.
 import { getTeam, isLead } from "./team.js";
@@ -58,7 +58,6 @@ export const MENU_COPY = {
   restart: "Restart",
   /** @param {number} n */
   closeDone: (n) => `Close done (${n})`,
-  markSeen: "Mark all seen",
   newTab: "New tab",
   manageWorktrees: "Worktrees and branches…",
   removeWorktree: "Remove worktree…",
@@ -300,15 +299,15 @@ export const getSpaceFacts = (git) => ({ isRepo: Boolean(git?.repo), isLinked: B
 /**
  * A space's menu: a space row, a worktree row open as a space, or a space's group in Agents
  * (round 6 item 6). gh44-omnia's space menu first (New agent…, New tab, the worktree items,
- * Rename…), then Desk's own (Quick view, Mark all seen, Close done), then Remove worktree… and
+ * Rename…), then Desk's own (Quick view, Close done), then Remove worktree… and
  * Close space. Worktrees and branches… and Remove worktree… are Desk's worktrees dialog
  * (parts/worktrees.js), which also makes new ones; Rename… is Herdr's own rename prompt.
- * @param {{ space: string, members: MenuMember[], unseen: ReadonlySet<string> | null, side: string, canQuickView?: boolean, facts?: SpaceFacts,
+ * @param {{ space: string, members: MenuMember[], side: string, canQuickView?: boolean, facts?: SpaceFacts,
  *   isWorktreeRow?: boolean }} params
  * @returns {MenuEntry[]}
  */
-export const getSpaceMenu = ({ space, members, unseen, side, canQuickView = false, facts = { isRepo: false, isLinked: false }, isWorktreeRow = false }) => {
-  const { done, notSeen, all } = getGroupCounts({ group: getGroupMembers({ menuKey: `space:${space}`, members, unseen }), unseen });
+export const getSpaceMenu = ({ space, members, side, canQuickView = false, facts = { isRepo: false, isLinked: false }, isWorktreeRow = false }) => {
+  const done = getDoneIds({ group: getGroupMembers({ menuKey: `space:${space}`, members }) });
   /** @type {MenuEntry[]} */
   const items = [
     item({ key: "newAgent", label: MENU_COPY.newAgent, icon: "plus", action: { kind: "newWork", space, ...(isWorktreeRow ? { checkout: CURRENT_CHECKOUT } : {}) } }),
@@ -318,7 +317,6 @@ export const getSpaceMenu = ({ space, members, unseen, side, canQuickView = fals
   items.push(rule("r1"), item({ key: "rename", label: MENU_COPY.rename, icon: "pencil", action: { kind: "renameSpace", space } }));
   if (canQuickView && !isMerged(side)) items.push(item({ key: "quickSpace", label: MENU_COPY.quickSpace, icon: "views", action: { kind: "quickView", scope: "space", id: space } }));
   items.push(
-    item({ key: "markSeen", label: MENU_COPY.markSeen, icon: "check", isDisabled: notSeen.length === 0, action: { kind: "markSeen", ids: all } }),
     item({ key: "closeDone", label: MENU_COPY.closeDone(done.length), icon: "x", isDisabled: done.length === 0, action: { kind: "close", ids: done } }),
     rule("r2"),
   );
@@ -359,13 +357,13 @@ export const parseCheckoutMenuValue = (value) => {
 
 /**
  * A main checkout's stand-in (model/sidebar.js withCheckoutSpaces): no Herdr space behind it, so
- * the worktree items open Desk's worktrees dialog on a worktree space of the same repo, and Mark all seen
- * and Close done cover the agents of its worktrees. A click on the row opens the checkout.
- * @param {{ kids: string[], members: MenuMember[], unseen: ReadonlySet<string> | null }} params
+ * the worktree items open Desk's worktrees dialog on a worktree space of the same repo, and
+ * Close done covers the agents of its worktrees. A click on the row opens the checkout.
+ * @param {{ kids: string[], members: MenuMember[] }} params
  * @returns {MenuEntry[]}
  */
-export const getCheckoutMenu = ({ kids, members, unseen }) => {
-  const { done, notSeen, all } = getGroupCounts({ group: members.filter((m) => kids.includes(m.space ?? "")), unseen });
+export const getCheckoutMenu = ({ kids, members }) => {
+  const done = getDoneIds({ group: members.filter((m) => kids.includes(m.space ?? "")) });
   const repoSpace = kids[0] ?? null;
   return [
     ...(repoSpace
@@ -374,7 +372,6 @@ export const getCheckoutMenu = ({ kids, members, unseen }) => {
         rule("r1"),
       ]
       : []),
-    item({ key: "markSeen", label: MENU_COPY.markSeen, icon: "check", isDisabled: notSeen.length === 0, action: { kind: "markSeen", ids: all } }),
     item({ key: "closeDone", label: MENU_COPY.closeDone(done.length), icon: "x", isDisabled: done.length === 0, action: { kind: "close", ids: done } }),
   ];
 };
@@ -445,22 +442,18 @@ export const CLOSED_HIDDEN_KEPT = 100;
 // Copy session id shows its first characters (gh44-agents' SHORT_SESSION).
 const SHORT_SESSION = 8;
 
-// A group's done agents, the ones not seen, and all of them, by id.
-/** @param {{ group: MenuMember[], unseen: ReadonlySet<string> | null }} params */
-const getGroupCounts = ({ group, unseen }) => ({
-  done: group.filter((m) => m.state === "done").map((m) => m.id),
-  notSeen: group.filter((m) => unseen?.has(m.id)).map((m) => m.id),
-  all: group.map((m) => m.id),
-});
+// A group's done agents, by id.
+/** @param {{ group: MenuMember[] }} params */
+const getDoneIds = ({ group }) => group.filter((m) => m.state === "done").map((m) => m.id);
 
 /**
  * The agents a group menu acts on (desk.js groupMenu): a space's agents, or a status group's, a
  * custom view's section or its Unsorted (slice 2.8, with the view's claims): the teams it shows,
  * whole (a status group's from model/sidebar.js getStatusGroups).
- * @param {{ menuKey: string, members: MenuMember[], unseen: ReadonlySet<string> | null, menuView?: MenuView | null }} params
+ * @param {{ menuKey: string, members: MenuMember[], menuView?: MenuView | null }} params
  * @returns {MenuMember[]}
  */
-export const getGroupMembers = ({ menuKey, members, unseen, menuView = null }) => {
+export const getGroupMembers = ({ menuKey, members, menuView = null }) => {
   const { kind, value } = parseMenuKey(menuKey);
   switch (kind) {
     case "section":
@@ -476,7 +469,7 @@ export const getGroupMembers = ({ menuKey, members, unseen, menuView = null }) =
     case "space":
       return members.filter((m) => m.space === value);
     case "status":
-      return getStatusGroups({ world: /** @type {any} */ ({ members }), unseen }).find((g) => g.key === value)?.members ?? [];
+      return getStatusGroups({ world: /** @type {any} */ ({ members }) }).find((g) => g.key === value)?.members ?? [];
     default:
       return [];
   }
@@ -513,20 +506,19 @@ const getPlaceMenu = ({ kind, value, group, menuView }) => {
 };
 
 /**
- * A group's menu (desk.js groupMenu): Close done (n), Mark all seen. A space's is getSpaceMenu.
+ * A group's menu (desk.js groupMenu): Close done (n). A space's is getSpaceMenu.
  * A view's section or Unsorted: getPlaceMenu.
- * @param {{ menuKey: string, members: MenuMember[], unseen: ReadonlySet<string> | null, menuView?: MenuView | null }} params
+ * @param {{ menuKey: string, members: MenuMember[], menuView?: MenuView | null }} params
  * @returns {MenuEntry[]}
  */
-export const getGroupMenu = ({ menuKey, members, unseen, menuView = null }) => {
+export const getGroupMenu = ({ menuKey, members, menuView = null }) => {
   const { kind, value } = parseMenuKey(menuKey);
-  const group = getGroupMembers({ menuKey, members, unseen, menuView });
+  const group = getGroupMembers({ menuKey, members, menuView });
   if ((kind === "section" || kind === "unsorted") && menuView) return getPlaceMenu({ kind, value, group, menuView });
-  const { done, notSeen, all } = getGroupCounts({ group, unseen });
+  const done = getDoneIds({ group });
   /** @type {MenuEntry[]} */
   const items = [
     item({ key: "closeDone", label: MENU_COPY.closeDone(done.length), icon: "x", isDisabled: done.length === 0, action: { kind: "close", ids: done } }),
-    item({ key: "markSeen", label: MENU_COPY.markSeen, icon: "check", isDisabled: notSeen.length === 0, action: { kind: "markSeen", ids: all } }),
   ];
   return items;
 };
@@ -543,7 +535,7 @@ export const getLensMenu = ({ lens, views }) => {
   /** @type {MenuEntry[]} */
   const items = [
     { kind: "head", key: "show", label: MENU_COPY.showAgents },
-    item({ key: "spaces", label: MENU_COPY.bySpace, icon: "folder", kbd: "⌥1", isChecked: lens === LENS.spaces, action: { kind: "setLens", lens: LENS.spaces } }),
+    item({ key: "spaces", label: MENU_COPY.bySpace, icon: "space", kbd: "⌥1", isChecked: lens === LENS.spaces, action: { kind: "setLens", lens: LENS.spaces } }),
     item({ key: "status", label: MENU_COPY.byStatus, icon: "inbox", kbd: "⌥2", isChecked: lens === LENS.status, action: { kind: "setLens", lens: LENS.status } }),
     item({ key: "lead", label: MENU_COPY.byLeader, icon: "crown", kbd: "⌥3", isChecked: lens === LENS.lead, action: { kind: "setLens", lens: LENS.lead } }),
   ];

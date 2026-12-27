@@ -26,7 +26,6 @@ import { getView, getViewClaims } from "../model/views.js";
 import { getLabelRank } from "../lib/agents/ranks.js";
 import { publishDrag, runDrop } from "../io/drop.js";
 import { readInput } from "../io/live.js";
-import { readUnseen } from "../io/seen.js";
 import { readStore, writeStore } from "../io/shared.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
@@ -103,7 +102,7 @@ const readOrderedTerminals = () => {
 const claimsFor = ({ env, target }) => {
   if (target.kind !== "unsorted") return null;
   const view = getView({ views: env.views, id: target.viewId });
-  return view ? getViewClaims({ view, world: env.world, unseen: readUnseen() }) : null;
+  return view ? getViewClaims({ view, world: env.world }) : null;
 };
 
 // The drop of what is dragged on a row, over the last render's world. spot: where on the row.

@@ -29,8 +29,6 @@ export const STORE = {
   drag: { key: "omnia.desk.drag", initial: null },
   // New work dialog choices: { space, repo, checkout, type, machine } (repo: picked without a space)
   nw: { key: "omnia.desk.nw", initial: { space: null, repo: null, checkout: "new", type: "agent", machine: "local" } },
-  // Round 6: the New work [where] menu's Recent group, newest first: ["space:<id>" | "repo:<name>" | "new:<machine>"]
-  nwWhere: { key: "omnia.desk.nwWhere", initial: [] },
   // What the next New work opens with, read once (model/newWork.js NwHandoff): a search's words or
   // full screen's carried prompt; null opens it blank
   nwOpen: { key: "omnia.desk.nwOpen", initial: /** @type {unknown} */ (null) },

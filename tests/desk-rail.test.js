@@ -24,7 +24,7 @@ const WORLD = /** @type {any} */ ({
 });
 const VIEW = /** @type {any} */ ({ id: "week", name: "Week", rest: "show", sections: [{ id: "ship", name: "Ship", color: "seafoam", parentId: null }, { id: "later", name: "Later", color: "rose", parentId: null }] });
 const TAB = { kind: "team", root: "t1" };
-const groupsOf = (params = {}) => getRailGroups({ world: WORLD, tab: TAB, unseen: new Set(["t4"]), ...params });
+const groupsOf = (params = {}) => getRailGroups({ world: WORLD, tab: TAB, ...params });
 const lineOf = (g) => `${g.key} ${g.lines.join("/")} ${g.urgent} ${g.urgentCount} [${g.segments}]${g.isCurrent ? " current" : ""}`;
 
 test("By space: a cell per space with its name, urgent state, count and a segment per team; two spaces never look alike", () => {
@@ -37,8 +37,7 @@ test("By space: a cell per space with its name, urgent state, count and a segmen
   assert.deepEqual(groups[2].target, { kind: "space", space: "c" });
 });
 
-test("a done team shows only while not seen, and Merged shows spaces whatever the view", () => {
-  assert.equal(lineOf(groupsOf({ unseen: null })[0]), "space:a omnia null 0 [idle]");
+test("Merged shows spaces whatever the view", () => {
   assert.deepEqual(groupsOf({ side: SIDE.merged, lens: "status" }).map((g) => g.key), ["space:a", "space:b", "space:c"]);
 });
 
@@ -51,7 +50,7 @@ test("By space: an agent in another space than its lead counts where it runs, on
 
 test("By status: the sidebar's groups with their counts; a click opens the agent in that state", () => {
   const groups = groupsOf({ lens: "status" });
-  assert.deepEqual(groups.map((g) => `${g.lines[0]} ${g.count}`), ["Needs you 3", "Not seen 1"]);
+  assert.deepEqual(groups.map((g) => `${g.lines[0]} ${g.count}`), ["Needs you 3", "Done 1"]);
   assert.deepEqual(groups[0].target, { kind: "agent", id: "t2" });
 });
 
@@ -94,7 +93,7 @@ test("a long name breaks at a space or after a hyphen onto two lines; one long w
 
 test("the view button's icon follows the view; Merged has none", () => {
   const iconOf = (lens, side = "sections") => getRailViewIcon({ side, lens, views: [VIEW] });
-  assert.deepEqual([iconOf("spaces"), iconOf("status"), iconOf("lead"), iconOf("week"), iconOf("status", SIDE.merged)], ["folder", "inbox", "crown", "views", null]);
+  assert.deepEqual([iconOf("spaces"), iconOf("status"), iconOf("lead"), iconOf("week"), iconOf("status", SIDE.merged)], ["space", "inbox", "crown", "views", null]);
 });
 
 test("a peek row speaks for its waiting child, so Allow once reaches that child", () => {

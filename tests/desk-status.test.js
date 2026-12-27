@@ -10,16 +10,16 @@ const NEEDS = "3 need you";
 
 test("status bar: this computer, the stage member's space and branch, the agent counts", () => {
   const line = getStatusLine({ world, stage: "t43" });
-  assert.deepEqual(line, { machine: "This computer", place: "gh44-omnia", branch: "omnia-v2", counts: "12 agents · 6 working", needs: NEEDS });
+  assert.deepEqual(line, { machine: "This computer", place: "gh44-omnia", hue: world.spaces.find((s) => s.name === "gh44-omnia").hue, branch: "omnia-v2", counts: "12 agents · 6 working", needs: NEEDS });
 });
 
 test("status bar: a remote space names its machine; no stage member shows counts only", () => {
   assert.equal(getStatusLine({ world, stage: "t71" }).machine, "mini");
-  assert.deepEqual(getStatusLine({ world, stage: null }), { machine: "This computer", place: null, branch: null, counts: "12 agents · 6 working", needs: NEEDS });
+  assert.deepEqual(getStatusLine({ world, stage: null }), { machine: "This computer", place: null, hue: null, branch: null, counts: "12 agents · 6 working", needs: NEEDS });
 });
 
 test("status bar: a shell tab names its terminal's space (slice 3.6)", () => {
-  assert.deepEqual(getStatusLine({ world, stage: null, shellSpace: "theme" }), { machine: "This computer", place: "gh44-theme", branch: "state-tokens", counts: "12 agents · 6 working", needs: NEEDS });
+  assert.deepEqual(getStatusLine({ world, stage: null, shellSpace: "theme" }), { machine: "This computer", place: "gh44-theme", hue: world.spaces.find((s) => s.name === "gh44-theme").hue, branch: "state-tokens", counts: "12 agents · 6 working", needs: NEEDS });
   assert.equal(getStatusLine({ world, stage: null, shellSpace: "nope" }).place, null);
 });
 

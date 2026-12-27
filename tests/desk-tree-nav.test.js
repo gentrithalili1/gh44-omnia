@@ -20,7 +20,7 @@ const demo = ({ fold = getStoreDefault("fold"), isMerged = false } = {}) => {
   const extras = getDemoSidebar();
   const tab = openTeam({ tabs: [], active: null, root: "t41", focus: "t41" }).tabs[0];
   const tree = isMerged ? getMergedTree : getSectionsTree;
-  return { world, rows: tree({ world, terminals: getDeskTerminals(input), ports: extras.ports, closed: extras.closed, git: extras.git, fold, tab, unseen: null }) };
+  return { world, rows: tree({ world, terminals: getDeskTerminals(input), ports: extras.ports, closed: extras.closed, git: extras.git, fold, tab }) };
 };
 
 test("every row a person can act on is a tree item; empty hints are not", () => {

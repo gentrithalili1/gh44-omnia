@@ -1,6 +1,6 @@
 // One header for every pane Desk shows (round 6): a pane of the stage's tab block (parts/panehead.js)
 // and the paneless card (parts/stagehead.js) draw the same 40px row, as gh44-omnia's pane header
-// does: the status glyph, the name (a lead's with the gold Lead pill and its sub agent count, a
+// does: the status glyph, the name (a lead's with its sub agent count; its crown is on the icon, a
 // child's as `n · name`), where it works (repo/worktree, then the branch), then a permission's Allow once and Deny
 // inline, ⋯ (Herdr's pane menu), zoom and close. The lines from a lead to its sub agents are the links band's (parts/panehead.js),
 // which drops into the middle of each sub agent's top edge. A pane that waits on you is outlined
@@ -29,7 +29,7 @@ const PLAIN_ICON = "terminal";
 
 /**
  * @typedef {{
- *   id: string, ui: Ui, fit: HeadFit, state: string | null, title: string, isLeadPill?: boolean, count?: string | null, place?: HeadPlace | null,
+ *   id: string, ui: Ui, fit: HeadFit, state: string | null, title: string, isLead?: boolean, count?: string | null, place?: HeadPlace | null,
  *   isFocused?: boolean, isZoomed?: boolean, isPaneOutlined?: boolean, ask?: PendingAsk | null,
  *   onAnswer?: ((choice: "once" | "deny", cx: any) => void) | null, onMenu?: ((cx: any) => void) | null,
  *   onZoom?: ((cx: any) => void) | null, zoomTooltip?: string, onClose?: ((cx: any) => void) | null, closeTooltip?: string,
@@ -69,17 +69,17 @@ const answerGroup = ({ id, ui, ask, fit, onAnswer }) => {
     .child(button({ id: `${id}-deny`, ui, label: "Deny", variant: "ghost", size: "sm", onClick: (cx) => onAnswer("deny", cx) }));
 };
 
-// Where the pane works: the repo quiet, its worktree lit (a main checkout's folder with the folder
-// mark), then the branch; both truncate when the head is short. The whole path is the tooltip.
+// Where the pane works: the repo quiet, its worktree lit (each with its own icon: a worktree, a main
+// checkout, a folder outside a repo), then the branch; both truncate when the head is short. The whole path is the tooltip.
 /** @param {{ id: string, ui: Ui, place: HeadPlace, fit: HeadFit }} params */
 const placeLine = ({ id, ui, place, fit }) => {
   const { tokens, c } = ui;
-  const { repo, folder, isWorktree, branch, path } = place;
+  const { repo, folder, kind, branch, path } = place;
   const mark = (/** @type {string} */ name) => icon({ name, size: tokens.size.icon, color: c.textSubtle });
   const isBranchShown = branch !== null && fit !== "tight";
   const folderEl = folder === null ? null : h_flex().id(`${id}-folder`).flex_shrink(1).min_w(0).items_center().gap(tokens.space.s3)
     .when(path !== null, (el) => el.tooltip(path))
-    .child(mark(isWorktree ? "worktree" : "folder"))
+    .child(mark(kind))
     .child(h_flex().flex_shrink(1).min_w(0)
       .when(repo !== null && fit === "full", (el) => el.child(div().flex_none().text_color(c.textSubtle).child(`${repo}/`)))
       .child(div().flex_shrink(1).min_w(0).truncate().text_color(c.text).child(folder)));
@@ -94,7 +94,7 @@ const placeLine = ({ id, ui, place, fit }) => {
 
 /** @param {TeamHeadParams} params */
 export const teamHead = ({
-  id, ui, fit, state, title, logo = null, isLeadPill = false, count = null, place = null, isFocused = true, isZoomed = false, isPaneOutlined = false, ask = null,
+  id, ui, fit, state, title, logo = null, isLead = false, count = null, place = null, isFocused = true, isZoomed = false, isPaneOutlined = false, ask = null,
   onAnswer = null, onMenu = null, onZoom = null, zoomTooltip = isZoomed ? "Show all panes  ⌘⇧↵" : "Zoom  ⌘⇧↵",
   onClose = null, closeTooltip = "Close",
 }) => {
@@ -102,7 +102,7 @@ export const teamHead = ({
   const isNeeds = ask !== null || state === "needs";
   const mark = state === null
     ? icon({ name: PLAIN_ICON, size: tokens.size.icon, color: isFocused ? c.textMuted : c.textSubtle })
-    : glyph({ id: `${id}-glyph`, state, tokens, motion: ui.motion, isLabelled: true, logo, role: logo && isLeadPill ? "lead" : "agent" });
+    : glyph({ id: `${id}-glyph`, state, tokens, motion: ui.motion, isLabelled: true, logo, role: logo && isLead ? "lead" : "agent" });
   const titleColor = isFocused ? c.text : c.textMuted;
   return h_flex().id(id).relative().size_full().min_w(0).overflow_hidden().items_center().gap(tokens.space.s4)
     .pl(tokens.space.s6).pr(tokens.space.s4)
@@ -112,7 +112,6 @@ export const teamHead = ({
     .when(isNeeds && !isPaneOutlined, (el) => el.child(div().id(`${id}-needs`).absolute().top(0).left(0).size_full().border(1).border_color(c.needsLine)))
     .child(mark)
     .child(div().flex_shrink(1).min_w(fit === "mini" ? 0 : TITLE_MIN_W).truncate().text_size(tokens.type.base).font_weight(600).text_color(titleColor).child(title))
-    .when(isLeadPill, (el) => el.child(tag({ ui, label: "Lead", tone: "crown" })))
     .when(fit === "full" && count !== null && ask === null, (el) => el.child(div().flex_none()
       .text_size(tokens.type.xs).text_color(c.textSubtle).font_family(ui.mono).child(count)))
     .when(fit !== "mini" && place !== null && ask === null, (el) => el.child(placeLine({ id: `${id}-place`, ui, place: /** @type {HeadPlace} */ (place), fit })))

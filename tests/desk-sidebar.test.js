@@ -5,10 +5,9 @@ import {
   getStatusGroups, getTeamStatusKey, getLensAt, getLensName, LENS, getMergedTree, getSidebarTree, SIDE, isMerged, getCollapseCopy, getSidePlan, SIDE_PX, withSideWish, getShownCount,
   parseCheckoutSpaceId, getWorktreeMenuKey, getRowTime,
 } from "../gh44-omnia/mods/gh44-desk/model/sidebar.js";
-import { getUnseen, getTurns } from "../gh44-omnia/mods/gh44-desk/model/unseen.js";
 import { withTreeGuides } from "../gh44-omnia/mods/gh44-desk/model/treeGuides.js";
 import { getDeskWorld } from "../gh44-omnia/mods/gh44-desk/model/world.js";
-import { getDemoInput, getDemoSidebar, getDemoSeen } from "../gh44-omnia/mods/gh44-desk/model/demo.js";
+import { getDemoInput, getDemoSidebar } from "../gh44-omnia/mods/gh44-desk/model/demo.js";
 import { getStoreDefault } from "../gh44-omnia/mods/gh44-desk/store.js";
 import { openTeam } from "../gh44-omnia/mods/gh44-desk/model/tabs.js";
 import { getRowSource } from "../gh44-omnia/mods/gh44-desk/model/drop.js";
@@ -17,18 +16,12 @@ import { getCheckoutMenu, parseCheckoutMenuValue, parseMenuKey } from "../gh44-o
 const NOW = 1_800_000_000_000;
 
 // The comp's default scene: demo world, default folds, Omnia redesign's tab with its lead on the stage.
-// The comp's not-seen set: the demo's seen map against its turns, Omnia redesign on the stage.
-const demoUnseen = (stageId = "t41") => {
-  const input = getDemoInput({ now: NOW });
-  return getUnseen({ seen: getDemoSeen(), turns: getTurns({ terminals: input.terminals.filter((t) => t.program?.agent) }), stageId });
-};
-
-const demoTree = ({ fold = getStoreDefault("fold"), tab = openTeam({ tabs: [], active: null, root: "t41", focus: "t41" }).tabs[0], lens = LENS.spaces, unseen = demoUnseen() } = {}) => {
+const demoTree = ({ fold = getStoreDefault("fold"), tab = openTeam({ tabs: [], active: null, root: "t41", focus: "t41" }).tabs[0], lens = LENS.spaces } = {}) => {
   const input = getDemoInput({ now: NOW });
   const world = getDeskWorld(input);
   const extras = getDemoSidebar();
   return getSectionsTree({
-    world, terminals: getDeskTerminals(input), ports: extras.ports, closed: extras.closed, git: extras.git, fold, tab, unseen, lens,
+    world, terminals: getDeskTerminals(input), ports: extras.ports, closed: extras.closed, git: extras.git, fold, tab, lens,
   });
 };
 
@@ -154,7 +147,7 @@ test("an agent that has not reported a state yet still shows its time, from its 
   for (const [side, lens] of [[SIDE.sections, LENS.spaces], [SIDE.sections, LENS.status], [SIDE.sections, LENS.lead], [SIDE.merged, LENS.spaces]]) {
     const rows = getSidebarTree({
       side, world: getDeskWorld(live), terminals: getDeskTerminals(live), ports: extras.ports, closed: extras.closed, git: extras.git,
-      fold: {}, tab: null, unseen: null, lens, search: null, views: [],
+      fold: {}, tab: null, lens, search: null, views: [],
     });
     const agents = rows.filter((r) => r.kind === "agent");
     assert.ok(agents.length > 0, `${side} ${lens}`);
@@ -194,7 +187,7 @@ test("folded with every agent idle, a space group's square and a lead's icon are
   const input = getDemoInput({ now: NOW });
   const base = getDeskWorld(input);
   const world = { ...base, members: base.members.map((m) => ({ ...m, state: "idle" })) };
-  const tree = (fold) => getSectionsTree({ world, terminals: getDeskTerminals(input), fold, tab: null, unseen: null, lens: LENS.spaces });
+  const tree = (fold) => getSectionsTree({ world, terminals: getDeskTerminals(input), fold, tab: null, lens: LENS.spaces });
   const folded = tree({ ...getStoreDefault("fold"), [FOLD.agentSpace("omnia")]: true }).find((r) => r.key === "as-omnia");
   assert.equal(folded.mark, null);
   assert.equal(folded.isBare, true);
@@ -206,7 +199,7 @@ test("folded with every agent idle, a space group's square and a lead's icon are
   assert.equal(tree(getStoreDefault("fold")).find((r) => r.key === "ag-t41").isBare, false);
   // Anything else in the team brings the status back.
   const busy = { ...world, members: world.members.map((m) => (m.id === "t42" ? { ...m, state: "done" } : m)) };
-  const busyLead = getSectionsTree({ world: busy, terminals: getDeskTerminals(input), fold: { ...getStoreDefault("fold"), [FOLD.lead("t41")]: true }, tab: null, unseen: null, lens: LENS.spaces })
+  const busyLead = getSectionsTree({ world: busy, terminals: getDeskTerminals(input), fold: { ...getStoreDefault("fold"), [FOLD.lead("t41")]: true }, tab: null, lens: LENS.spaces })
     .find((r) => r.key === "ag-t41");
   assert.deepEqual([busyLead.mark, busyLead.isBare], ["done", false]);
 });
@@ -305,7 +298,7 @@ test("round 9: the Recently closed filter nests a closed team on tree lines, as 
     { id: "t11", name: "solo", space: "s2", ago: "9m", count: 1, top: "t11", nest: 0, isLead: false },
   ];
   const world = getDeskWorld({ terminals: [], agents: [], spaces: [], now: NOW });
-  const rows = getSidebarTree({ world, terminals: [], closed, git: {}, fold: {}, tab: null, unseen: null, lens: LENS.spaces,
+  const rows = getSidebarTree({ world, terminals: [], closed, git: {}, fold: {}, tab: null, lens: LENS.spaces,
     search: { query: "", tokens: [{ field: "status", op: "is", value: "closed" }] } });
   assert.deepEqual(rows.slice(0, 2).map((r) => [r.kind, r.text ?? r.name]), [["resultHead", "4 agents match"], ["resultGroup", "Recently closed"]]);
   assert.equal(rows[0].hasSave, false, "closed agents are not a view's");
@@ -344,7 +337,7 @@ test("every worktree row has a menu: an open one its space's, matched by folder 
     ] },
     v2: { repo, isLinked: true, top: "/w/v2" },
   };
-  const rows = getSectionsTree({ world, terminals: [], ports: {}, closed: [], git, fold: {}, tab: null, unseen: null, lens: LENS.spaces }).filter((r) => r.kind === "worktree");
+  const rows = getSectionsTree({ world, terminals: [], ports: {}, closed: [], git, fold: {}, tab: null, lens: LENS.spaces }).filter((r) => r.kind === "worktree");
   assert.deepEqual(rows.map((r) => [r.branch, r.menuKey]), [
     ["main", "wtrow:main"], ["omnia-v2", "wtrow:v2"], ["test", getWorktreeMenuKey({ space: "main", folder: "/w/test", isMain: false })],
   ]);
@@ -356,27 +349,22 @@ test("tooltips and chips use the comp's words", () => {
   assert.equal(getShortSpaceName("gh44-theme"), "theme");
   assert.equal(getShortSpaceName("herdr-mods"), "herdr-mods");
   const member = { label: "learn tidy", state: "needs", reason: "Question", msg: "Merge two sections?" };
-  assert.equal(getAgentTooltip({ member, isUnseen: true }), "learn tidy · Needs you · Question: Merge two sections? · not seen yet");
+  assert.equal(getAgentTooltip({ member }), "learn tidy · Needs you · Question: Merge two sections?");
   assert.equal(getAgentTooltip({ member: { label: "a", state: "working", reason: null, msg: "Reading" } }), "a · Working · Reading");
   // Round 8: no reason and no words leave no empty "· ·" part.
-  assert.equal(getAgentTooltip({ member: { label: "Herdr-revive version bump", state: "done", reason: null, msg: null }, isUnseen: true }),
-    "Herdr-revive version bump · Done · not seen yet");
+  assert.equal(getAgentTooltip({ member: { label: "Herdr-revive version bump", state: "done", reason: null, msg: null } }),
+    "Herdr-revive version bump · Done");
   assert.equal(getAgentTooltip({ member: { label: "a", state: "done", reason: null, msg: null } }), "a · Done");
 });
 
 // By status (slice 2.2, desk.js treeStatus).
 const agentsSection = (rows) => rows.slice(rows.findIndex((r) => r.key === "sec-agents"), rows.findIndex((r) => r.key === "sec-terms"));
 
-test("the demo's not-seen set is the comp's start: audit, fix new-agent focus, address-review #171", () => {
-  assert.deepEqual([...demoUnseen()].sort(), ["t42", "t46", "t62"]);
-  assert.deepEqual([...demoUnseen("t42")].sort(), ["t46", "t62"], "the stage member has no dot");
-});
-
 test("By status on the demo world: a lead and its team move together, in the group of its loudest agent (gh44-agents)", () => {
   const rows = agentsSection(demoTree({ lens: LENS.status }));
   assert.deepEqual(rows.map(line), [
     "Agents · By status",
-    // clean-view needs you, so Omnia redesign's whole team does; audit's not-seen dot stays on its row.
+    // clean-view needs you, so Omnia redesign's whole team does.
     "Needs you 6",
     "  Omnia redesign",
     "  └ 1 · audit",
@@ -388,11 +376,12 @@ test("By status on the demo world: a lead and its team move together, in the gro
     "  State tokens",
     "  └ 1 · build-states",
     "  └ 2 · herdr-theme",
-    "Done, not seen 2",
-    "  fix new-agent focus",
-    "  address-review #171",
     "Working 1",
     "  pane header context",
+    "Idle 1",
+    "  fix new-agent focus",
+    "Done 1",
+    "  address-review #171",
   ]);
 });
 
@@ -416,19 +405,13 @@ test("By status groups: Needs you and Blocked in their tone with a menu, teams o
   assert.equal(lead.isLead, true);
   assert.equal(lead.hasTwisty, true);
   assert.equal(lead.foldKey, FOLD.lead("t41"));
-  const audit = rows.find((r) => r.kind === "agent" && r.id === "t42");
-  assert.equal(audit.isUnseen, true);
-  assert.match(audit.tooltip, / · not seen yet$/);
   // Folding the lead folds its team here too.
   const folded = agentsSection(demoTree({ lens: LENS.status, fold: { ...getStoreDefault("fold"), [FOLD.lead("t41")]: true } }));
   assert.ok(!folded.some((r) => r.kind === "agent" && r.id === "t43"));
   assert.equal(folded.find((r) => r.key === "st-needs").count, 6);
 });
 
-test("By status: opening a not-seen agent moves its team to its own state's group; folding a group keeps its head", () => {
-  const opened = agentsSection(demoTree({ lens: LENS.status, unseen: demoUnseen("t46") })).map(line);
-  assert.ok(opened.includes("Done, not seen 1"));
-  assert.deepEqual(opened.slice(-2), ["Idle 1", "  fix new-agent focus"]);
+test("By status: folding a group keeps its head", () => {
   const folded = agentsSection(demoTree({ lens: LENS.status, fold: { ...getStoreDefault("fold"), [FOLD.status("blocked")]: true } })).map(line);
   assert.ok(folded.includes("Blocked 3"));
   assert.ok(!folded.includes("  State tokens"));
@@ -449,18 +432,16 @@ test("status groups: a team sits in its loudest agent's group (needs you > block
       m("g", "idle"),
     ],
   };
-  const groups = getStatusGroups({ world, unseen: new Set(["b", "f1", "a"]) });
+  const groups = getStatusGroups({ world });
   assert.deepEqual(groups.map((g) => [g.key, g.members.map((x) => x.id), g.roots.map((x) => x.id)]), [
     // The oldest wait first: c waits since 2, b1 since 5.
     ["needs", ["c", "b", "b1", "b2"], ["c", "b"]],
     ["blocked", ["e", "e1", "e2"], ["e"]],
-    // Done or idle with an agent not seen; a not-seen agent that works stays in Working.
-    ["unseen", ["f", "f1"], ["f"]],
     ["working", ["a"], ["a"]],
     ["idle", ["g"], ["g"]],
-    ["done", ["d", "d1"], ["d"]],
+    ["done", ["d", "d1", "f", "f1"], ["d", "f"]],
   ]);
-  assert.equal(getTeamStatusKey({ team: [m("x", "idle"), m("y", "quiet")], unseen: null }), "working");
+  assert.equal(getTeamStatusKey({ team: [m("x", "idle"), m("y", "quiet")] }), "working");
 });
 
 // By leader (gh44-agents' By lead).
@@ -509,7 +490,7 @@ test("By leader: a lead with nobody under it yet says how to add one, on its tre
   const extras = getDemoSidebar();
   const rows = getSidebarTree({
     side: SIDE.sections, world: getDeskWorld(withSolo), terminals: getDeskTerminals(withSolo), ports: extras.ports, closed: extras.closed, git: extras.git,
-    fold: getStoreDefault("fold"), tab: null, unseen: null, lens: LENS.lead, search: null, views: [],
+    fold: getStoreDefault("fold"), tab: null, lens: LENS.lead, search: null, views: [],
   });
   const at = rows.findIndex((r) => r.key === "ld-t95");
   assert.ok(at > 0);
@@ -539,7 +520,7 @@ const demoMerged = ({ fold = { ...getStoreDefault("fold"), [FOLD.mergedSpace("mo
   const extras = getDemoSidebar();
   return getMergedTree({
     world: world ?? getDeskWorld(input), terminals: getDeskTerminals(input), ports: extras.ports, closed: extras.closed, git: extras.git, fold,
-    tab: openTeam({ tabs: [], active: null, root: "t41", focus: "t41" }).tabs[0], unseen: demoUnseen(),
+    tab: openTeam({ tabs: [], active: null, root: "t41", focus: "t41" }).tabs[0],
   });
 };
 
@@ -616,9 +597,9 @@ test("a worktree whose main checkout has no space nests under a stand-in for it:
   assert.equal(kind, "checkout");
   assert.deepEqual(parseCheckoutMenuValue(value), { space: head.space, kids: ["wt"] });
   const done = { ...world.members[0], state: "done" };
-  const menu = getCheckoutMenu({ kids: ["wt"], members: [done], unseen: null });
+  const menu = getCheckoutMenu({ kids: ["wt"], members: [done] });
   assert.deepEqual(menu.filter((i) => i.kind !== "rule").map((i) => [i.key, i.action.kind, i.action.space ?? null]), [
-    ["manageWorktrees", "worktree", "wt"], ["markSeen", "markSeen", null], ["closeDone", "close", null],
+    ["manageWorktrees", "worktree", "wt"], ["closeDone", "close", null],
   ]);
   assert.deepEqual(menu.find((i) => i.key === "closeDone").action.ids, [done.id]);
   assert.equal(head.hue, "rose");

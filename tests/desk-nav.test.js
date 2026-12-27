@@ -49,16 +49,16 @@ test("⌥← ⌥→ walk the demo team in tree order, round", () => {
 test("⌥↑ ⌥↓ step through the agents the sidebar shows, folds and lens included", () => {
   const world = demoWorld();
   const tab = teamTab({ root: "t41" });
-  const rows = getSidebarTree({ side: SIDE.sections, world, fold: getStoreDefault("fold"), tab, unseen: null, lens: LENS.spaces });
+  const rows = getSidebarTree({ side: SIDE.sections, world, fold: getStoreDefault("fold"), tab, lens: LENS.spaces });
   const ids = getRowAgentIds({ rows });
   assert.deepEqual(ids, ["t41", "t42", "t43", "t44", "t45", "t46", "t51", "t52", "t53", "t61", "t62", "t71"]);
   assert.equal(getStepId({ ids, current: "t45", dir: STEP.next }), "t46");
   assert.equal(getStepId({ ids, current: "t41", dir: STEP.prev }), "t71");
   // A folded team hides its children, so the step skips them.
-  const folded = getRowAgentIds({ rows: getSidebarTree({ side: SIDE.sections, world, fold: { ...getStoreDefault("fold"), [FOLD.lead("t41")]: true }, tab, unseen: null, lens: LENS.spaces }) });
+  const folded = getRowAgentIds({ rows: getSidebarTree({ side: SIDE.sections, world, fold: { ...getStoreDefault("fold"), [FOLD.lead("t41")]: true }, tab, lens: LENS.spaces }) });
   assert.equal(getStepId({ ids: folded, current: "t41", dir: STEP.next }), "t46");
   // By status lists waiting teams first, each lead with its team.
-  const byStatus = getRowAgentIds({ rows: getSidebarTree({ side: SIDE.sections, world, fold: getStoreDefault("fold"), tab, unseen: null, lens: LENS.status }) });
+  const byStatus = getRowAgentIds({ rows: getSidebarTree({ side: SIDE.sections, world, fold: getStoreDefault("fold"), tab, lens: LENS.status }) });
   assert.deepEqual(byStatus.slice(0, 7), ["t41", "t42", "t43", "t44", "t45", "t61", "t51"]);
 });
 

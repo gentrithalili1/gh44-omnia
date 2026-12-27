@@ -10,7 +10,6 @@ import { getActiveTab, getStageMember } from "../model/tabs.js";
 import { getDeskTerminals } from "../model/sidebar.js";
 import { readStore, writeStore } from "./shared.js";
 import { readInput, readWorld, isDemo } from "./live.js";
-import { readUnseen } from "./seen.js";
 import { readViewList } from "./views.js";
 import { readDemoSession } from "./ask.js";
 import { readMany } from "./hc.js";
@@ -18,7 +17,7 @@ import { readMany } from "./hc.js";
 /** @typedef {{ key: string, overlay: string | null, isHot: boolean, cell: string | null }} RailPeek */
 
 export const readRailGroups = () => getRailGroups({
-  world: readWorld(), tab: getActiveTab({ tabs: readStore("tabs"), active: readStore("active") }), unseen: readUnseen(),
+  world: readWorld(), tab: getActiveTab({ tabs: readStore("tabs"), active: readStore("active") }),
   side: String(readStore("side")), lens: String(readStore("lens")), views: readViewList(),
 });
 
@@ -26,7 +25,7 @@ export const readRailGroups = () => getRailGroups({
 /** @param {import("../model/rail.js").RailGroup} group */
 export const readPeekContent = (group) => ({
   rows: getPeekRows({
-    group, world: readWorld(), shownId: getStageMember({ tabs: /** @type {any} */ (readStore("tabs")), active: /** @type {any} */ (readStore("active")) }), unseen: readUnseen(),
+    group, world: readWorld(), shownId: getStageMember({ tabs: /** @type {any} */ (readStore("tabs")), active: /** @type {any} */ (readStore("active")) }),
   }),
   terminals: group.space === null ? [] : getDeskTerminals(readInput()).filter((t) => t.space === group.space),
 });

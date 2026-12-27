@@ -21,7 +21,7 @@ const tree = ({ side = SIDE.merged, lens = LENS.spaces, fold = getStoreDefault("
   const extras = getDemoSidebar();
   return getSidebarTree({
     side, world: getDeskWorld(input), terminals: getDeskTerminals(input), ports: extras.ports, closed: extras.closed, git: extras.git,
-    fold, tab: null, unseen: null, lens, search: null, views: [],
+    fold, tab: null, lens, search: null, views: [],
   });
 };
 const byKey = (rows, key) => rows.find((r) => r.key === key);
@@ -70,6 +70,18 @@ test("every elbow has one width, at every level and on every kind of row", () =>
     const widths = new Set(rows.flatMap((r) => (r.guide.elbow ? [r.guide.elbow.toX - r.guide.elbow.x] : [])));
     assert.deepEqual([...widths], [TREE_GRID.boxGap + TREE_GRID.mark - TREE_GRID.elbowGap]);
   }
+});
+
+test("a guided row's icon sits one gap after its line: at the chevron's spot without one, a slot further with one", () => {
+  const kinds = new Set();
+  const open = { ...getStoreDefault("fold"), [FOLD.spaces]: false };
+  for (const rows of [wtTree(), wtTree({ side: SIDE.sections, fold: open }), tree({ isNested: true }), tree({ side: SIDE.sections, fold: open }), tree({ side: SIDE.sections, lens: LENS.status }), tree({ side: SIDE.sections, lens: LENS.lead })]) {
+    for (const r of rows.filter((x) => x.guide.elbow && ["space", "worktree", "agent", "terminal", "closed"].includes(x.kind))) {
+      kinds.add(r.kind);
+      assert.equal(r.guide.iconPad, r.hasTwisty ? TREE_GRID.slotIcon : TREE_GRID.subIcon, r.key);
+    }
+  }
+  for (const kind of ["space", "worktree", "agent", "terminal"]) assert.ok(kinds.has(kind), kind);
 });
 
 test("no fill covers a line: every row's box starts right of the lines that cross it", () => {
@@ -187,7 +199,7 @@ const wtTree = ({ side = SIDE.merged, fold = { ...getStoreDefault("fold"), [FOLD
   const extras = getDemoSidebar({ started: WT_STARTED });
   return getSidebarTree({
     side, world: getDeskWorld(input), terminals: getDeskTerminals(input), ports: extras.ports, closed: extras.closed, git: extras.git,
-    fold, tab: null, unseen: null, lens: LENS.spaces, search: null, views: [],
+    fold, tab: null, lens: LENS.spaces, search: null, views: [],
   });
 };
 

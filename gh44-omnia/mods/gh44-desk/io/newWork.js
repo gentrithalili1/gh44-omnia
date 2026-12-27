@@ -9,7 +9,7 @@
 import { run, exec, openOverlay, closeOverlay, terminals, agents, spaces, panes, readTextFile, writeTextFile, appHome, home, checking } from "herdr";
 import {
   getPreselection, getStartPlan, getCliArgs, getStartNonce, getStartName, getWorkName, getStartToast, findStarted,
-  getDemoStartTerminal, getDemoHaikuName, NAME_LABEL, addRecentWhere, getWhereValue, readSpaceRepos, withWorktreeSpaces, getSpaceFolder,
+  getDemoStartTerminal, getDemoHaikuName, NAME_LABEL, readSpaceRepos, withWorktreeSpaces, getSpaceFolder,
   pickWhere, getDemoSpaceRepos, getDemoWorktrees, getDemoLinks, DEMO_LISTED, DEMO_REPOS_FOLDER, saveDraft, getDraftImageFolders, removeDraft, NEW_WORK_COPY,
   readBranchList, getDemoBranches, getSwitchArgs, getSwitchProblemText, getClaudeArgs, DEMO_BLOCKED_BRANCH, DEMO_BLOCKED_ERROR,
 } from "../model/newWork.js";
@@ -133,7 +133,7 @@ export const openNewWork = ({ text = null, name = null, lead = null, space = nul
 // ── The dialog's lists ──
 
 /**
- * @typedef {{ listed: string[], spaceRepos: SpaceRepo[], reposFolder: string | null, recentRepos: string[], pinned: string[], collapsed: string[],
+ * @typedef {{ listed: string[], spaceRepos: SpaceRepo[], reposFolder: string | null, pinned: string[], collapsed: string[],
  *   recentTokens: Record<string, import("../lib/agents/newAgent.js").SavedToken[]>,
  *   claude: import("../model/claudeDefaults.js").ClaudeDefaults | null }} NwSources
  */
@@ -156,7 +156,7 @@ const expandHome = (folder) => folder.replace(/^~(?=\/|$)/, home());
 export const loadNwSources = async () => {
   if (isDemo()) {
     sourcesSeen = {
-      listed: DEMO_LISTED, spaceRepos: getDemoSpaceRepos({ spaces: readWorld().spaces }), reposFolder: DEMO_REPOS_FOLDER, recentRepos: [],
+      listed: DEMO_LISTED, spaceRepos: getDemoSpaceRepos({ spaces: readWorld().spaces }), reposFolder: DEMO_REPOS_FOLDER,
       pinned: sourcesSeen?.pinned ?? DEMO_PINNED, collapsed: sourcesSeen?.collapsed ?? [], recentTokens: sourcesSeen?.recentTokens ?? DEMO_RECENT_TOKENS,
       claude: DEMO_CLAUDE_DEFAULTS,
     };
@@ -175,7 +175,7 @@ export const loadNwSources = async () => {
   const listed = !settings.reposFolder ? [] : repos?.code === 0 ? readRepoList(String(repos.stdout ?? "")) : sourcesSeen?.listed ?? [];
   const spaceRepos = git?.code === 0 ? readSpaceRepos({ spaces: local, stdout: String(git.stdout ?? "") }) : sourcesSeen?.spaceRepos ?? [];
   sourcesSeen = {
-    listed, spaceRepos, reposFolder: settings.reposFolder, recentRepos: settings.recent, pinned: settings.pinned, collapsed: settings.collapsed,
+    listed, spaceRepos, reposFolder: settings.reposFolder, pinned: settings.pinned, collapsed: settings.collapsed,
     recentTokens: settings.recentTokens,
     claude: claude?.code === 0 ? readClaudeDefaults(String(claude.stdout ?? "")) : sourcesSeen?.claude ?? null,
   };
@@ -198,7 +198,7 @@ const changeNewAgentFile = async (change) => {
   // Written only over the text just read: a box that wrote between makes it fail, not lose its change.
   await writeTextFile(path, next, text);
   const now = readNewAgentSettings(next);
-  if (sourcesSeen) sourcesSeen = { ...sourcesSeen, pinned: now.pinned, collapsed: now.collapsed, recentTokens: now.recentTokens, recentRepos: now.recent };
+  if (sourcesSeen) sourcesSeen = { ...sourcesSeen, pinned: now.pinned, collapsed: now.collapsed, recentTokens: now.recentTokens };
   return sourcesSeen;
 };
 
@@ -378,17 +378,16 @@ const toRequest = ({ text, prompt = null, choice, lead, branch = null, name = nu
 };
 
 // Start in the dialog: queue the start for the tab row (the dialog closes now; the start outlives
-// it), keep the [where] pick in the menu's Recent, clear the draft (a saved one leaves the rail).
+// it), clear the draft (a saved one leaves the rail).
 /** @param {StartParams} params */
 export const requestStart = (params) => {
-  const { choice, repo = AUTO_REPO, tokens = [], draftId = null } = params;
+  const { repo = AUTO_REPO, tokens = [], draftId = null } = params;
   const request = toRequest(params);
   const now = request.at;
   writeStore({ name: "nwPlace", value: null });
   void rememberTokens({ repo, tokens });
   const queue = /** @type {StartRequest[]} */ (readStore("nwStart") ?? []).filter((r) => now - r.at < WAIT_MS);
   writeStore({ name: "nwStart", value: [...queue, request] });
-  if (choice.type !== "child") writeStore({ name: "nwWhere", value: addRecentWhere({ recent: readStore("nwWhere"), value: getWhereValue(choice) }) });
   // A started draft leaves the rail.
   if (draftId) writeStore({ name: "nwDrafts", value: removeDraft({ drafts: readNwDrafts(), id: draftId }) });
   run("gh44-desk.startWork");

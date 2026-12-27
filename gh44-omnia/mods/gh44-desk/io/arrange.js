@@ -11,6 +11,7 @@ import { getArrangeAsk, getTabBlockId } from "../model/arrange.js";
 import { getRegionBoxes } from "../model/deskLayout.js";
 import { isDemo } from "./live.js";
 import { runOmnia } from "./omnia.js";
+import { runWhenSettled } from "./settle.js";
 
 // omnia-row lays out a tab in a few hc calls; its own waits only run with a child's address.
 const ARRANGE_TIMEOUT_MS = 15_000;
@@ -37,12 +38,26 @@ const readTabSize = () => {
 };
 let isRunning = false;
 
-/** @param {{ view: any, wish: import("./canvas.js").CanvasWish }} params */
-export const followArrange = ({ view, wish }) => {
-  if (checking() || isDemo() || !view.asyncCx || isRunning) return;
+/** @param {{ wish: import("./canvas.js").CanvasWish }} params */
+const readAsk = ({ wish }) => {
   const { tab, team } = wish;
-  if (!tab || tab.kind !== "team") return;
-  const ask = getArrangeAsk({ root: tab.root, team, panes: /** @type {import("../model/arrange.js").ArrangePane[]} */ (panes() ?? []), paneGaps: layoutOptions()?.pane_gaps ?? null, tabSize: readTabSize() });
+  if (!tab || tab.kind !== "team") return null;
+  return getArrangeAsk({ root: tab.root, team, panes: /** @type {import("../model/arrange.js").ArrangePane[]} */ (panes() ?? []), paneGaps: layoutOptions()?.pane_gaps ?? null, tabSize: readTabSize() });
+};
+
+// Once the panes settled (io/settle.js): a team's agents closing one after another lay out once.
+/** @param {{ view: any, wish: import("./canvas.js").CanvasWish, readWish: () => import("./canvas.js").CanvasWish }} params */
+export const followArrange = ({ view, wish, readWish }) => {
+  if (checking() || isDemo() || !view.asyncCx || isRunning) return;
+  const ask = readAsk({ wish });
+  if (!ask || (ask.key === lastKey && (ask.isLaidOut || heals >= MAX_HEALS))) return;
+  runWhenSettled({ view, name: "arrange", fn: () => runArrange({ view, wish: readWish() }) });
+};
+
+/** @param {{ view: any, wish: import("./canvas.js").CanvasWish }} params */
+const runArrange = ({ view, wish }) => {
+  if (isRunning || isDemo()) return;
+  const ask = readAsk({ wish });
   if (!ask) return;
   if (ask.key === lastKey) {
     if (ask.isLaidOut || heals >= MAX_HEALS) return;

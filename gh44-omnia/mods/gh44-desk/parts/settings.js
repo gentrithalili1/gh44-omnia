@@ -23,10 +23,8 @@ import { NEW_WORK_COPY } from "../model/newWork.js";
 /** @typedef {import("../model/settings.js").SettingOption} SettingOption */
 /** @typedef {import("../model/settings.js").SettingsTab} SettingsTab */
 
-// desk.css dialog.b-dlg and .set: 760 wide, the nav 180, the body at least 440 tall.
-const PANEL_W = 760;
+// desk.css .set: the nav is 180 wide.
 const NAV_W = 180;
-const BODY_MIN_H = 440;
 // A select's menu: at least this wide; its rows are 28 (--row-h).
 const MENU_MIN_W = 160;
 // A press outside an open menu closes it; its click on the same select must not reopen it.
@@ -362,7 +360,7 @@ const section = ({ view, ui, tab }) => {
   const { tokens, c } = ui;
   const { title, rows } = SETTINGS_SECTIONS[tab];
   let n = 0;
-  return v_flex().id(`set-section-${tab}`).flex_1().min_w(0).overflow_y_scroll().py(tokens.space.s6).px(tokens.space.s7)
+  return v_flex().id(`set-section-${tab}`).flex_1().min_w(0).h_full().overflow_y_scrollbar().py(tokens.space.s6).px(tokens.space.s7)
     .child(div().mb(tokens.space.s4).text_size(tokens.type.md).font_weight(600).text_color(c.text).child(title))
     .children(rows.map((row) => {
       const stop = row.control.kind === "kbd" ? null : `ctl-${n++}`;
@@ -391,8 +389,9 @@ const head = ({ view, ui, title, note = null, closeTip }) => {
     .child(close);
 };
 
-/** @param {{ ui: Ui, width: number, children: any[] }} params */
-const panelOf = ({ ui, width, children }) => v_flex().id("set-panel").relative().w(width).bg(ui.c.surface).border(1).border_color(ui.c.border)
+// The panel keeps SETTINGS_BOX's size, whatever its section holds; a window shorter than it shrinks it.
+/** @param {{ ui: Ui, children: any[] }} params */
+const panelOf = ({ ui, children }) => v_flex().id("set-panel").relative().size_full().bg(ui.c.surface).border(1).border_color(ui.c.border)
   .rounded(ui.tokens.radius.lg).shadow_2xl().overflow_hidden().children(children);
 
 /** @param {{ view: any, ui: Ui }} params */
@@ -402,10 +401,10 @@ export const render = ({ view, ui }) => {
   const root = div().id("set-root").size_full().flex().items_center().justify_center();
   const tab = readTab();
   const panel = panelOf({
-    ui, width: PANEL_W,
+    ui,
     children: [
       head({ view, ui, title: SETTINGS_COPY.title, note: SETTINGS_COPY.saved, closeTip: SETTINGS_COPY.close }),
-      h_flex().id("set-body").w_full().min_h(BODY_MIN_H).max_h(SETTINGS_BOX.height - ui.tokens.size.headH - 2).items_stretch()
+      h_flex().id("set-body").w_full().flex_1().min_h(0).items_stretch()
         .child(nav({ view, ui, tab }))
         .child(section({ view, ui, tab })),
     ],
@@ -413,5 +412,5 @@ export const render = ({ view, ui }) => {
   return root.key_context(DIALOG_CONTEXT)
     .on_action("set-next", (/** @type {any} */ _e, /** @type {any} */ cx) => handleFocusStep({ view, step: 1, cx }))
     .on_action("set-prev", (/** @type {any} */ _e, /** @type {any} */ cx) => handleFocusStep({ view, step: -1, cx }))
-    .child(pop(div().id("set-pop").relative().child(panel), { isIn, motion: ui.motion }));
+    .child(pop(div().id("set-pop").relative().w(SETTINGS_BOX.width).h(SETTINGS_BOX.height).max_h_full().child(panel), { isIn, motion: ui.motion }));
 };

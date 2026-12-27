@@ -89,8 +89,8 @@ const refocusStage = ({ wish }) => {
 };
 
 // Write the layout with layout.set (about 30 ms, terminals and mod copies kept). Round 7 removed
-// Grid, the one canvas too deep for a `run` argument, and with it the layout file writes that
-// raced layout.set on the same file ("Layout changed elsewhere" toasts).
+// Grid, the one canvas too deep for a `run` argument, and with it the layout file writes. ("Layout
+// changed elsewhere" is about hc core's layout document, not this file: io/settle.js.)
 /** @param {{ next: any }} params */
 const writeLayout = ({ next }) => {
   countCall("layout.set");

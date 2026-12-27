@@ -65,7 +65,3 @@ export const getStateMark = (state) => {
       return { kind: "ring", role: "idle" };
   }
 };
-
-// An agent finished and not seen yet reads as done, so its row needs no second dot.
-/** @param {{ state: string, isUnseen: boolean }} params */
-export const getSeenState = ({ state, isUnseen }) => (isUnseen && state === "idle" ? "done" : state);

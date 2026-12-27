@@ -76,7 +76,7 @@ Install and window:
 - [ ] `./desk-try.sh --switch`: the sidebar lists the real spaces, teams, terminals with port chips, worktrees with `↓n`; the search's `is:closed` filter (funnel › Recently closed) lists closed agents and a closed row reopens (49).
 - [ ] `docs/redesign/spikes/c12/pointer-check.sh` passes; on FAIL set `IS_TABROW_DROP` to `false` in `model/drop.js` (166).
 - [ ] Settings › Appearance › Theme flips the real window (85).
-- [ ] ⌘W a tab in the light theme: the toast shows "Closed the tab. …" with Undo (199). Hold a tab's × for 1 second: its agents end, with Undo.
+- [ ] ⌘W a tab in the light theme: the toast shows "Closed the tab. …" with Undo (199). Hold a tab's × for 0.3 seconds: its agents end, with Undo.
 - [ ] ⌘B both ways: the traffic lights clear the first tab, a dragged sidebar width comes back after a collapse (93).
 - [ ] `./desk-try.sh --remove` puts the window back on `gh44-omnia` with its keys as before.
 

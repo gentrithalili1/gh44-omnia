@@ -9,7 +9,7 @@ const LOCAL_MACHINE_NAME = "This computer";
 
 /**
  * @param {{ world: import("./world.js").DeskWorld, stage: string | null, shellSpace?: string | null }} params
- * @returns {{ machine: string, place: string | null, branch: string | null, counts: string, needs: string | null }}
+ * @returns {{ machine: string, place: string | null, hue: string | null, branch: string | null, counts: string, needs: string | null }}
  */
 export const getStatusLine = ({ world, stage, shellSpace = null }) => {
   const m = stage ? world.members.find((x) => x.id === stage) ?? null : null;
@@ -21,6 +21,7 @@ export const getStatusLine = ({ world, stage, shellSpace = null }) => {
   return {
     machine: space && space.machine !== LOCAL_MACHINE ? space.machine : LOCAL_MACHINE_NAME,
     place: space?.name ?? null,
+    hue: space?.hue ?? null,
     branch: space ? branch : null,
     counts: `${world.members.length} agents · ${working} working`,
     needs: waiting > 0 ? `${waiting} ${waiting === 1 ? "needs" : "need"} you` : null,

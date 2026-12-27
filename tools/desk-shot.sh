@@ -85,6 +85,9 @@ PROBE_NAME="desk-shot-probe"
 PROBE_SPACE="desk-shot$(basename "$SHOT_HOME" | sed -n 's/^herdr-app-desk-shot//p')"
 # Kid probes are named after the run's own probe space, so a run in another home never ends them.
 KID_PREFIX="$PROBE_SPACE-kid-"
+# The probe agent's argument, in the terminal's argv: it stays when Herdr renames or moves the space.
+PANE_PROBE="$PROBE_SPACE-pane"
+SPLIT_PROBE="$PROBE_SPACE-split"
 GUARD="$ROOT/tools/desk-shot-guard.sh"
 PROBE_AGENT="$ROOT/docs/redesign/spikes/c4/probe-agent.sh"
 DESK_LAYOUT="$ROOT/gh44-omnia/layouts/gh44-desk.json"
@@ -130,14 +133,20 @@ probe_address() {
 # Close this home's probe spaces (their probe terminals end with them) and end a leftover hc run
 # probe. Spaces live in herdr-core, so any window's home can close them.
 cleanup_probe() {
-  local h="$1" space probe
+  local h="$1" space probe is_own
   for space in $(HERDR_APP_HOME="$h" herdr-app ls 2>/dev/null | jq -r --arg n "$PROBE_SPACE" '.spaces[] | select(.name == $n) | .id'); do
     HERDR_APP_HOME="$h" herdr-app do space.close "{\"id\":\"$space\",\"confirmed\":true}" >/dev/null && echo "desk-shot: closed probe space $space" >&2
   done
   # Without that window (--stop after it closed) the space's probes end through hc, which takes
-  # the emptied space with them; only terminals that report agent "probe" are ever ended.
-  for probe in $(hc ls --json 2>/dev/null | jq -r --arg n "$PROBE_NAME" --arg s "$PROBE_SPACE / " --arg k "$KID_PREFIX" \
-    '.terminals[] | select(.state == "live" and .agent == "probe" and (.name == $n or ((.name // "") | startswith($k)) or ((.where // "") | startswith($s)))) | .address'); do
+  # the emptied space with them. Only terminals that report agent "probe" are ever ended: by name or
+  # space, or by the probe's argument (argv, from hc get; hc ls leaves it out) when the space lost
+  # its name.
+  for probe in $(hc ls --json 2>/dev/null | jq -r '.terminals[] | select(.state == "live" and .agent == "probe") | .address'); do
+    is_own="$(hc get "$probe" --json 2>/dev/null | jq -r --arg n "$PROBE_NAME" --arg s "$PROBE_SPACE / " --arg k "$KID_PREFIX" \
+      --arg pane "$PANE_PROBE" --arg split "$SPLIT_PROBE" \
+      '(.argv // [])[-1] as $arg | (.name // "") as $name | (.where // .labels.where // "") as $where
+      | $arg == $pane or $arg == $split or $name == $n or ($name | startswith($k)) or ($where | startswith($s))' || true)"
+    [[ "$is_own" == true ]] || continue
     hc kill "$probe" >/dev/null && echo "desk-shot: ended probe agent $probe" >&2
   done
   return 0
@@ -199,7 +208,7 @@ ensure_probe_pane() {
   local found
   found="$(probe_pane)"
   if [[ -z "$found" ]]; then
-    app do space.new "$(jq -cn --arg n "$PROBE_SPACE" --arg f "$ROOT" --arg a "$PROBE_AGENT" '{name: $n, folder: $f, argv: [$a, "desk-shot-pane"], focus: false}')" >/dev/null
+    app do space.new "$(jq -cn --arg n "$PROBE_SPACE" --arg f "$ROOT" --arg a "$PROBE_AGENT" --arg p "$PANE_PROBE" '{name: $n, folder: $f, argv: [$a, $p], focus: false}')" >/dev/null
     sleep 1
     found="$(probe_pane)"
   fi
@@ -235,7 +244,7 @@ start_team() {
   fi
   if [[ "$split" == true ]]; then
     hc run --json --bg --keep --no-parent --cwd "$ROOT" --name desk-shot-split \
-      --label "herdr.space=$space" --label "herdr.tab=$tab" -- "$PROBE_AGENT" desk-shot-split > /dev/null
+      --label "herdr.space=$space" --label "herdr.tab=$tab" -- "$PROBE_AGENT" "$SPLIT_PROBE" > /dev/null
     sleep 1
   fi
 }

@@ -16,7 +16,6 @@ import { readStore, writeStore } from "./shared.js";
 import { readWorld, isDemo } from "./live.js";
 import { putOnStage } from "./stage.js";
 import { readTabs } from "./tabs.js";
-import { readUnseen } from "./seen.js";
 import { showToast } from "./toasts.js";
 import { revealRow } from "./tree.js";
 import { readMemberPane } from "./paneMember.js";
@@ -95,7 +94,7 @@ export const stepRow = ({ dir }) => {
   const tab = getActiveTab({ tabs: readStore("tabs"), active: readStore("active") });
   const rows = getSidebarTree({
     side: String(readStore("side")), world, fold: /** @type {Record<string, boolean>} */ (readStore("fold")), tab,
-    unseen: readUnseen(), lens: String(readStore("lens")),
+    lens: String(readStore("lens")),
     // Slice 2.7: a search shows its results in place of the tree; ⌥↑ ⌥↓ step through those.
     search: readSearch(readStore("search")),
     // Slice 2.8: a custom view narrows and orders the rows too.

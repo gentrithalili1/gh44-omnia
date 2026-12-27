@@ -138,6 +138,9 @@ export const getItems = ({ lists, facts, spaces, machine, members }) => {
 
 /** @param {WtItem} item @returns {WtTab} */
 export const getTab = (item) => (item.path ? "worktree" : "branch");
+
+/** @param {WtItem} item */
+export const getItemIcon = (item) => (item.isMain ? "checkout" : TAB_COPY[getTab(item)].icon);
 /** @param {WtItem} item */
 export const isOpen = (item) => item.spaces.length > 0;
 

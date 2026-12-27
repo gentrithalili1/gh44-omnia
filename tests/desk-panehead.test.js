@@ -1,11 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  getHeadFit, getHeadState, getPaneMember, getDemoPaneMember, getPaneRole, getHeadCount, getHeadPlace, getDemoRepoPlace, getPlainTitle, getFolderText, getMemberPane, getLinksPane, getLinkXs, getBranchYs,
+  getHeadFit, getPaneMember, getDemoPaneMember, getPaneRole, getHeadCount, getHeadPlace, getDemoRepoPlace, getPlainTitle, getFolderText, getMemberPane, getLinksPane, getLinkXs, getBranchYs,
   HEAD_FULL_W, HEAD_COMPACT_W, HEAD_TIGHT_W, DEMO_KID_PREFIX, DEMO_SPLIT_NAME,
 } from "../gh44-omnia/mods/gh44-desk/model/paneHead.js";
 import { getArrangeAsk, getTeamGap, getRowMembers, getArrangeFlags, getTeamGrid, getTabBlockId, getRowCounts } from "../gh44-omnia/mods/gh44-desk/model/arrange.js";
-import { getOutlineAsk, getOutlineColor } from "../gh44-omnia/mods/gh44-desk/model/outline.js";
+import { getOutlineAsk, getOutlineColor, needsOutlineWrite } from "../gh44-omnia/mods/gh44-desk/model/outline.js";
 import { getRepoPlace } from "../gh44-omnia/mods/gh44-desk/model/sidebar.js";
 import { isProbeTerminal } from "../gh44-omnia/mods/gh44-desk/model/world.js";
 
@@ -58,7 +58,7 @@ test("a pane's role: a lead, a child (a grandchild too), a lone agent, or a plai
   assert.deepEqual(role("t1"), { role: "lead" });
   assert.deepEqual(role("t9"), { role: "agent" });
   assert.deepEqual(role("nope"), { role: "plain" });
-  // omnia.role=lead keeps the Lead pill with no child live.
+  // omnia.role=lead keeps the lead's crown with no child live.
   assert.equal(getPaneRole({ members: [member("t8", null, { isLeadRole: true })], member: member("t8", null, { isLeadRole: true }) }).role, "lead");
 });
 
@@ -74,24 +74,24 @@ test("a head's place: repo and worktree, a main checkout's folder, a folder outs
   const read = (common, top) => getRepoPlace({ on: null, text: `${common}\n${top}\n` });
   assert.deepEqual(
     getHeadPlace({ repoPlace: read("/Users/g/Code/gh44-omnia/.git", "/Users/g/.herdr/worktrees/gh44-omnia/omnia-v2"), cwd: "/Users/g/.herdr/worktrees/gh44-omnia/omnia-v2/docs", home, branch: "feature/x" }),
-    { repo: "gh44-omnia", folder: "omnia-v2", isWorktree: true, branch: "feature/x", path: "~/.herdr/worktrees/gh44-omnia/omnia-v2/docs" },
+    { repo: "gh44-omnia", folder: "omnia-v2", kind: "worktree", branch: "feature/x", path: "~/.herdr/worktrees/gh44-omnia/omnia-v2/docs" },
   );
   assert.deepEqual(
     getHeadPlace({ repoPlace: read("/Users/g/Code/frontend/.git", "/Users/g/Code/frontend"), cwd: "/Users/g/Code/frontend", home, branch: "main" }),
-    { repo: null, folder: "frontend", isWorktree: false, branch: "main", path: "~/Code/frontend" },
+    { repo: null, folder: "frontend", kind: "checkout", branch: "main", path: "~/Code/frontend" },
   );
   assert.deepEqual(
     getHeadPlace({ repoPlace: getRepoPlace({ on: null, text: "" }), cwd: "/Users/g/notes", home, branch: null }),
-    { repo: null, folder: "~/notes", isWorktree: false, branch: null, path: "~/notes" },
+    { repo: null, folder: "~/notes", kind: "folder", branch: null, path: "~/notes" },
   );
   // Before git answers, only the branch shows.
-  assert.deepEqual(getHeadPlace({ repoPlace: null, cwd: null, home, branch: "main" }), { repo: null, folder: null, isWorktree: false, branch: "main", path: null });
+  assert.deepEqual(getHeadPlace({ repoPlace: null, cwd: null, home, branch: "main" }), { repo: null, folder: null, kind: "folder", branch: "main", path: null });
 });
 
 test("the demo world's place: main is the checkout, another branch a worktree", () => {
   const place = (branch) => getHeadPlace({ repoPlace: getDemoRepoPlace({ repo: "gh44-omnia", branch }), cwd: null, home: null, branch });
-  assert.deepEqual(place("omnia-v2"), { repo: "gh44-omnia", folder: "omnia-v2", isWorktree: true, branch: "omnia-v2", path: null });
-  assert.deepEqual(place("main"), { repo: null, folder: "gh44-omnia", isWorktree: false, branch: "main", path: null });
+  assert.deepEqual(place("omnia-v2"), { repo: "gh44-omnia", folder: "omnia-v2", kind: "worktree", branch: "omnia-v2", path: null });
+  assert.deepEqual(place("main"), { repo: null, folder: "gh44-omnia", kind: "checkout", branch: "main", path: null });
   assert.equal(getDemoRepoPlace({ repo: null, branch: "main" }), null);
 });
 
@@ -147,18 +147,35 @@ test("round 6: a mod pane stands for no one", () => {
   assert.equal(getPaneMember({ members, pane: { pane: "omnia-slot:t2", terminal: null, tab: "A", mod: "gh44-desk" } }), null);
 });
 
+const outlinePanes = [{ pane: "p1", terminal: "t1" }, { pane: "p3", terminal: "t3" }];
+
 test("round 6: the needs outline asks for the waiting agents in this appearance's ochre and clears the other's", () => {
-  const dark = getOutlineAsk({ members, appearance: "dark" });
-  const light = getOutlineAsk({ members, appearance: "light" });
+  const dark = getOutlineAsk({ members, appearance: "dark", panes: outlinePanes });
+  const light = getOutlineAsk({ members, appearance: "light", panes: outlinePanes });
   assert.deepEqual(dark.args, ["outline", "--clear", getOutlineColor("light"), getOutlineColor("dark"), "t3"]);
   assert.deepEqual(light.args, ["outline", "--clear", getOutlineColor("dark"), getOutlineColor("light"), "t3"]);
   assert.notEqual(dark.key, light.key);
-  assert.deepEqual(getOutlineAsk({ members: [], appearance: "dark" }).args, ["outline", "--clear", getOutlineColor("light"), getOutlineColor("dark")]);
-  // Round 8: a new pane asks again, so it gets its unseen outline at once.
-  const before = getOutlineAsk({ members, appearance: "dark", panes: [{ pane: "p1" }] });
-  assert.equal(getOutlineAsk({ members, appearance: "dark", panes: [{ pane: "p1" }] }).key, before.key);
-  assert.notEqual(getOutlineAsk({ members, appearance: "dark", panes: [{ pane: "p1" }, { pane: "p2" }] }).key, before.key);
-  assert.deepEqual(getOutlineAsk({ members, appearance: "dark", panes: [{ pane: "p1" }, { pane: "p2" }] }).args, dark.args);
+  assert.deepEqual(getOutlineAsk({ members: [], appearance: "dark", panes: outlinePanes }).args, ["outline", "--clear", getOutlineColor("light"), getOutlineColor("dark")]);
+  // A waiting agent with no pane has nothing to outline.
+  assert.deepEqual(getOutlineAsk({ members, appearance: "dark", panes: [outlinePanes[0]] }).waiting, []);
+});
+
+test("the needs outline is written for a new pane and an agent that starts or stops waiting, never for a pane that closed", () => {
+  const ask = (panes, list = members) => getOutlineAsk({ members: list, appearance: "dark", panes });
+  const last = ask(outlinePanes);
+  const calm = members.map((m) => ({ ...m, state: "working" }));
+  const is = (from, to) => needsOutlineWrite({ last: from, ask: to });
+  assert.equal(is(null, last), true, "the first look");
+  assert.equal(is(last, ask(outlinePanes)), false);
+  // Round 8: a new pane gets its resting outline, so a later one never resizes it.
+  assert.equal(is(last, ask([...outlinePanes, { pane: "p9", terminal: "t9" }])), true, "opened");
+  assert.equal(is(last, ask([...outlinePanes, { pane: "omnia-links:t1/0/0/2", terminal: null }])), false, "a pane with no terminal");
+  assert.equal(is(last, ask([outlinePanes[1]])), false, "closed");
+  assert.equal(is(last, ask([outlinePanes[0]])), false, "the waiting agent closed: its outline went with it");
+  assert.equal(is(last, ask(outlinePanes, calm)), true, "answered");
+  assert.equal(is(ask(outlinePanes, calm), last), true, "waits");
+  assert.equal(is(last, ask([outlinePanes[0], { pane: "p33", terminal: "t3" }])), true, "a waiting agent in a new pane");
+  assert.equal(is(last, getOutlineAsk({ members, appearance: "light", panes: outlinePanes })), true, "the other appearance");
 });
 
 test("round 6: a member's pane is its own while Herdr has it, else none", () => {
@@ -174,15 +191,6 @@ test("round 6: the render checks' probe agents are known by the app they report"
   assert.equal(isProbeTerminal({ report: { app: "probe" } }), true);
   assert.equal(isProbeTerminal({ agent: "claude-code", report: { app: "claude-code" } }), false);
   assert.equal(isProbeTerminal(null), false);
-});
-
-test("round 7: a lead's head shows its team's most urgent state, as its tab does; other heads their own", () => {
-  const idleLead = members.map((m) => (m.id === "t1" ? { ...m, state: "idle" } : m));
-  const lead = idleLead.find((m) => m.id === "t1");
-  assert.equal(getHeadState({ members: idleLead, member: lead, role: "lead" }), "needs");
-  const done = idleLead.map((m) => (m.id === "t1" ? m : { ...m, state: "done" }));
-  assert.equal(getHeadState({ members: done, member: lead, role: "lead" }), "done");
-  assert.equal(getHeadState({ members: idleLead, member: idleLead.find((m) => m.id === "t2"), role: "child" }), "working");
 });
 
 test("round 8: the team's panes keep Pane gaps' px apart, 8 when the stored choice is gone (off)", () => {

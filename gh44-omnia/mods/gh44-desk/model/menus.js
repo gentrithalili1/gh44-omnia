@@ -1,7 +1,7 @@
 // Pure, so tests/ can load it.
 // The sidebar's menus (04 ★2, desk.js rowMenu, termMenu, groupMenu, showMenu): what each context
 // offers, with the comp's labels, icons, kbd hints and disabled rules, plus the sizes and keyboard
-// steps parts/menu.js draws them with and the agent sets Close and Mark all seen act on. Each item
+// steps parts/menu.js draws them with and the agent sets Close acts on. Each item
 // carries an action as JSON ({ kind, ... }): the menu overlay sends it back through the request
 // queue (omnia.desk.rowActs) and io/rowActions.js runs it.
 import { getTeam, isLead } from "./team.js";

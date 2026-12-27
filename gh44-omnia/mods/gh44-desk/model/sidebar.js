@@ -29,7 +29,6 @@ const TAB_LABEL = "herdr.tab";
 const STATUS_GROUPS = [
   { key: "needs", name: "Needs you", mark: "needs" },
   { key: "blocked", name: "Blocked", mark: "blocked" },
-  { key: "unseen", name: "Done, not seen", mark: "done" },
   { key: "working", name: "Working", mark: "working" },
   { key: "idle", name: "Idle", mark: "idle" },
   { key: "done", name: "Done", mark: "done" },
@@ -141,7 +140,7 @@ export const SIDEBAR_COPY = {
  * mark: the state its icon shows: folded, its team's most urgent (itself and everyone under it); else its own.
  * isBare: folded with the whole team idle, its icon without a status ring.
  * @typedef {{ kind: "agent", key: string, depth: number, nest?: number, id: string, lead: string | null, label: string, state: string, mark: string, isBare: boolean, isLead: boolean, isChild: boolean,
- *   hasTwisty: boolean, foldKey: string | null, isOpen: boolean, isCurrent: boolean, isOnDesk: boolean, isUnseen: boolean,
+ *   hasTwisty: boolean, foldKey: string | null, isOpen: boolean, isCurrent: boolean, isOnDesk: boolean,
  *   since: string | null, sinceTone: "needs" | "blocked" | null, chip: string | null, sub: { reason: string | null, msg: string } | null,
  *   tooltip: string, menuKey: string, count?: number, logo?: import("./logos.js").DeskLogo }} AgentRow
  * @typedef {{ kind: "terminal", key: string, depth: number, id: string, name: string, cmd: string, ports: number[], isCurrent: boolean, menuKey: string }} TerminalRow
@@ -170,17 +169,17 @@ export const getRowTime = ({ since, now }) => {
 /** @param {string} name */
 export const getShortSpaceName = (name) => name.replace(/^gh44-/, "");
 
-// "Omnia redesign › 2 · clean-view · Needs you · Permission: Bash · python3 readview.py · not seen yet"
+// "Omnia redesign › 2 · clean-view · Needs you · Permission: Bash · python3 readview.py"
 // (desk.js agentRow title). leadName: only in flat views, where the row does not sit under its lead.
-// Round 8: an agent with no reason and no words gets no empty part ("Done · not seen yet").
+// Round 8: an agent with no reason and no words gets no empty part ("Done").
 /**
- * @param {{ member: { label: string, state: string, reason: string | null, msg: string | null }, leadName?: string | null, isUnseen?: boolean }} params
+ * @param {{ member: { label: string, state: string, reason: string | null, msg: string | null }, leadName?: string | null }} params
  */
-export const getAgentTooltip = ({ member, leadName = null, isUnseen = false }) => {
+export const getAgentTooltip = ({ member, leadName = null }) => {
   const reason = member.reason && isAttention(member.state) ? `${member.reason}: ` : "";
   const note = `${reason}${getNoteText(member.msg) ?? ""}`;
   const state = STATE_WORDS[/** @type {keyof typeof STATE_WORDS} */ (member.state)] ?? member.state;
-  return `${leadName ? `${leadName} › ` : ""}${[member.label, state, note, isUnseen ? "not seen yet" : ""].filter(Boolean).join(" · ")}`;
+  return `${leadName ? `${leadName} › ` : ""}${[member.label, state, note].filter(Boolean).join(" · ")}`;
 };
 
 // Round 7 item 3: Omnia's background services, hc terminals with no pane and no space (the
@@ -231,7 +230,7 @@ const getDeskRoot = ({ tab }) => (tab?.kind === "team" ? tab.root ?? null : null
 
 /**
  * @typedef {{ world: import("./world.js").DeskWorld, terminals?: DeskTerminal[], ports?: Record<string, number[]>, closed?: ClosedRow[],
- *   git?: Record<string, SpaceGit>, fold?: Record<string, boolean>, tab?: ActiveTab, unseen?: ReadonlySet<string> | null,
+ *   git?: Record<string, SpaceGit>, fold?: Record<string, boolean>, tab?: ActiveTab,
  *   machineNames?: unknown, offline?: string[], lens?: string, search?: import("./search.js").SearchState | null,
  *   views?: import("./views.js").DeskView[], order?: import("./spaceOrder.js").SpaceOrder }} SectionsInput
  */
@@ -296,11 +295,10 @@ const spacesRows = ({ world, git = {}, fold, tab = null, machineNames = null, of
 // Pinned, desk.js pinnedGroup).
 /**
  * @param {{ world: import("./world.js").DeskWorld, m: import("./world.js").DeskMember, depth: number, tab: ActiveTab, fold: Record<string, boolean>,
- *   unseen: ReadonlySet<string> | null, isChild?: boolean, hasTwisty?: boolean, isFlat?: boolean, hasChip?: boolean, keyPrefix?: string, nest?: number }} params
+ *   isChild?: boolean, hasTwisty?: boolean, isFlat?: boolean, hasChip?: boolean, keyPrefix?: string, nest?: number }} params
  * @returns {AgentRow}
  */
-const agentRow = ({ world, m, depth, tab, fold, unseen, isChild = false, hasTwisty = false, isFlat = false, hasChip = isFlat, keyPrefix = "ag", nest = 0 }) => {
-  const isUnseen = Boolean(unseen?.has(m.id));
+const agentRow = ({ world, m, depth, tab, fold, isChild = false, hasTwisty = false, isFlat = false, hasChip = isFlat, keyPrefix = "ag", nest = 0 }) => {
   const lead = m.lead ? world.members.find((x) => x.id === m.lead) ?? null : null;
   const space = m.space ? world.spaces.find((s) => s.id === m.space) ?? null : null;
   const isAttn = isAttention(m.state);
@@ -315,13 +313,12 @@ const agentRow = ({ world, m, depth, tab, fold, unseen, isChild = false, hasTwis
     isLead: world.members.some((x) => x.lead === m.id), isChild, hasTwisty, foldKey, isOpen: foldKey ? !fold[foldKey] : false,
     isCurrent: tab?.kind === "team" && tab.focus === m.id,
     isOnDesk: tab?.kind === "team" && Boolean(tab.root) && m.root === tab.root,
-    isUnseen,
     since: getRowTime({ since: m.since, now: world.now }),
     sinceTone: isAttn ? /** @type {"needs" | "blocked"} */ (m.state) : null,
     chip: hasChip && !m.lead && space ? getShortSpaceName(space.name) : null,
     // Round 3: needs you keeps a second line with the reason and the agent's words; an error shows its icon and time only.
     sub: m.state === "needs" ? { reason: m.reason, msg: getNoteText(m.msg) ?? "" } : null,
-    tooltip: getAgentTooltip({ member: m, leadName: isFlat ? lead?.name ?? null : null, isUnseen }),
+    tooltip: getAgentTooltip({ member: m, leadName: isFlat ? lead?.name ?? null : null }),
     menuKey: `agent:${m.id}`,
   };
 };
@@ -330,15 +327,15 @@ const agentRow = ({ world, m, depth, tab, fold, unseen, isChild = false, hasTwis
 // agent is one row.
 /**
  * @param {{ world: import("./world.js").DeskWorld, root: import("./world.js").DeskMember, depth: number, tab: ActiveTab, fold: Record<string, boolean>,
- *   unseen: ReadonlySet<string> | null, hasChip?: boolean, keyPrefix?: string }} params
+ *   hasChip?: boolean, keyPrefix?: string }} params
  * @returns {AgentRow[]}
  */
-const teamRows = ({ world, root, depth, tab, fold, unseen, hasChip = false, keyPrefix = "ag" }) => {
+const teamRows = ({ world, root, depth, tab, fold, hasChip = false, keyPrefix = "ag" }) => {
   const byId = new Map(world.members.map((m) => [m.id, m]));
   const team = getTeam({ members: world.members, root: root.id });
   const below = team.slice(1).filter((t) => byId.has(t.id));
-  if (below.length === 0) return [agentRow({ world, m: root, depth, tab, fold, unseen, hasChip, keyPrefix })];
-  const head = agentRow({ world, m: root, depth, tab, fold, unseen, hasTwisty: true, hasChip, keyPrefix });
+  if (below.length === 0) return [agentRow({ world, m: root, depth, tab, fold, hasChip, keyPrefix })];
+  const head = agentRow({ world, m: root, depth, tab, fold, hasTwisty: true, hasChip, keyPrefix });
   if (!head.isOpen) return [head];
   // Round 5 item 5: each child sits one level under its own lead (nest), so a child's children
   // hang off its icon; a child with children folds them with its own twisty.
@@ -350,7 +347,7 @@ const teamRows = ({ world, root, depth, tab, fold, unseen, hasChip = false, keyP
     if (t.depth > hideBelow) return;
     hideBelow = Infinity;
     const m = /** @type {import("./world.js").DeskMember} */ (byId.get(t.id));
-    const row = agentRow({ world, m, depth, tab, fold, unseen, isChild: true, hasTwisty: parents.has(t.id), nest: t.depth, keyPrefix });
+    const row = agentRow({ world, m, depth, tab, fold, isChild: true, hasTwisty: parents.has(t.id), nest: t.depth, keyPrefix });
     rows.push(row);
     if (row.hasTwisty && !row.isOpen) hideBelow = t.depth;
   });
@@ -359,7 +356,7 @@ const teamRows = ({ world, root, depth, tab, fold, unseen, hasChip = false, keyP
 
 /**
  * @param {{ world: import("./world.js").DeskWorld, space: string, name: string, hue: string | null, members: { id: string, state: string }[],
- *   count: number, foldKey: string, fold: Record<string, boolean>, unseen: ReadonlySet<string> | null, hasUrgent: boolean, menuKey: string | null, keyPrefix: string, tooltip: string,
+ *   count: number, foldKey: string, fold: Record<string, boolean>, hasUrgent: boolean, menuKey: string | null, keyPrefix: string, tooltip: string,
  *   isWorktree?: boolean }} params
  * @returns {GroupRow}
  */
@@ -496,9 +493,9 @@ const spaceTooltip = ({ sp, members }) => [`${sp.name}${sp.machine === LOCAL_MAC
 
 // A team's By status group (gh44-agents: a lead and its team move together): its loudest state
 // (getTeamState: needs you, then an error, then working, done, idle, as gh44-agents' crew.js
-// getSpaceStates). A team neither waiting nor working with an agent not seen goes to Done, not seen.
-/** @param {{ team: import("./world.js").DeskMember[], unseen: ReadonlySet<string> | null }} params @returns {string} */
-export const getTeamStatusKey = ({ team, unseen }) => {
+// getSpaceStates).
+/** @param {{ team: import("./world.js").DeskMember[] }} params @returns {string} */
+export const getTeamStatusKey = ({ team }) => {
   const state = getTeamState({ members: team });
   switch (state) {
     case "needs":
@@ -509,7 +506,7 @@ export const getTeamStatusKey = ({ team, unseen }) => {
       return "working";
     case "done":
     case "idle":
-      return team.some((m) => unseen?.has(m.id)) ? "unseen" : state;
+      return state;
     default:
       throw new Error(`unknown team state ${state}`);
   }
@@ -520,10 +517,10 @@ export const getTeamStatusKey = ({ team, unseen }) => {
 // the rest keep world order. members: every agent the group shows, each team lead first; roots: its
 // teams' leads (or lone agents). Empty groups drop out.
 /**
- * @param {{ world: import("./world.js").DeskWorld, unseen?: ReadonlySet<string> | null }} params
+ * @param {{ world: import("./world.js").DeskWorld }} params
  * @returns {{ key: string, name: string, mark: string, members: import("./world.js").DeskMember[], roots: import("./world.js").DeskMember[] }[]}
  */
-export const getStatusGroups = ({ world, unseen = null }) => {
+export const getStatusGroups = ({ world }) => {
   const byId = new Map(world.members.map((m) => [m.id, m]));
   /** @param {import("./world.js").DeskMember} root */
   const teamOf = (root) => getTeam({ members: world.members, root: root.id }).flatMap((t) => {
@@ -537,7 +534,7 @@ export const getStatusGroups = ({ world, unseen = null }) => {
     .map((m, i) => ({ m, i }))
     .sort((a, b) => (waitAt.get(a.m.id) ?? Infinity) - (waitAt.get(b.m.id) ?? Infinity) || a.i - b.i)
     .map(({ m }) => ({ root: m, team: teamOf(m) }));
-  const placed = roots.map((r) => ({ ...r, key: getTeamStatusKey({ team: r.team, unseen }) }));
+  const placed = roots.map((r) => ({ ...r, key: getTeamStatusKey({ team: r.team }) }));
   return STATUS_GROUPS.map((g) => {
     const mine = placed.filter((p) => p.key === g.key);
     return { ...g, members: mine.flatMap((p) => p.team), roots: mine.map((p) => p.root) };
@@ -546,12 +543,12 @@ export const getStatusGroups = ({ world, unseen = null }) => {
 
 // By status: each group's head wears its status's square; its teams hang off it on tree lines, a
 // lead with its team under it as By space draws them (gh44-agents), a space chip on each lead and
-// lone agent. The count is every agent shown. Each group has a menu (2.5: Close done, Mark all seen).
+// lone agent. The count is every agent shown. Each group has a menu (2.5: Close done).
 /**
- * @param {{ world: import("./world.js").DeskWorld, fold: Record<string, boolean>, tab: ActiveTab, unseen: ReadonlySet<string> | null }} params
+ * @param {{ world: import("./world.js").DeskWorld, fold: Record<string, boolean>, tab: ActiveTab }} params
  * @returns {SidebarRow[]}
  */
-const statusRows = ({ world, fold, tab, unseen }) => getStatusGroups({ world, unseen }).flatMap((g) => {
+const statusRows = ({ world, fold, tab }) => getStatusGroups({ world }).flatMap((g) => {
   const foldKey = FOLD.status(g.key);
   const isOpen = !fold[foldKey];
   /** @type {SidebarRow} */
@@ -560,7 +557,7 @@ const statusRows = ({ world, fold, tab, unseen }) => getStatusGroups({ world, un
     tone: g.key === "needs" || g.key === "blocked" ? g.key : null, menuKey: `status:${g.key}`, hasTile: true, mark: g.mark,
   };
   if (!isOpen) return [head];
-  return [head, ...g.roots.flatMap((root) => teamRows({ world, root, depth: 1, tab, fold, unseen, hasChip: true, keyPrefix: `st-${g.key}` }))];
+  return [head, ...g.roots.flatMap((root) => teamRows({ world, root, depth: 1, tab, fold, hasChip: true, keyPrefix: `st-${g.key}` }))];
 });
 
 // By leader (gh44-agents' By lead: groupAgents.js "lead", main.js leadHeader): each lead is its own
@@ -568,16 +565,16 @@ const statusRows = ({ world, fold, tab, unseen }) => getStatusGroups({ world, un
 // yet says how to add one. Then No lead, gh44-agents' nolead mark on its head, with every lone
 // agent. Leads in world order; rows keep their own keys, so By leader never reorders by rank.
 /**
- * @param {{ world: import("./world.js").DeskWorld, fold: Record<string, boolean>, tab: ActiveTab, unseen: ReadonlySet<string> | null }} params
+ * @param {{ world: import("./world.js").DeskWorld, fold: Record<string, boolean>, tab: ActiveTab }} params
  * @returns {SidebarRow[]}
  */
-const leaderRows = ({ world, fold, tab, unseen }) => {
+const leaderRows = ({ world, fold, tab }) => {
   const roots = world.members.filter((m) => m.root === m.id);
   const leads = roots.filter((m) => isLead({ members: world.members, id: m.id }));
   const lone = roots.filter((m) => !leads.includes(m));
   /** @type {SidebarRow[]} */
   const rows = leads.flatMap((root) => {
-    const [head, ...team] = teamRows({ world, root, depth: 0, tab, fold, unseen, hasChip: true, keyPrefix: "ld" });
+    const [head, ...team] = teamRows({ world, root, depth: 0, tab, fold, hasChip: true, keyPrefix: "ld" });
     const count = getTeam({ members: world.members, root: root.id }).length - 1;
     /** @type {SidebarRow[]} */
     const empty = count === 0 ? [{ kind: "empty", key: `empty-ld-${root.id}`, depth: 1, text: SIDEBAR_COPY.noTeamYet }] : [];
@@ -590,16 +587,16 @@ const leaderRows = ({ world, fold, tab, unseen }) => {
     kind: "stateGroup", key: "ld-none", depth: 0, name: SIDEBAR_COPY.noLead, count: lone.length, foldKey: FOLD.noLead, isOpen,
     tone: null, menuKey: null, hasTile: true, mark: null, family: "nolead",
   };
-  return [...rows, head, ...(isOpen ? lone.map((m) => agentRow({ world, m, depth: 1, tab, fold, unseen, hasChip: true, keyPrefix: "ld" })) : [])];
+  return [...rows, head, ...(isOpen ? lone.map((m) => agentRow({ world, m, depth: 1, tab, fold, hasChip: true, keyPrefix: "ld" })) : [])];
 };
 
 // Pinned (desk.js pinnedGroup): its rows on one line under the pin, the lead in the tooltip; a space chip only where the
 // tree does not already sit under the space (hasChip off in Merged).
 /**
- * @param {{ world: import("./world.js").DeskWorld, fold: Record<string, boolean>, tab: ActiveTab, unseen: ReadonlySet<string> | null, hasChip: boolean }} params
+ * @param {{ world: import("./world.js").DeskWorld, fold: Record<string, boolean>, tab: ActiveTab, hasChip: boolean }} params
  * @returns {SidebarRow[]}
  */
-const pinnedRows = ({ world, fold, tab, unseen, hasChip }) => {
+const pinnedRows = ({ world, fold, tab, hasChip }) => {
   const pinned = world.members.filter((m) => m.isPinned);
   if (pinned.length === 0) return [];
   /** @type {SidebarRow} */
@@ -608,7 +605,7 @@ const pinnedRows = ({ world, fold, tab, unseen, hasChip }) => {
     tone: null, menuKey: null, hasTile: true, mark: null, icon: "pin",
   };
   if (fold[FOLD.pinned]) return [head];
-  return [head, ...pinned.map((m) => agentRow({ world, m, depth: 1, tab, fold, unseen, isFlat: true, hasChip, keyPrefix: "pin" }))];
+  return [head, ...pinned.map((m) => agentRow({ world, m, depth: 1, tab, fold, isFlat: true, hasChip, keyPrefix: "pin" }))];
 };
 
 // A Recently closed row (search's `is:closed`): each close with its team under it on tree lines, as
@@ -629,19 +626,19 @@ const terminalRow = ({ t, ports, tab, depth = 1 }) => ({
 // Agents (desk.js sectionAgents): Pinned, then By space (the spaces with agents, Other spaces) or
 // By status.
 /** @param {SectionsInput & { fold: Record<string, boolean> }} input @returns {SidebarRow[]} */
-const agentRows = ({ world, git = {}, fold, tab = null, unseen = null, lens = LENS.spaces, views = [], order = {} }) => {
+const agentRows = ({ world, git = {}, fold, tab = null, lens = LENS.spaces, views = [], order = {} }) => {
   const view = getView({ views, id: lens });
   // Slice 2.10 (desk.js quickBar): a quick view says it is not saved, with Keep and Discard, above it all.
   /** @type {SidebarRow[]} */
   const rows = [
     ...(view?.temp ? [/** @type {SidebarRow} */ ({ kind: "quickBar", key: "quick-bar", depth: 0, viewId: view.id, text: QUICK_COPY.bar })] : []),
-    ...pinnedRows({ world, fold, tab, unseen, hasChip: true }),
+    ...pinnedRows({ world, fold, tab, hasChip: true }),
   ];
-  if (lens === LENS.status) rows.push(...statusRows({ world, fold, tab, unseen }));
-  if (lens === LENS.lead) rows.push(...leaderRows({ world, fold, tab, unseen }));
+  if (lens === LENS.status) rows.push(...statusRows({ world, fold, tab }));
+  if (lens === LENS.lead) rows.push(...leaderRows({ world, fold, tab }));
   // Slice 2.8: a custom view's sections in place of By space.
   if (view) {
-    rows.push(...getViewTree({ view, world, fold, tab, unseen, order }));
+    rows.push(...getViewTree({ view, world, fold, tab, order }));
     return rows;
   }
   const rootsOf = (/** @type {string | null} */ id) => world.members.filter((m) => m.root === m.id && m.space === id);
@@ -655,20 +652,20 @@ const agentRows = ({ world, git = {}, fold, tab = null, unseen = null, lens = LE
     const space = id ?? OTHER_SPACE;
     const foldKey = FOLD.agentSpace(space);
     rows.push(groupRow({
-      world, space, name: sp?.name ?? OTHER_SPACE_NAME, hue: sp?.hue ?? null, members: all, count: all.length, foldKey, fold, unseen,
+      world, space, name: sp?.name ?? OTHER_SPACE_NAME, hue: sp?.hue ?? null, members: all, count: all.length, foldKey, fold,
       hasUrgent: true, menuKey: getSpaceMenuKey({ space: id, kids }), keyPrefix: "as",
       tooltip: sp ? spaceTooltip({ world, sp, members: membersOf(id) }) : "Agents whose space this window does not show",
     }));
     if (fold[foldKey]) continue;
-    for (const root of rootsOf(id)) rows.push(...teamRows({ world, root, depth: 1, tab, fold, unseen }));
+    for (const root of rootsOf(id)) rows.push(...teamRows({ world, root, depth: 1, tab, fold }));
     for (const k of used) {
       const wt = /** @type {import("./world.js").DeskSpace} */ (world.spaces.find((s) => s.id === k));
       const wtKey = FOLD.agentSpace(k);
       rows.push(groupRow({
-        world, space: k, name: wt.name, hue: wt.hue, members: membersOf(k), count: membersOf(k).length, foldKey: wtKey, fold, unseen,
+        world, space: k, name: wt.name, hue: wt.hue, members: membersOf(k), count: membersOf(k).length, foldKey: wtKey, fold,
         hasUrgent: true, menuKey: `space:${k}`, keyPrefix: "as", tooltip: spaceTooltip({ world, sp: wt, members: membersOf(k) }), isWorktree: true,
       }));
-      if (!fold[wtKey]) for (const root of rootsOf(k)) rows.push(...teamRows({ world, root, depth: 2, tab, fold, unseen }));
+      if (!fold[wtKey]) for (const root of rootsOf(k)) rows.push(...teamRows({ world, root, depth: 2, tab, fold }));
     }
   }
   if (rows.length === 0) rows.push({ kind: "empty", key: "empty-agents", depth: 0, text: SIDEBAR_COPY.noAgents });
@@ -691,7 +688,7 @@ const terminalRows = ({ world, git = {}, terminals = [], ports = {}, fold, tab =
     const foldKey = FOLD.termSpace(space);
     rows.push(groupRow({
       world, space, name: sp?.name ?? OTHER_SPACE_NAME, hue: sp?.hue ?? null, members: [], count: termsOf(id).length + used.reduce((n, k) => n + termsOf(k).length, 0),
-      foldKey, fold, unseen: null, hasUrgent: false, menuKey: null, keyPrefix: "tm",
+      foldKey, fold, hasUrgent: false, menuKey: null, keyPrefix: "tm",
       tooltip: sp ? where(sp) : "Terminals whose space this window does not show",
     }));
     if (fold[foldKey]) continue;
@@ -700,7 +697,7 @@ const terminalRows = ({ world, git = {}, terminals = [], ports = {}, fold, tab =
       const wt = /** @type {import("./world.js").DeskSpace} */ (world.spaces.find((s) => s.id === k));
       const wtKey = FOLD.termSpace(k);
       rows.push(groupRow({
-        world, space: k, name: wt.name, hue: wt.hue, members: [], count: termsOf(k).length, foldKey: wtKey, fold, unseen: null,
+        world, space: k, name: wt.name, hue: wt.hue, members: [], count: termsOf(k).length, foldKey: wtKey, fold,
         hasUrgent: false, menuKey: null, keyPrefix: "tm", tooltip: where(wt), isWorktree: true,
       }));
       if (!fold[wtKey]) for (const t of termsOf(k)) rows.push(terminalRow({ t, ports, tab, depth: 2 }));
@@ -727,11 +724,11 @@ export const getLensName = (lens, views = []) => {
 // view of one section (2.10) shows its teams without a head.
 /**
  * @param {{ view: import("./views.js").DeskView, world: import("./world.js").DeskWorld, fold: Record<string, boolean>, tab: ActiveTab,
- *   unseen: ReadonlySet<string> | null, order?: import("./spaceOrder.js").SpaceOrder }} params
+ *   order?: import("./spaceOrder.js").SpaceOrder }} params
  * @returns {SidebarRow[]}
  */
-export const getViewTree = ({ view, world, fold, tab, unseen, order: saved = {} }) => {
-  const claims = getViewClaims({ view, world, unseen });
+export const getViewTree = ({ view, world, fold, tab, order: saved = {} }) => {
+  const claims = getViewClaims({ view, world });
   const roots = world.members.filter((m) => m.root === m.id);
   /** @param {string} rootId */
   const teamOf = (rootId) => world.members.filter((m) => m.root === rootId);
@@ -740,7 +737,7 @@ export const getViewTree = ({ view, world, fold, tab, unseen, order: saved = {} 
   const teams = ({ list, depth, sectionId }) => {
     const slot = getSectionSlot({ viewId: view.id, sectionId });
     const blocks = list.map((root) => {
-      const [head, ...rest] = teamRows({ world, root, depth, tab, fold, unseen, hasChip: true });
+      const [head, ...rest] = teamRows({ world, root, depth, tab, fold, hasChip: true });
       return { key: head.key, rows: [{ ...head, slot }, ...rest] };
     });
     return sortBySaved({ items: blocks, saved: saved[slot] }).flatMap((b) => b.rows);
@@ -749,7 +746,7 @@ export const getViewTree = ({ view, world, fold, tab, unseen, order: saved = {} 
     const only = roots.filter((r) => claims[r.id] === view.sections[0].id);
     // desk.js teamBlock(r) without a space chip: the quick view names its team or space already.
     return only.length > 0
-      ? only.flatMap((root) => teamRows({ world, root, depth: 0, tab, fold, unseen, hasChip: false }))
+      ? only.flatMap((root) => teamRows({ world, root, depth: 0, tab, fold, hasChip: false }))
       : [{ kind: "empty", key: `empty-${view.id}`, depth: 0, text: VIEW_COPY.nothingHere }];
   }
   const order = getSectionOrder(view);
@@ -833,9 +830,9 @@ export const getSectionsTree = (input) => {
 /** @param {SectionsInput} input @returns {SidebarRow[]} */
 export const getMergedTree = (input) => {
   const fold = input.fold ?? {};
-  const { world, git = {}, terminals = [], ports = {}, tab = null, unseen = null, order = {} } = input;
+  const { world, git = {}, terminals = [], ports = {}, tab = null, order = {} } = input;
   /** @type {SidebarRow[]} */
-  const rows = [...pinnedRows({ world, fold, tab, unseen, hasChip: false })];
+  const rows = [...pinnedRows({ world, fold, tab, hasChip: false })];
   const membersOf = (/** @type {string | null} */ id) => world.members.filter((m) => m.space === id);
   const termsOf = (/** @type {string | null} */ id) => terminals.filter((t) => t.space === id);
   // A space's teams, terminals and worktrees (each a block: its row, then the rows under it) in the
@@ -845,7 +842,7 @@ export const getMergedTree = (input) => {
     const slot = id ?? OTHER_SPACE;
     /** @type {SidebarRow[][]} */
     const blocks = [
-      ...membersOf(id).filter((m) => m.root === m.id).map((root) => teamRows({ world, root, depth, tab, fold, unseen })),
+      ...membersOf(id).filter((m) => m.root === m.id).map((root) => teamRows({ world, root, depth, tab, fold })),
       ...termsOf(id).map((t) => [terminalRow({ t, ports, tab, depth })]),
       ...worktrees,
     ];
@@ -860,7 +857,7 @@ export const getMergedTree = (input) => {
     const wt = /** @type {import("./world.js").DeskSpace} */ (world.spaces.find((s) => s.id === k));
     const wtKey = FOLD.mergedSpace(k);
     const head = groupRow({
-      world, space: k, name: wt.name, hue: wt.hue, members: membersOf(k), count: membersOf(k).length, foldKey: wtKey, fold, unseen,
+      world, space: k, name: wt.name, hue: wt.hue, members: membersOf(k), count: membersOf(k).length, foldKey: wtKey, fold,
       hasUrgent: true, menuKey: `space:${k}`, keyPrefix: "sp", tooltip: spaceTooltip({ world, sp: wt, members: membersOf(k) }), isWorktree: true,
     });
     if (fold[wtKey]) return [head];
@@ -874,7 +871,7 @@ export const getMergedTree = (input) => {
     const space = id ?? OTHER_SPACE;
     const foldKey = FOLD.mergedSpace(space);
     rows.push(groupRow({
-      world, space, name: sp?.name ?? OTHER_SPACE_NAME, hue: sp?.hue ?? null, members: all, count: all.length, foldKey, fold, unseen,
+      world, space, name: sp?.name ?? OTHER_SPACE_NAME, hue: sp?.hue ?? null, members: all, count: all.length, foldKey, fold,
       hasUrgent: true, menuKey: getSpaceMenuKey({ space: id, kids }), keyPrefix: "sp",
       tooltip: sp ? spaceTooltip({ world, sp, members: membersOf(id) }) : "Agents and terminals whose space this window does not show",
     }));
@@ -894,9 +891,9 @@ export const getMergedTree = (input) => {
 /** @param {SectionsInput & { side?: string, search: import("./search.js").SearchState }} input @returns {SidebarRow[]} */
 const getSearchTree = ({ side = SIDE.sections, search, ...input }) => {
   const fold = input.fold ?? {};
-  const { world, terminals = [], ports = {}, closed = [], tab = null, unseen = null } = input;
-  const res = getSearchResults({ world, terminals, ports, closed, unseen, search, isMerged: isMerged(side) });
-  const agents = res.agents.map((m) => agentRow({ world, m, depth: 0, tab, fold, unseen, isFlat: true, keyPrefix: "sr" }));
+  const { world, terminals = [], ports = {}, closed = [], tab = null } = input;
+  const res = getSearchResults({ world, terminals, ports, closed, search, isMerged: isMerged(side) });
+  const agents = res.agents.map((m) => agentRow({ world, m, depth: 0, tab, fold, isFlat: true, keyPrefix: "sr" }));
   /** @param {string} key @param {import("./search.js").TextRun[] | null} runs @returns {SidebarRow[]} */
   const hint = (key, runs) => (runs ? [{ kind: "empty", key, depth: 0, text: runs.map((r) => r.text).join(""), runs }] : []);
   if (res.isFiltered) {

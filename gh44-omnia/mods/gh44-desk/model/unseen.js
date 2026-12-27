@@ -1,9 +1,8 @@
 // Pure, so tests/ can load it.
-// Not seen (04 ★3; desk.js S.unseen): an agent that finished or replied since it was last on the
-// stage carries the lavender dot, and By status lists it under "Done, not seen". hc's `turn`
-// counts each time an agent's state leaves working (spike 0.2), so a finish and a reply both move
-// it. omnia.desk.seen keeps, per address, the turn it had when it was last on the stage; the agent
-// on the stage is seen all the time it is there, and opening it clears the dot.
+// Which agents finished or replied since they were last on the stage: done shows only until then
+// (withSeenDone). hc's `turn` counts each time an agent's state leaves working (spike 0.2), so a
+// finish and a reply both move it. omnia.desk.seen keeps, per address, the turn it had when it was
+// last on the stage; the agent on the stage is seen all the time it is there.
 
 /** @typedef {Record<string, number>} SeenMap */
 
@@ -27,7 +26,7 @@ export const getUnseen = ({ seen, turns, stageId }) => new Set(Object.keys(turns
   .filter((id) => isUnseen({ turn: turns[id], seenAt: seen[id], isOnStage: id === stageId })));
 
 /**
- * Mark agents seen at their current turn (opening one, "Mark all seen").
+ * Mark agents seen at their current turn (opening one).
  * @param {{ seen: SeenMap, turns: SeenMap, ids: string[] }} params
  * @returns {SeenMap}
  */
@@ -38,7 +37,7 @@ export const markSeen = ({ seen, turns, ids }) => ({
 
 /**
  * The seen map after a world change, or null when nothing changes (write only on a change). A new
- * agent starts seen at its turn, so a first install shows no dots and a new agent gets its dot only
+ * agent starts seen at its turn, so on a first install nothing is unseen and a new agent is only
  * once it finishes. The stage member stays seen. Gone agents drop out.
  * @param {{ seen: SeenMap, turns: SeenMap, stageId: string | null }} params
  * @returns {SeenMap | null}

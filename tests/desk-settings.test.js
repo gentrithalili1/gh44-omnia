@@ -18,7 +18,6 @@ test("sanitizeSettings keeps the store's first shape (the comp's four keys and i
   const out = sanitizeSettings(stored);
   assert.equal("startMode" in out, false);
   assert.equal(out.icons, "logos");
-  assert.equal(out.unseenDots, true);
   assert.equal(out.renameWithHaiku, true);
 });
 
@@ -34,28 +33,29 @@ test("sanitizeSettings drops bad values and unknown keys", () => {
   assert.equal("reports" in sanitizeSettings({ defaultView: "clean", reports: false }), false);
   assert.equal(out.icons, "astronauts");
   assert.equal(out.openAtStart, "needs");
+  // Not seen dots are gone: a saved switch is an unknown key now.
+  assert.equal("unseenDots" in sanitizeSettings({ unseenDots: false }), false);
   assert.equal("other" in out, false);
 });
 
 test("sanitizeSettings keeps a false switch", () => {
-  assert.equal(sanitizeSettings({ unseenDots: false }).unseenDots, false);
   assert.equal(sanitizeSettings({ renameWithHaiku: false }).renameWithHaiku, false);
 });
 
 test("setSetting returns the whole value after a valid change, null otherwise", () => {
-  const next = setSetting({ settings: { openAtStart: "needs" }, key: "unseenDots", value: false });
-  assert.equal(next?.unseenDots, false);
+  const next = setSetting({ settings: { openAtStart: "needs" }, key: "renameWithHaiku", value: false });
+  assert.equal(next?.renameWithHaiku, false);
   assert.equal(next?.openAtStart, "needs");
   assert.equal(setSetting({ settings: {}, key: "openAtStart", value: "mosaic" }), null);
   assert.equal(setSetting({ settings: {}, key: "layout", value: "focus" }), null);
   assert.equal(setSetting({ settings: {}, key: "nope", value: 1 }), null);
-  assert.equal(setSetting({ settings: {}, key: "unseenDots", value: "off" }), null);
+  assert.equal(setSetting({ settings: {}, key: "renameWithHaiku", value: "off" }), null);
   assert.equal(setSetting({ settings: {}, key: "peek", value: false }), null);
   assert.equal(setSetting({ settings: {}, key: "closeLeadTab", value: "ask" }), null);
 });
 
-test("isSwitchKey names the two switches", () => {
-  assert.deepEqual(Object.keys(SETTINGS_DEFAULTS).filter(isSwitchKey), ["unseenDots", "renameWithHaiku"]);
+test("isSwitchKey names the switch", () => {
+  assert.deepEqual(Object.keys(SETTINGS_DEFAULTS).filter(isSwitchKey), ["renameWithHaiku"]);
 });
 
 test("the nav is the comp's sections, Factory hidden, Desk gone (round 8); General is the first shown", () => {
@@ -84,7 +84,7 @@ test("every select row has the options its value is checked against", () => {
 
 test("each section has the comp's rows and copy", () => {
   assert.deepEqual(SETTINGS_SECTIONS.general.rows.map((r) => r.label), ["Open at start"]);
-  assert.deepEqual(SETTINGS_SECTIONS.sidebar.rows.map((r) => r.key), ["side", "unseenDots"]);
+  assert.deepEqual(SETTINGS_SECTIONS.sidebar.rows.map((r) => r.key), ["side"]);
   assert.deepEqual(SETTINGS_SECTIONS.newwork.rows.map((r) => r.key), ["defaultType", "defaultCheckout", "reposFolder", "renameWithHaiku"]);
   assert.deepEqual(SETTINGS_SECTIONS.newwork.rows.find((r) => r.key === "reposFolder")?.control, { kind: "folder" });
   assert.deepEqual(SETTINGS_SECTIONS.appearance.rows.map((r) => r.key), ["theme", "icons"]);
@@ -105,7 +105,7 @@ test("getRowValue reads the sidebar layout and theme from where they live", () =
   assert.equal(getRowValue({ key: "side", settings, side: "merged", appearance: "dark" }), "merged");
   assert.equal(getRowValue({ key: "side", settings, side: null, appearance: "dark" }), "sections");
   assert.equal(getRowValue({ key: "theme", settings, side: null, appearance: "light" }), "light");
-  assert.equal(getRowValue({ key: "unseenDots", settings, side: null, appearance: "light" }), true);
+  assert.equal(getRowValue({ key: "renameWithHaiku", settings, side: null, appearance: "light" }), true);
 });
 
 test("getOpenAtStart: tabs from last time, or the oldest wait", () => {

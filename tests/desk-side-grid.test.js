@@ -27,7 +27,7 @@ const rowsIn = (lens, { fold = {}, search = null } = {}) => {
   world.members = world.members.map((m) => (m.id === "t43" ? { ...m, isPinned: true } : m));
   return getSidebarTree({
     side: SIDE.sections, world, terminals: getDeskTerminals(input), ports: extras.ports, closed: extras.closed, git: extras.git,
-    fold, tab: null, unseen: null, lens, search, views: [WEEK],
+    fold, tab: null, lens, search, views: [WEEK],
   });
 };
 const HEADS = ["machine", "group", "stateGroup", "viewSection"];

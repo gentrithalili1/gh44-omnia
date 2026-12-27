@@ -70,9 +70,9 @@ test("Merged hides view items: quick views show only in Sections", () => {
   assert.equal(itemOf(sections, "quickTeam").label, "Quick view of this team");
   const merged = getRowMenu({ member: member("t41"), members, side: "merged", canQuickView: true });
   assert.equal(itemOf(merged, "quickTeam"), undefined);
-  const spaceSections = getSpaceMenu({ space: "omnia", members, unseen: new Set(), side: "sections", canQuickView: true });
+  const spaceSections = getSpaceMenu({ space: "omnia", members, side: "sections", canQuickView: true });
   assert.ok(itemOf(spaceSections, "quickSpace"));
-  const spaceMerged = getSpaceMenu({ space: "omnia", members, unseen: new Set(), side: "merged", canQuickView: true });
+  const spaceMerged = getSpaceMenu({ space: "omnia", members, side: "merged", canQuickView: true });
   assert.equal(itemOf(spaceMerged, "quickSpace"), undefined);
   // Until quick views land (2.10) neither layout offers them.
   assert.equal(itemOf(getRowMenu({ member: member("t41"), members, side: "sections" }), "quickTeam"), undefined);
@@ -94,30 +94,29 @@ test("the terminal menu: Open, Rename… with a pane, one Open localhost per por
 });
 
 test("a space's menu: gh44-omnia's items, the worktree ones by its git, then Desk's, Close space last", () => {
-  const plain = getSpaceMenu({ space: "omnia", members, unseen: new Set(["t42"]), side: "sections" });
-  assert.deepEqual(keys(plain), ["newAgent", "newTab", "-", "rename", "markSeen", "closeDone", "-", "closeSpace"]);
+  const plain = getSpaceMenu({ space: "omnia", members, side: "sections" });
+  assert.deepEqual(keys(plain), ["newAgent", "newTab", "-", "rename", "closeDone", "-", "closeSpace"]);
   assert.deepEqual(itemOf(plain, "newAgent").action, { kind: "newWork", space: "omnia" });
   assert.deepEqual(itemOf(plain, "newTab").action, { kind: "newTab", space: "omnia" });
   assert.deepEqual(itemOf(plain, "rename").action, { kind: "renameSpace", space: "omnia" });
   assert.equal(itemOf(plain, "closeDone").label, "Close done (1)");
   assert.deepEqual(itemOf(plain, "closeDone").action, { kind: "close", ids: ["t42"] });
-  assert.equal(itemOf(plain, "markSeen").isDisabled, false);
   assert.equal(itemOf(plain, "closeSpace").label, "Close space");
   assert.equal(itemOf(plain, "closeSpace").isDanger, true);
-  const repo = getSpaceMenu({ space: "omnia", members, unseen: null, side: "sections", facts: getSpaceFacts({ repo: "/r", isLinked: false }) });
-  assert.deepEqual(keys(repo), ["newAgent", "newTab", "manageWorktrees", "-", "rename", "markSeen", "closeDone", "-", "closeSpace"]);
+  const repo = getSpaceMenu({ space: "omnia", members, side: "sections", facts: getSpaceFacts({ repo: "/r", isLinked: false }) });
+  assert.deepEqual(keys(repo), ["newAgent", "newTab", "manageWorktrees", "-", "rename", "closeDone", "-", "closeSpace"]);
   assert.deepEqual(itemOf(repo, "manageWorktrees").action, { kind: "worktree", space: "omnia", step: "manage" });
   assert.equal(itemOf(repo, "openSpace"), undefined);
   assert.deepEqual(getSpaceFacts(null), { isRepo: false, isLinked: false });
 });
 
 test("a worktree row's menu and a linked worktree's: Worktrees and branches… too, and Remove worktree… when linked", () => {
-  const linked = getSpaceMenu({ space: "omnia", members, unseen: null, side: "sections", facts: getSpaceFacts({ repo: "/r", isLinked: true }) });
-  assert.deepEqual(keys(linked), ["newAgent", "newTab", "manageWorktrees", "-", "rename", "markSeen", "closeDone", "-", "removeWorktree", "closeSpace"]);
+  const linked = getSpaceMenu({ space: "omnia", members, side: "sections", facts: getSpaceFacts({ repo: "/r", isLinked: true }) });
+  assert.deepEqual(keys(linked), ["newAgent", "newTab", "manageWorktrees", "-", "rename", "closeDone", "-", "removeWorktree", "closeSpace"]);
   assert.deepEqual(itemOf(linked, "removeWorktree").action, { kind: "worktree", space: "omnia", step: "remove" });
   // The repo's own checkout as a worktree row shares its space with the space row: the row decides.
-  const row = getSpaceMenu({ space: "omnia", members, unseen: null, side: "sections", facts: getSpaceFacts({ repo: "/r", isLinked: false }), isWorktreeRow: true });
-  assert.deepEqual(keys(row), ["newAgent", "newTab", "manageWorktrees", "-", "rename", "markSeen", "closeDone", "-", "closeSpace"]);
+  const row = getSpaceMenu({ space: "omnia", members, side: "sections", facts: getSpaceFacts({ repo: "/r", isLinked: false }), isWorktreeRow: true });
+  assert.deepEqual(keys(row), ["newAgent", "newTab", "manageWorktrees", "-", "rename", "closeDone", "-", "closeSpace"]);
   assert.deepEqual(itemOf(row, "newAgent").action, { kind: "newWork", space: "omnia", checkout: "current" });
 });
 
@@ -137,11 +136,11 @@ test("the menu of a worktree not open as a space: New agent…, New tab, Worktre
 });
 
 test("a main checkout's stand-in menu: the worktree items on its first worktree's space, no Open space", () => {
-  const stand = getCheckoutMenu({ kids: ["omnia"], members, unseen: null });
-  assert.deepEqual(keys(stand), ["manageWorktrees", "-", "markSeen", "closeDone"]);
+  const stand = getCheckoutMenu({ kids: ["omnia"], members });
+  assert.deepEqual(keys(stand), ["manageWorktrees", "-", "closeDone"]);
   assert.deepEqual(itemOf(stand, "manageWorktrees").action, { kind: "worktree", space: "omnia", step: "manage" });
   // No worktree space open: no worktree items, and no rule to lead the menu.
-  assert.deepEqual(keys(getCheckoutMenu({ kids: [], members, unseen: null })), ["markSeen", "closeDone"]);
+  assert.deepEqual(keys(getCheckoutMenu({ kids: [], members })), ["closeDone"]);
 });
 
 test("a machine's menu: New space and New agent… there, Rename…, Collapse all with more than one machine", () => {
@@ -181,26 +180,23 @@ test("a Recently closed row's menu: Reopen (a team: all n, only the lead), Copy 
   assert.equal(withoutHidden({ rows, hidden: null }), rows);
 });
 
-test("group members: a space's agents, a status group's whole teams, and Done, not seen from the unseen set", () => {
-  assert.deepEqual(getGroupMembers({ menuKey: "space:theme", members, unseen: null }).map((m) => m.id), ["t51", "t52", "t53"]);
+test("group members: a space's agents, a status group's whole teams", () => {
+  assert.deepEqual(getGroupMembers({ menuKey: "space:theme", members }).map((m) => m.id), ["t51", "t52", "t53"]);
   // audit is done, but clean-view needs you: Omnia redesign's whole team is in Needs you.
-  assert.deepEqual(getGroupMembers({ menuKey: "status:needs", members, unseen: null }).map((m) => m.id), ["t41", "t42", "t43", "t44", "t45", "t61"]);
-  assert.deepEqual(getGroupMembers({ menuKey: "status:done", members, unseen: null }).map((m) => m.id), ["t62"]);
-  assert.deepEqual(getGroupMembers({ menuKey: "status:unseen", members, unseen: new Set(["t42", "t62"]) }).map((m) => m.id), ["t62"]);
-  assert.deepEqual(getGroupMembers({ menuKey: "nope:x", members, unseen: null }), []);
+  assert.deepEqual(getGroupMembers({ menuKey: "status:needs", members }).map((m) => m.id), ["t41", "t42", "t43", "t44", "t45", "t61"]);
+  assert.deepEqual(getGroupMembers({ menuKey: "status:done", members }).map((m) => m.id), ["t62"]);
+  assert.deepEqual(getGroupMembers({ menuKey: "nope:x", members }), []);
 });
 
-test("the group menu: Close done (n) and Mark all seen, off when nothing applies", () => {
-  const done = getGroupMenu({ menuKey: "status:needs", members, unseen: new Set(["t42"]) });
-  assert.deepEqual(keys(done), ["closeDone", "markSeen"]);
+test("the group menu: Close done (n), off when nothing applies", () => {
+  const done = getGroupMenu({ menuKey: "status:needs", members });
+  assert.deepEqual(keys(done), ["closeDone"]);
   assert.equal(itemOf(done, "closeDone").label, "Close done (1)");
-  assert.equal(itemOf(done, "markSeen").isDisabled, false);
-  const theme = getSpaceMenu({ space: "theme", members, unseen: new Set(), side: "sections" });
+  const theme = getSpaceMenu({ space: "theme", members, side: "sections" });
   assert.equal(itemOf(theme, "closeDone").label, "Close done (0)");
   assert.equal(itemOf(theme, "closeDone").isDisabled, true);
-  assert.equal(itemOf(theme, "markSeen").isDisabled, true);
-  const status = getGroupMenu({ menuKey: "status:working", members, unseen: new Set() });
-  assert.deepEqual(keys(status), ["closeDone", "markSeen"]);
+  const status = getGroupMenu({ menuKey: "status:working", members });
+  assert.deepEqual(keys(status), ["closeDone"]);
 });
 
 test("a close takes a lead's whole team and lists it once; children end before their lead", () => {

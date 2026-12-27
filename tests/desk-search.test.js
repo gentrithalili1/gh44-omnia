@@ -66,7 +66,7 @@ test("an unknown token with nothing found says what its key takes", () => {
   const rows = tree({ query: "is:sleeping", tokens: [] });
   assert.deepEqual(rows.map(line), [
     "~ Nothing matches is:sleeping.",
-    "~ is: takes needs blocked working idle done unseen closed. Finish with a space.",
+    "~ is: takes needs blocked working idle done closed. Finish with a space.",
     "+ Start “is:sleeping” as new work",
   ]);
   assert.deepEqual(rows[1].runs.slice(0, 3), [{ text: "is:", kind: "code" }, { text: " takes ", kind: "plain" }, { text: "needs", kind: "code" }]);
@@ -92,9 +92,8 @@ test("filters with no match say a view would fill in; Merged says less", () => {
   assert.deepEqual(unknown.map(line).at(-1), "~ on: takes local mini. Finish with a space.");
 });
 
-test("not seen and quiet agents match their status words", () => {
-  const unseen = new Set(["t42", "t62"]);
-  assert.deepEqual(results({ query: "", tokens: [{ field: "status", op: "is", value: "unseen" }] }, { unseen }).agents.map((m) => m.id), ["t42", "t62"]);
+test("done and quiet agents match their status words", () => {
+  assert.deepEqual(results({ query: "", tokens: [{ field: "status", op: "is", value: "done" }] }).agents.map((m) => m.id), ["t42", "t62"]);
   assert.deepEqual(results({ query: "", tokens: [{ field: "machine", op: "is", value: "mini" }, { field: "status", op: "is", value: "working" }] }).agents.map((m) => m.id), ["t71"]);
 });
 

@@ -25,8 +25,6 @@ export const readSettings = () => sanitizeSettings(readStore("settings"));
 
 export const readAppearance = () => getAppearance(herdrSettings());
 
-export const isUnseenDotsOn = () => readSettings().unseenDots;
-
 // One control changed: saved at once ("Saved as you change them"). Sidebar layout has its own store
 // (the sidebar head's switch writes it too); the theme is Herdr's appearance.
 /** @param {{ key: string, value: unknown }} params */

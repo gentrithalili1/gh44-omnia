@@ -67,7 +67,7 @@ const menuLead = (tools) => {
 const factsOf = (space) => getSpaceFacts(getDemoSidebar().git[space]);
 
 // Right-click on the gh44-omnia group in Agents: the space menu (New agent…, New tab, the worktree
-// items, Rename…, Quick view, Mark all seen, Close done (1), Close space).
+// items, Rename…, Quick view, Close done (1), Close space).
 /** @param {SceneTools} tools */
 const menuGroup = (tools) => {
   base(tools);

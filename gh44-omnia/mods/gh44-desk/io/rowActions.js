@@ -22,7 +22,6 @@ import { readWorld, readInput, isDemo } from "./live.js";
 import { putOnStage } from "./stage.js";
 import { openNewWork } from "./newWork.js";
 import { openFolderSpace, chooseReposFolder } from "./newPicker.js";
-import { markSeenNow, readUnseen } from "./seen.js";
 import { showToast } from "./toasts.js";
 import { setLabels, interrupt, keys, send } from "./hc.js";
 import { readClosed, reopenClosed } from "./closed.js";
@@ -106,12 +105,12 @@ export const readMenuItems = ({ menuKey, ports = [], facts = null, closed = null
     }
     case "space":
       return world.spaces.some((s) => s.id === value)
-        ? getSpaceMenu({ space: value, members: world.members, unseen: readUnseen(), side, canQuickView: true, facts: facts ?? undefined })
+        ? getSpaceMenu({ space: value, members: world.members, side, canQuickView: true, facts: facts ?? undefined })
         : [];
     // A worktree row open as a space: its space's menu, New agent… on this checkout.
     case "wtrow":
       return world.spaces.some((s) => s.id === value)
-        ? getSpaceMenu({ space: value, members: world.members, unseen: readUnseen(), side, canQuickView: true, facts: facts ?? undefined, isWorktreeRow: true })
+        ? getSpaceMenu({ space: value, members: world.members, side, canQuickView: true, facts: facts ?? undefined, isWorktreeRow: true })
         : [];
     // A worktree row not open as a space: a menu on its folder.
     case "wtfolder": {
@@ -120,7 +119,7 @@ export const readMenuItems = ({ menuKey, ports = [], facts = null, closed = null
     }
     case "checkout": {
       const { kids } = parseCheckoutMenuValue(value);
-      return getCheckoutMenu({ kids: kids.filter((k) => world.spaces.some((s) => s.id === k)), members: world.members, unseen: readUnseen() });
+      return getCheckoutMenu({ kids: kids.filter((k) => world.spaces.some((s) => s.id === k)), members: world.members });
     }
     case "machine": {
       const machines = [...new Set(world.spaces.map((s) => s.machine))];
@@ -129,7 +128,7 @@ export const readMenuItems = ({ menuKey, ports = [], facts = null, closed = null
     case "closed":
       return closed && closed.id === value ? getClosedMenu({ row: closed }) : [];
     case "status":
-      return getGroupMenu({ menuKey, members: world.members, unseen: readUnseen() });
+      return getGroupMenu({ menuKey, members: world.members });
     case "filter":
       return /** @type {MenuEntry[]} */ (value === "pick" ? getRuleFieldItems({ hasClosed: true }) : getRuleValueItems({ field: value, world }));
     // Slice 2.8: the view menu, a section's or Unsorted's menu, the selection bar's Move, a section's rule picker.
@@ -138,7 +137,7 @@ export const readMenuItems = ({ menuKey, ports = [], facts = null, closed = null
     case "section":
     case "unsorted": {
       const menuView = withClaims(readView(kind === "section" ? value.split("/")[0] : value));
-      return getGroupMenu({ menuKey, members: world.members, unseen: readUnseen(), menuView });
+      return getGroupMenu({ menuKey, members: world.members, menuView });
     }
     case "selmove": {
       const view = getMoveView({ views: readViewList(), lens: String(readStore("lens")) });
@@ -378,9 +377,6 @@ const runRowAction = async ({ action, cx }) => {
       return;
     case "reopen":
       await reopenAgents({ ids: /** @type {string[]} */ (action.ids ?? []), cx });
-      return;
-    case "markSeen":
-      markSeenNow({ ids: /** @type {string[]} */ (action.ids ?? []) });
       return;
     case "openTerm":
       getOpenShellTab()?.({ term: String(action.id) });

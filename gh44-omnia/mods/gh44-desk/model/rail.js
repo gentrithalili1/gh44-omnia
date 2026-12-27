@@ -30,7 +30,6 @@ import { PLAIN_LOGO } from "./logos.js";
 export const MAX_SEGMENTS = 8;
 // About what fits a 54px line of 11px text: a longer name takes a second line where the view has one.
 const LINE_CHARS = 9;
-const RAIL_COPY = { unseen: "Not seen" };
 
 // A name on up to two lines, broken at a space or after a hyphen; the cell cuts what is still too long.
 /** @param {string} name @returns {string[]} */
@@ -50,11 +49,11 @@ export const getNameLines = (name) => {
 const isWorkingState = (state) => state === "working" || state === "quiet";
 
 // How many agents are in the state a cell shows.
-/** @param {{ members: DeskMember[], state: string | null, unseen: ReadonlySet<string> | null }} params */
-const countState = ({ members, state, unseen }) => {
+/** @param {{ members: DeskMember[], state: string | null }} params */
+const countState = ({ members, state }) => {
   if (state === null) return 0;
   if (isWorkingState(state)) return members.filter((m) => isWorkingState(m.state)).length;
-  return members.filter((m) => m.state === state && (state !== "done" || Boolean(unseen?.has(m.id)))).length;
+  return members.filter((m) => m.state === state).length;
 };
 
 /** @param {string[]} states */
@@ -68,11 +67,11 @@ const getUrgentTarget = (members) => {
 };
 
 /**
- * @param {{ world: DeskWorld, tab?: { kind: string, root?: string | null } | null, unseen?: ReadonlySet<string> | null, side?: string, lens?: string,
+ * @param {{ world: DeskWorld, tab?: { kind: string, root?: string | null } | null, side?: string, lens?: string,
  *   views?: import("./views.js").DeskView[] }} params
  * @returns {RailGroup[]}
  */
-export const getRailGroups = ({ world, tab = null, unseen = null, side = "", lens = LENS.spaces, views = [] }) => {
+export const getRailGroups = ({ world, tab = null, side = "", lens = LENS.spaces, views = [] }) => {
   const shownRoot = tab?.kind === "team" ? tab.root ?? null : null;
   const roots = world.members.filter((m) => m.root === m.id);
   /** @param {DeskMember} root */
@@ -84,10 +83,10 @@ export const getRailGroups = ({ world, tab = null, unseen = null, side = "", len
    */
   const makeGroup = (group) => {
     const members = group.teams.flat();
-    const urgent = getUrgentState({ members, isOpen: false, unseen });
+    const urgent = getUrgentState({ members, isOpen: false });
     return {
-      lines: [group.name], count: null, urgent, urgentCount: countState({ members, state: urgent, unseen }),
-      segments: capSegments(group.teams.map((team) => getUrgentState({ members: team, isOpen: false, unseen }) ?? "idle")),
+      lines: [group.name], count: null, urgent, urgentCount: countState({ members, state: urgent }),
+      segments: capSegments(group.teams.map((team) => getUrgentState({ members: team, isOpen: false }) ?? "idle")),
       isCurrent: group.teams.some(([first]) => first.id === shownRoot),
       target: getUrgentTarget(members), isTeam: false, hasChip: true, space: null, newWork: null, ...group,
     };
@@ -114,8 +113,8 @@ export const getRailGroups = ({ world, tab = null, unseen = null, side = "", len
     })];
   };
 
-  const statusGroups = () => getStatusGroups({ world, unseen }).map((g) => makeGroup({
-    key: `status:${g.key}`, name: g.name, lines: [g.key === "unseen" ? RAIL_COPY.unseen : g.name], mark: { kind: "state", state: g.mark },
+  const statusGroups = () => getStatusGroups({ world }).map((g) => makeGroup({
+    key: `status:${g.key}`, name: g.name, mark: { kind: "state", state: g.mark },
     teams: g.roots.map(teamOf), count: g.members.length, segments: [],
     // Its teams come oldest wait first, so the first agent in the group's state is the one to open.
     target: { kind: "agent", id: (g.members.find((m) => m.state === g.key) ?? g.members[0]).id },
@@ -133,7 +132,7 @@ export const getRailGroups = ({ world, tab = null, unseen = null, side = "", len
 
   /** @param {import("./views.js").DeskView} view */
   const sectionGroups = (view) => {
-    const claims = getViewClaims({ view, world, unseen });
+    const claims = getViewClaims({ view, world });
     const sections = getSectionOrder(view).map(({ section }) => {
       const name = section.name || VIEW_COPY.untitled;
       return makeGroup({

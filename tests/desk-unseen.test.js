@@ -20,20 +20,20 @@ test("getUnseen lists every address whose turn passed its seen turn, except the 
   assert.deepEqual([...getUnseen({ seen, turns, stageId: "c" })], ["a"]);
 });
 
-test("a first sight records every agent at its turn, so a fresh install shows no dots", () => {
+test("a first sight records every agent at its turn, so a fresh install has nothing unseen", () => {
   const turns = { a: 7, b: 0 };
   const next = getSeenUpdate({ seen: {}, turns, stageId: null });
   assert.deepEqual(next, { a: 7, b: 0 });
   assert.equal(getUnseen({ seen: next, turns, stageId: null }).size, 0);
 });
 
-test("a new agent gets its dot once it finishes its first turn", () => {
+test("a new agent is unseen once it finishes its first turn", () => {
   const seen = getSeenUpdate({ seen: { a: 1 }, turns: { a: 1, n: 0 }, stageId: null });
   assert.deepEqual(seen, { a: 1, n: 0 });
   assert.deepEqual([...getUnseen({ seen, turns: { a: 1, n: 1 }, stageId: null })], ["n"]);
 });
 
-test("the stage member stays seen while there, so it has no dot after it leaves", () => {
+test("the stage member stays seen while there, so it is not unseen after it leaves", () => {
   const next = getSeenUpdate({ seen: { a: 1, b: 1 }, turns: { a: 3, b: 2 }, stageId: "a" });
   assert.deepEqual(next, { a: 3, b: 1 });
   assert.deepEqual([...getUnseen({ seen: next, turns: { a: 3, b: 2 }, stageId: "b" })], []);
@@ -48,7 +48,7 @@ test("getSeenUpdate is null when nothing changes, and drops gone agents", () => 
 
 test("markSeen sets the given agents to their current turn and skips unknown ones", () => {
   assert.deepEqual(markSeen({ seen: { a: 1, b: 1 }, turns: { a: 4, b: 2 }, ids: ["a", "zz"] }), { a: 4, b: 1 });
-  assert.deepEqual(markSeen({ seen: { a: 1, b: 1 }, turns: { a: 4, b: 2 }, ids: ["a", "b"] }), { a: 4, b: 2 }, "Mark all seen");
+  assert.deepEqual(markSeen({ seen: { a: 1, b: 1 }, turns: { a: 4, b: 2 }, ids: ["a", "b"] }), { a: 4, b: 2 });
 });
 
 test("the seen stage member: a team tab's focus, else its root; nothing on a shell tab", () => {

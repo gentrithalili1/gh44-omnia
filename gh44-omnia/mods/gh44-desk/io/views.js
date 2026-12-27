@@ -17,7 +17,6 @@ import { DOCS } from "../store.js";
 import { LENS, BUILT_IN_LENSES, FOLD, isMerged } from "../model/sidebar.js";
 import { readStore, writeStore } from "./shared.js";
 import { readWorld, isDemo } from "./live.js";
-import { readUnseen } from "./seen.js";
 import { showToast } from "./toasts.js";
 import { setLabels } from "./hc.js";
 import { getDoc, waitDoc, writeDoc, DOC_POLL_MS } from "./docs.js";
@@ -60,7 +59,7 @@ export const readView = (id) => getView({ views: readViewList(), id });
 
 // A view with the section each team shows in, as the menus need it.
 /** @param {DeskView | null} view @returns {import("../model/menus.js").MenuView | null} */
-export const withClaims = (view) => (view ? { view, claims: getViewClaims({ view, world: readWorld(), unseen: readUnseen() }) } : null);
+export const withClaims = (view) => (view ? { view, claims: getViewClaims({ view, world: readWorld() }) } : null);
 
 // ── Writing ──
 
@@ -383,7 +382,7 @@ export const unfileWithUndo = async ({ id, viewId }) => {
   if (!view || !member) return;
   const root = world.members.find((m) => m.id === member.root) ?? member;
   const { [root.id]: prev = null, ...without } = readMembership(viewId);
-  const still = getClaims({ view, teams: getTeams(world), membership: without, world, unseen: readUnseen() })[root.id];
+  const still = getClaims({ view, teams: getTeams(world), membership: without, world })[root.id];
   if (still) {
     showToast({ text: VIEW_TOASTS.stays({ name: root.name, section: view.sections.find((s) => s.id === still)?.name ?? "" }) });
     return;
@@ -423,9 +422,8 @@ export const stepTeamSection = async ({ id, dir }) => {
   if (!view || !member) return;
   const root = world.members.find((m) => m.id === member.root) ?? member;
   const membership = readMembership(view.id);
-  const unseen = readUnseen();
   /** @param {Record<string, string>} m */
-  const reclaim = (m) => getClaims({ view, teams: getTeams(world), membership: m, world, unseen });
+  const reclaim = (m) => getClaims({ view, teams: getTeams(world), membership: m, world });
   const step = getSectionStep({ view, root, dir, claims: reclaim(membership), reclaim, membership });
   switch (step.status) {
     case "toast":

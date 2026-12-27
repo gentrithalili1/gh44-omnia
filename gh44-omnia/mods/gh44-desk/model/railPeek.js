@@ -6,7 +6,7 @@ import { getWaitText, isAttention, STATE_RANK } from "./states.js";
 import { getUrgentState } from "./urgent.js";
 import { getNoteText, isPermissionWait } from "./permission.js";
 import { getShortSpaceName } from "./sidebar.js";
-import { getSeenState, PLAIN_LOGO } from "./logos.js";
+import { PLAIN_LOGO } from "./logos.js";
 import { SIZE } from "./tokens.js";
 
 /** @typedef {import("./world.js").DeskMember} DeskMember */
@@ -39,10 +39,10 @@ const getNote = (m) => getNoteText(m.msg) ?? FALLBACK_NOTES[/** @type {keyof typ
 const getSpeaker = (team) => [...team].filter((m) => isAttention(m.state)).sort((a, b) => STATE_RANK[a.state] - STATE_RANK[b.state])[0] ?? team[0];
 
 /**
- * @param {{ group: import("./rail.js").RailGroup, world: import("./world.js").DeskWorld, shownId?: string | null, unseen?: ReadonlySet<string> | null }} params
+ * @param {{ group: import("./rail.js").RailGroup, world: import("./world.js").DeskWorld, shownId?: string | null }} params
  * @returns {PeekRow[]}
  */
-export const getPeekRows = ({ group, world, shownId = null, unseen = null }) => {
+export const getPeekRows = ({ group, world, shownId = null }) => {
   /** @param {{ team: DeskMember[], isChild?: boolean, hasSegments?: boolean }} params @returns {PeekRow} */
   const toRow = ({ team, isChild = false, hasSegments = true }) => {
     const [first, ...rest] = team;
@@ -51,7 +51,7 @@ export const getPeekRows = ({ group, world, shownId = null, unseen = null }) => 
     const words = getNote(speaker);
     return {
       id: first.id, name: first.label, logo: first.logo ?? PLAIN_LOGO, isLead: world.members.some((m) => m.lead === first.id), isChild,
-      isCurrent: first.id === shownId, state: getSeenState({ state: first.state, isUnseen: Boolean(unseen?.has(first.id)) }),
+      isCurrent: first.id === shownId, state: first.state,
       wait: getWaitText({ since: speaker.since, now: world.now }),
       // A child under its lead speaks only when it waits, so a big team stays short.
       note: isChild && !isAttention(speaker.state) ? null : speaker === first ? words : `${speaker.label}: ${words}`,

@@ -19,11 +19,11 @@ import { LOCAL_MACHINE } from "./world.js";
 export const FIELD = { status: "status", space: "space", lead: "lead", machine: "machine", name: "name" };
 const TOKEN_FIELD = { is: "status", space: "space", lead: "lead", on: "machine" };
 const FIELD_TOKEN = { status: "is", space: "space", lead: "lead", machine: "on" };
-export const STATUS_VALUES = ["needs", "blocked", "working", "idle", "done", "unseen"];
+export const STATUS_VALUES = ["needs", "blocked", "working", "idle", "done"];
 // `is:closed`: the search's Recently closed filter. Only closed agents carry it, so it is a search
 // filter, not a view rule (views claim live teams).
 export const CLOSED_STATUS = "closed";
-const STATUS_ALIAS = { "needs-you": "needs", "not-seen": "unseen", new: "unseen" };
+const STATUS_ALIAS = { "needs-you": "needs" };
 // `on:this` and `on:this-computer` name this machine.
 const THIS_MACHINE = ["this", "this-computer"];
 // Quiet agents work without output: a status rule counts them as working (03 §4.5).
@@ -34,8 +34,6 @@ export const RULE_COPY = {
   thisComputer: "this computer",
   thisComputerTitle: "This computer",
   closedLead: "a closed lead",
-  notSeen: "not seen",
-  notSeenTitle: "Not seen",
   closed: "recently closed",
   closedTitle: "Recently closed",
   contains: " contains ",
@@ -67,12 +65,11 @@ export const getLeads = (world) => world.members.filter((m) => !m.lead && world.
 /** @param {Rule} a @param {Rule} b */
 export const isSameRule = (a, b) => a.field === b.field && a.value === b.value;
 
-// One rule against one agent (desk.js ruleHit). unseen: the not-seen set (model/unseen.js).
-/** @param {{ member: RuleMember, rule: Rule, world: RuleWorld, unseen?: ReadonlySet<string> | null }} params */
-export const ruleHit = ({ member, rule, world, unseen = null }) => {
+// One rule against one agent (desk.js ruleHit).
+/** @param {{ member: RuleMember, rule: Rule, world: RuleWorld }} params */
+export const ruleHit = ({ member, rule, world }) => {
   switch (rule.field) {
     case "status":
-      if (rule.value === "unseen") return Boolean(unseen?.has(member.id));
       if (rule.value === "working") return WORKING_STATES.includes(member.state);
       return member.state === rule.value;
     case "space":
@@ -93,15 +90,15 @@ export const ruleHit = ({ member, rule, world, unseen = null }) => {
 };
 
 // Every rule against one agent (desk.js matches): any-of within a field, all-of across fields.
-/** @param {{ member: RuleMember, rules: Rule[], world: RuleWorld, unseen?: ReadonlySet<string> | null }} params */
-export const matches = ({ member, rules, world, unseen = null }) => {
+/** @param {{ member: RuleMember, rules: Rule[], world: RuleWorld }} params */
+export const matches = ({ member, rules, world }) => {
   /** @type {Map<string, Rule[]>} */
   const byField = new Map();
   for (const r of rules) byField.set(r.field, [...(byField.get(r.field) ?? []), r]);
   return [...byField.values()].every((list) => {
     const pos = list.filter((r) => r.op !== "not");
     const neg = list.filter((r) => r.op === "not");
-    const hit = (/** @type {Rule} */ rule) => ruleHit({ member, rule, world, unseen });
+    const hit = (/** @type {Rule} */ rule) => ruleHit({ member, rule, world });
     return (pos.length === 0 || pos.some(hit)) && neg.every((r) => !hit(r));
   });
 };
@@ -112,7 +109,7 @@ export const valueLabel = ({ rule, world }) => {
   switch (rule.field) {
     case "status":
       if (rule.value === CLOSED_STATUS) return RULE_COPY.closed;
-      return rule.value === "unseen" ? RULE_COPY.notSeen : String(STATE_WORDS[/** @type {keyof typeof STATE_WORDS} */ (rule.value)] ?? rule.value).toLowerCase();
+      return String(STATE_WORDS[/** @type {keyof typeof STATE_WORDS} */ (rule.value)] ?? rule.value).toLowerCase();
     case "space":
       return spaceOf(world, rule.value)?.name ?? rule.value;
     case "lead":
@@ -225,18 +222,20 @@ export const flipToken = ({ tokens, index }) => tokens.map((t, i) => (i === inde
 /** @param {{ tokens: Rule[], rule: Rule }} params @returns {Rule[]} */
 export const addToken = ({ tokens, rule }) => (tokens.some((t) => isSameRule(t, rule)) ? tokens : [...tokens, rule]);
 
-// The stored tokens as clean rules: anything not shaped like a rule drops out.
+// The stored tokens as clean rules: anything not shaped like a rule drops out. The removed "not
+// seen" status reads as done, so a view saved with it keeps working.
+const REMOVED_STATUS = "unseen";
 /** @param {unknown} raw @returns {Rule[]} */
 export const readRules = (raw) => (Array.isArray(raw) ? raw : []).filter((r) => r && typeof r === "object"
   && Object.values(FIELD).includes(r.field) && (r.op === "is" || r.op === "not") && typeof r.value === "string" && r.value)
-  .map((r) => ({ field: r.field, op: r.op, value: r.value }));
+  .map((r) => ({ field: r.field, op: r.op, value: r.field === "status" && r.value === REMOVED_STATUS ? "done" : r.value }));
 
 // ── The two-step picker (desk.js rulePicker, valueItems) ──
 
 /**
- * A picker entry in model/menus.js's shape; `pre` draws a glyph, a space's folder or the not-seen dot
- * in place of the icon.
- * @typedef {{ kind: "glyph", state: string, role?: "lead" | "agent" } | { kind: "space", hue: string | null } | { kind: "unseenDot" }} MenuPre
+ * A picker entry in model/menus.js's shape; `pre` draws a glyph or a space's folder in place
+ * of the icon.
+ * @typedef {{ kind: "glyph", state: string, role?: "lead" | "agent" } | { kind: "space", hue: string | null }} MenuPre
  */
 
 // Step one: the field (desk.js rulePicker). Each item opens step two for its field. hasClosed: the
@@ -272,8 +271,8 @@ export const getRuleValueItems = ({ field, world }) => {
     case "status":
       return [head, ...STATUS_VALUES.map((s) => item({
         value: s,
-        label: s === "unseen" ? RULE_COPY.notSeenTitle : STATE_WORDS[/** @type {keyof typeof STATE_WORDS} */ (s)],
-        pre: s === "unseen" ? { kind: "unseenDot" } : { kind: "glyph", state: s },
+        label: STATE_WORDS[/** @type {keyof typeof STATE_WORDS} */ (s)],
+        pre: { kind: "glyph", state: s },
       }))];
     case "space":
       return [head, ...world.spaces.map((sp) => item({ value: sp.id, label: sp.name, pre: { kind: "space", hue: sp.hue ?? null } }))];
@@ -314,10 +313,10 @@ export const getSectionOrder = (view) => {
 // in no section is not in the result (Unsorted). membership: root id → section id (omnia.section.<view>).
 /**
  * @param {{ view: { sections: ViewSection[] }, teams: { root: string, members: RuleMember[] }[], membership: Record<string, string>,
- *   world: RuleWorld, unseen?: ReadonlySet<string> | null }} params
+ *   world: RuleWorld }} params
  * @returns {Record<string, string>}
  */
-export const getClaims = ({ view, teams, membership, world, unseen = null }) => {
+export const getClaims = ({ view, teams, membership, world }) => {
   const order = getSectionOrder(view).map((x) => x.section);
   const known = new Set(order.map((s) => s.id));
   /** @type {Record<string, string>} */
@@ -328,7 +327,7 @@ export const getClaims = ({ view, teams, membership, world, unseen = null }) => 
       out[team.root] = kept;
       continue;
     }
-    const hit = order.find((s) => (s.rules?.length ?? 0) > 0 && team.members.some((member) => matches({ member, rules: s.rules ?? [], world, unseen })));
+    const hit = order.find((s) => (s.rules?.length ?? 0) > 0 && team.members.some((member) => matches({ member, rules: s.rules ?? [], world })));
     if (hit) out[team.root] = hit.id;
   }
   return out;

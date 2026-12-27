@@ -104,15 +104,15 @@ const unknownRuns = (unknown) => {
 
 /**
  * @param {{ world: import("./world.js").DeskWorld, terminals?: import("./sidebar.js").DeskTerminal[], ports?: Record<string, number[]>,
- *   closed?: import("./sidebar.js").ClosedRow[], unseen?: ReadonlySet<string> | null, search: SearchState, isMerged?: boolean }} params
+ *   closed?: import("./sidebar.js").ClosedRow[], search: SearchState, isMerged?: boolean }} params
  * @returns {SearchResults}
  */
-export const getSearchResults = ({ world, terminals = [], ports = {}, closed = [], unseen = null, search, isMerged = false }) => {
+export const getSearchResults = ({ world, terminals = [], ports = {}, closed = [], search, isMerged = false }) => {
   const { query, tokens } = search;
   const ql = query.toLowerCase();
   const hit = (/** @type {unknown} */ s) => String(s ?? "").toLowerCase().includes(ql);
   const spaceName = (/** @type {string | null} */ id) => (id ? world.spaces.find((s) => s.id === id)?.name ?? "" : "");
-  const agents = world.members.filter((m) => (tokens.length === 0 || matches({ member: m, rules: tokens, world, unseen }))
+  const agents = world.members.filter((m) => (tokens.length === 0 || matches({ member: m, rules: tokens, world }))
     && (!query || hit(m.name) || hit(m.msg) || hit(spaceName(m.space)) || hit(m.label)));
   const unknown = unknownRuns(getUnknownToken({ query, world }));
   if (tokens.length > 0) {

@@ -1,8 +1,7 @@
 // The sidebar (272px, chrome): search with New beside it, then the Sections tree of round 3
 // (r3-sectioned-view.png; desk.js treeSections): Spaces, Agents · By space or By status (⌥1, ⌥2;
 // slice 2.2), Terminals · By space; or, with the head's switch on Merged (slice 2.3, desk.js
-// treeMerged), one tree of spaces, each with its teams then its terminals. Rows finished or
-// replied since last opened carry the not-seen dot (io/seen.js).
+// treeMerged), one tree of spaces, each with its teams then its terminals.
 // model/sidebar.js builds the rows; this part draws them at desk.css sizes and handles clicks.
 // Ports, worktrees, ↓behind and Recently closed come from io/ports.js, io/git.js and io/closed.js,
 // polled from init; demo mode takes them from the comp's world. New opens the New picker.
@@ -27,7 +26,7 @@ import { crewMark, spaceMark, familyMark } from "../ui/crew.js";
 import { PRIMARY_HOVER_OPACITY } from "../ui/kit.js";
 import { kbd, row, button, iconButton, hoverLayer, ringLayer, trackHover, isHovered, chevron, badge, tag, dot, getFieldLine } from "../ui/kit.js";
 import { isAstronauts, isLogos } from "../model/settings.js";
-import { CLOSED_LOGO, LOGO_SIZE, getSeenState } from "../model/logos.js";
+import { CLOSED_LOGO, LOGO_SIZE } from "../model/logos.js";
 import { logoMark, stateMark, withStateMark } from "../ui/logos.js";
 import { getSidebarTree, getDeskTerminals, getShownCount, getTreeBoxKey, getTreePanes, getPaneSpot, getPaneBoxes, getPaneAt, getPaneHeights, PANE_KEYS } from "../model/sidebar.js";
 import { timeRender } from "../io/perf.js";
@@ -48,10 +47,9 @@ import { showToast } from "../io/toasts.js";
 import { readPorts, PORTS_EVERY_MS } from "../io/ports.js";
 import { readSpacesGit, GIT_EVERY_MS } from "../io/git.js";
 import { readClosed, reopenClosed, CLOSED_EVERY_MS } from "../io/closed.js";
-import { readUnseen, syncSeen } from "../io/seen.js";
+import { syncSeen } from "../io/seen.js";
 import { sideSlide } from "./sideSlide.js";
 import { readOrder } from "../io/drop.js";
-import { isUnseenDotsOn } from "../io/settings.js";
 import { openRowMenu, queueRowAction, reopenDemoClose, startRename } from "../io/rowActions.js";
 import { getMenuSpot, isFilterMenu, isViewMenu, getRenameOutcome, withDemoClosed, withoutHidden, parseMenuKey, getSpaceFacts } from "../model/menus.js";
 import {
@@ -319,7 +317,7 @@ const lifted = (mark) => (isAstronauts(readStore("settings")) || isLogosOn() ? m
 // An agent's icon; a lead's wears gh44-omnia's crown (ring-crown, or the Pilot's). Folded, it shows
 // its team's most urgent state (round 8, r.mark).
 /** @param {{ ui: Ui, r: import("../model/sidebar.js").AgentRow }} params */
-const agentGlyph = ({ ui, r }) => lifted(glyph({ id: `${r.key}-glyph`, state: isLogosOn() ? getSeenState({ state: r.mark, isUnseen: r.isUnseen && isUnseenDotsOn() }) : r.mark, logo: r.logo, tokens: ui.tokens, motion: ui.motion, role: r.isLead ? "lead" : "agent", isBare: r.isBare }));
+const agentGlyph = ({ ui, r }) => lifted(glyph({ id: `${r.key}-glyph`, state: r.mark, logo: r.logo, tokens: ui.tokens, motion: ui.motion, role: r.isLead ? "lead" : "agent", isBare: r.isBare }));
 
 // The row box every item shares (desk.css .row): one light tint at rest, state layers under a 14px lead cell, the name and
 // a right tail; an optional second line; the twisty and tree lines over it. A right-click opens
@@ -1341,7 +1339,6 @@ const drawRow = ({ ctx, r }) => {
       const name = h_flex().min_w(0).items_center()
         .child(div().min_w(0).truncate().text_size(tokens.type.base).font_weight(r.isLead ? 600 : 400)
           .text_color(isBright || isHovered({ ui, id: r.key }) ? c.text : c.textMuted).child(r.label))
-        .when(r.isUnseen && isUnseenDotsOn() && !isLogosOn(), (el) => el.child(div().flex_none().ml(tokens.space.s3).size(tokens.size.dotBadge).rounded(tokens.size.dotBadge / 2).bg(c.action)))
         .when(count !== null, (el) => el.child(div().flex_none().ml(tokens.space.s3)
           .child(badge({ ui, n: count ?? 0, color: subtleOn({ ui, id: r.key, isActive: isBright }) }))));
       const sub = r.sub
@@ -1751,7 +1748,7 @@ export const render = ({ view, ui }) => {
   /** @param {import("../model/search.js").SearchState | null} s @param {string} [lens] @param {import("../model/views.js").DeskView[]} [list] */
   const treeFor = (s, lens = String(readStore("lens")), list = views) => getSidebarTree({
     side, world, terminals: getDeskTerminals(input), ports: extras.ports, closed: extras.closed, git: extras.git, fold,
-    tab: getActiveTab({ tabs: readStore("tabs"), active: readStore("active") }), unseen: readUnseen(),
+    tab: getActiveTab({ tabs: readStore("tabs"), active: readStore("active") }),
     machineNames: isDemo() ? null : shared(MACHINE_KEY), lens, search: s, views: list, order: readOrder(),
   });
   // Under check, a quick view of the first team, so check builds its Keep / Discard bar (slice 2.10).

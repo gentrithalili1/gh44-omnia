@@ -586,8 +586,6 @@ const menuPanel = ({ view, ui, id, width, entries, lit, onPick }) => {
             return glyph({ id: `${itemId}-glyph`, state: pre.state, tokens, motion: ui.motion, role: pre.role ?? "agent" });
           case "space":
             return icon({ name: "space", size: tokens.size.icon, color: hueColor({ ui, hue: pre.hue, fallback: c.textMuted }) });
-          case "unseenDot":
-            return dot({ color: c.action, size: tokens.size.dotBadge });
           default:
             throw new Error(`unknown menu pre ${JSON.stringify(pre)}`);
         }

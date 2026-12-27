@@ -8,7 +8,6 @@
 // writes it too) and `theme` in Herdr's settings.json (appearance); the dialog shows both here.
 export const SETTINGS_DEFAULTS = Object.freeze({
   openAtStart: "last",
-  unseenDots: true,
   defaultType: "agent",
   defaultCheckout: "new",
   renameWithHaiku: true,
@@ -30,7 +29,7 @@ export const SETTING_OPTIONS = {
   icons: [{ value: "logos", label: "Logos" }, { value: "glyphs", label: "Minimalist" }, { value: "astronauts", label: "Astronauts" }],
 };
 
-const SWITCH_KEYS = /** @type {const} */ (["unseenDots", "renameWithHaiku"]);
+const SWITCH_KEYS = /** @type {const} */ (["renameWithHaiku"]);
 
 // A stored settings value made whole: every known key with a valid value (the default otherwise),
 // unknown keys dropped. Older stores (the comp's four keys) keep what they had.
@@ -134,7 +133,6 @@ export const SETTINGS_SECTIONS = {
     title: "Sidebar",
     rows: [
       selectRow("side", "Layout", "Sections: Spaces, Agents and Terminals. Merged: one tree of spaces, each with its agents and terminals"),
-      switchRow("unseenDots", "Not seen dots", "Mark agents that finished or replied since you last had them on the stage"),
     ],
   },
   newwork: {

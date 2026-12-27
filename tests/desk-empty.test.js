@@ -29,7 +29,3 @@ test("empty desk: five rows at most, the rest counted; none without agents", () 
   assert.deepEqual(getResumeRows({ world: worldOf([]) }), { rows: [], restCount: 0 });
 });
 
-test("empty desk: an idle team with an unseen turn shows as done; a working one stays working", () => {
-  const world = worldOf([m("a", { ago: 1 }), m("b", { state: "working", ago: 2 }), m("c", { ago: 3 })]);
-  assert.deepEqual(getResumeRows({ world, unseen: new Set(["a", "b"]) }).rows.map((r) => r.state), ["done", "working", "idle"]);
-});

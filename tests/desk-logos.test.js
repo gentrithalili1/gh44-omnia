@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
-import { getLogo, getLogoRole, getCrownSeat, getStateMark, getSeenState, PLAIN_LOGO, CLOSED_LOGO, LOGO_SIZE } from "../gh44-omnia/mods/gh44-desk/model/logos.js";
+import { getLogo, getLogoRole, getCrownSeat, getStateMark, PLAIN_LOGO, CLOSED_LOGO, LOGO_SIZE } from "../gh44-omnia/mods/gh44-desk/model/logos.js";
 import { DESK_STATES } from "../gh44-omnia/mods/gh44-desk/model/states.js";
 import { getTokens, APPEARANCES } from "../gh44-omnia/mods/gh44-desk/model/tokens.js";
 import { getDeskWorld } from "../gh44-omnia/mods/gh44-desk/model/world.js";
@@ -62,12 +62,6 @@ test("each state has its own mark, in colors both themes have; quiet reads as wo
       if ("fill" in mark) assert.ok(color[mark.fill], `${appearance} ${mark.fill}`);
     }
   }
-});
-
-test("not seen yet reads as done only for an agent that finished", () => {
-  assert.equal(getSeenState({ state: "idle", isUnseen: true }), "done");
-  assert.equal(getSeenState({ state: "idle", isUnseen: false }), "idle");
-  assert.equal(getSeenState({ state: "needs", isUnseen: true }), "needs");
 });
 
 const iconUrl = (/** @type {string} */ file) => new URL(`../gh44-omnia/mods/gh44-desk/ui/icons/${file}.svg`, import.meta.url);

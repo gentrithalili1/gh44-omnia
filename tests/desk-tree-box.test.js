@@ -26,7 +26,7 @@ const rowsOf = ({ side = SIDE.merged, fold = getStoreDefault("fold"), started = 
   const extras = getDemoSidebar({ started });
   return getSidebarTree({
     side, world: getDeskWorld(input), terminals: getDeskTerminals(input), ports: extras.ports, closed: extras.closed, git: extras.git,
-    fold, tab: null, unseen: null, machineNames: null, lens: LENS.spaces, search, views: [],
+    fold, tab: null, machineNames: null, lens: LENS.spaces, search, views: [],
   });
 };
 

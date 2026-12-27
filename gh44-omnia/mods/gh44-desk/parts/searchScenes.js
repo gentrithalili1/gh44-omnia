@@ -69,7 +69,7 @@ const searchFilterMenu = (tools) => {
   openRowMenu({ menuKey: "filter:pick", spot: FILTER_SPOT });
 };
 
-// Its second step for Status: glyphs, the not-seen dot, the tokens as hints.
+// Its second step for Status: glyphs, the tokens as hints.
 /** @param {SceneTools} tools */
 const searchFilterValues = (tools) => {
   base(tools, { isFocused: false });

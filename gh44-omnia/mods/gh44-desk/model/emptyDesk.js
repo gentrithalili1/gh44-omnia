@@ -2,7 +2,7 @@
 // The empty desk's rows: the teams to go back to. A team that waits on you comes first, the oldest
 // wait on top; the others follow, the latest change first.
 import { getAttention } from "./attention.js";
-import { getSeenState, PLAIN_LOGO } from "./logos.js";
+import { PLAIN_LOGO } from "./logos.js";
 import { getShortSpaceName } from "./sidebar.js";
 import { getWaitText, STATE_WORDS } from "./states.js";
 import { getWorst } from "./world.js";
@@ -16,9 +16,8 @@ import { getWorst } from "./world.js";
 
 const MAX_ROWS = 5;
 
-// unseen: agents whose last turn you have not seen; an idle team with one shows as done, as in the sidebar.
-/** @param {{ world: import("./world.js").DeskWorld, unseen?: ReadonlySet<string> | null }} params @returns {{ rows: ResumeRow[], restCount: number }} */
-export const getResumeRows = ({ world, unseen = null }) => {
+/** @param {{ world: import("./world.js").DeskWorld }} params @returns {{ rows: ResumeRow[], restCount: number }} */
+export const getResumeRows = ({ world }) => {
   /** @type {Map<string, DeskMember>} */
   const waiting = new Map();
   for (const m of getAttention({ members: world.members })) if (!waiting.has(m.root)) waiting.set(m.root, m);
@@ -43,7 +42,7 @@ export const getResumeRows = ({ world, unseen = null }) => {
       name: root.label,
       logo: root.logo ?? PLAIN_LOGO,
       isLead: team.length > 1,
-      state: getSeenState({ state: (waiter ?? getWorst({ members: team }) ?? root).state, isUnseen: team.some((m) => unseen?.has(m.id)) }),
+      state: (waiter ?? getWorst({ members: team }) ?? root).state,
       detail: reason ?? (space ? getShortSpaceName(space.name) : ""),
       isWaiting: waiter !== null,
       time: getWaitText({ since: waiter ? waiter.since : lastChange(root) || null, now: world.now }),

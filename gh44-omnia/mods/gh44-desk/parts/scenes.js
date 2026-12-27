@@ -96,7 +96,7 @@ const sidebarSections = (tools) => {
   tabs(tools);
   tools.writeStore({ name: "side", value: "sections" });
   tools.writeStore({ name: "lens", value: "spaces" });
-  // The comp's not-seen dots (model/demo.js DEMO_UNSEEN), whatever earlier scenes opened.
+  // The comp's done agents (model/demo.js DEMO_UNSEEN), whatever earlier scenes opened.
   tools.writeStore({ name: "seenDemo", value: null });
 };
 
@@ -107,7 +107,7 @@ const sidebarSpacesOpen = (tools) => {
   tools.writeStore({ name: "fold", value: {} });
 };
 
-// Slice 2.2: Agents · By status (⌥2): Needs you, Blocked, Done, not seen, Working, Idle, with the dots.
+// Slice 2.2: Agents · By status (⌥2): Needs you, Blocked, Working, Idle, Done.
 /** @param {SceneTools} tools */
 const sidebarStatus = (tools) => {
   sidebarSections(tools);

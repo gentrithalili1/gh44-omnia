@@ -148,8 +148,7 @@ const head = ({ ui, entry }) => div().id(`mh-${entry.key}`).flex_none().w_full()
 const ruleLine = ({ ui, entry }) => div().id(`mr-${entry.key}`).flex_none().w_full().py(ui.tokens.space.s2)
   .child(div().w_full().h(1).bg(ui.c.hairline));
 
-// A picker value's lead (desk.js valueItems pre): the state glyph, the space's folder or the not-seen
-// dot in the icon's 14px cell (desk.css .menu .mi-pre).
+// A picker value's lead (desk.js valueItems pre): the state glyph or the space's folder in the icon's 14px cell (desk.css .menu .mi-pre).
 /** @param {{ ui: Ui, entry: MenuItem, iconColor: string }} params */
 const leadOf = ({ ui, entry, iconColor }) => {
   const { tokens, c } = ui;
@@ -161,8 +160,6 @@ const leadOf = ({ ui, entry, iconColor }) => {
       return cell.child(glyph({ id: `mi-${entry.key}-glyph`, state: pre.state, tokens, motion: ui.motion, role: pre.role ?? "agent" }));
     case "space":
       return icon({ name: "space", size: tokens.size.icon, color: hueColor({ ui, hue: pre.hue, fallback: c.textSubtle }) });
-    case "unseenDot":
-      return cell.child(div().size(tokens.size.dotBadge).rounded(tokens.size.dotBadge / 2).bg(c.action));
     default:
       throw new Error(`unknown menu pre ${JSON.stringify(pre)}`);
   }

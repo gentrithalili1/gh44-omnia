@@ -103,7 +103,7 @@ export const getDemoInput = ({ now }) => {
 export const DEMO_ADDRESSES = [...DEMO_SHARED.agents.map((a) => a.id), ...DEMO_SHARED.terminals.map((t) => t.id)];
 
 // Agents finished or replied since they were last on the stage, as the comp starts (desk.js
-// S.unseen).
+// S.unseen): the done ones among them show done, the rest idle.
 export const DEMO_UNSEEN = ["t42", "t46", "t62"];
 
 // The demo's seen map before anyone opens an agent (omnia.desk.seenDemo, model/unseen.js): every

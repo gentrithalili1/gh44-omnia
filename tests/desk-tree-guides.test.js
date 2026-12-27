@@ -21,7 +21,7 @@ const tree = ({ side = SIDE.merged, lens = LENS.spaces, fold = getStoreDefault("
   const extras = getDemoSidebar();
   return getSidebarTree({
     side, world: getDeskWorld(input), terminals: getDeskTerminals(input), ports: extras.ports, closed: extras.closed, git: extras.git,
-    fold, tab: null, unseen: null, lens, search: null, views: [],
+    fold, tab: null, lens, search: null, views: [],
   });
 };
 const byKey = (rows, key) => rows.find((r) => r.key === key);
@@ -199,7 +199,7 @@ const wtTree = ({ side = SIDE.merged, fold = { ...getStoreDefault("fold"), [FOLD
   const extras = getDemoSidebar({ started: WT_STARTED });
   return getSidebarTree({
     side, world: getDeskWorld(input), terminals: getDeskTerminals(input), ports: extras.ports, closed: extras.closed, git: extras.git,
-    fold, tab: null, unseen: null, lens: LENS.spaces, search: null, views: [],
+    fold, tab: null, lens: LENS.spaces, search: null, views: [],
   });
 };
 

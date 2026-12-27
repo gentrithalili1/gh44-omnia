@@ -23,7 +23,7 @@ export const putOnStage = ({ id }) => {
   const next = openTeam({ tabs: readStore("tabs"), active: readStore("active"), root: member.root, focus: member.id });
   writeStore({ name: "tabs", value: next.tabs });
   writeStore({ name: "active", value: next.active });
-  // Opening an agent clears its not-seen dot (slice 2.2).
+  // Opening an agent turns its done into idle (model/unseen.js).
   markSeenNow({ ids: [member.id] });
   // The stage island first: agent.focus does not stick while it is hidden (io/canvas.js).
   syncCanvas({ hasTab: true });

@@ -10,13 +10,11 @@ import { getDemoInput } from "../gh44-omnia/mods/gh44-desk/model/demo.js";
 const NOW = 1_800_000_000_000;
 const world = getDeskWorld(getDemoInput({ now: NOW }));
 const member = (id) => world.members.find((m) => m.id === id);
-const hitIds = (rules, unseen = null) => world.members.filter((m) => matches({ member: m, rules, world, unseen })).map((m) => m.id);
+const hitIds = (rules) => world.members.filter((m) => matches({ member: m, rules, world })).map((m) => m.id);
 
-test("status rules: a state, working takes quiet agents, unseen reads the not-seen set", () => {
+test("status rules: a state, working takes quiet agents", () => {
   assert.equal(ruleHit({ member: member("t43"), rule: { field: "status", op: "is", value: "needs" }, world }), true);
   assert.equal(ruleHit({ member: member("t71"), rule: { field: "status", op: "is", value: "working" }, world }), true);
-  assert.equal(ruleHit({ member: member("t42"), rule: { field: "status", op: "is", value: "unseen" }, world, unseen: new Set(["t42"]) }), true);
-  assert.equal(ruleHit({ member: member("t42"), rule: { field: "status", op: "is", value: "unseen" }, world }), false);
 });
 
 test("space, lead, machine and name rules", () => {
@@ -40,8 +38,7 @@ test("any of the is rules on one field, all fields together, every is not holds"
 test("parseToken matches by start, aliases, quotes, negation; unknown keys and values give null", () => {
   assert.deepEqual(parseToken({ isNot: false, key: "is", raw: "need", world }), { field: "status", op: "is", value: "needs" });
   assert.deepEqual(parseToken({ isNot: false, key: "is", raw: "needs-you", world }), { field: "status", op: "is", value: "needs" });
-  assert.deepEqual(parseToken({ isNot: false, key: "is", raw: "new", world }), { field: "status", op: "is", value: "unseen" });
-  assert.deepEqual(parseToken({ isNot: false, key: "is", raw: "Not-Seen", world }), { field: "status", op: "is", value: "unseen" });
+  assert.equal(parseToken({ isNot: false, key: "is", raw: "unseen", world }), null);
   assert.deepEqual(parseToken({ isNot: true, key: "space", raw: "theme", world }), { field: "space", op: "not", value: "theme" });
   assert.deepEqual(parseToken({ isNot: false, key: "space", raw: "gh44-br", world }), { field: "space", op: "is", value: "brain" });
   assert.deepEqual(parseToken({ isNot: false, key: "lead", raw: '"omnia re"', world }), { field: "lead", op: "is", value: "t41" });
@@ -61,7 +58,6 @@ test("tokenText, ruleText and valueLabel say a rule as the comp does", () => {
   assert.equal(ruleText({ rule: { field: "space", op: "is", value: "theme" }, world }), "space is gh44-theme");
   assert.equal(ruleText({ rule: { field: "status", op: "not", value: "needs" }, world }), "status is not needs you");
   assert.equal(ruleText({ rule: { field: "name", op: "is", value: "audit" }, world }), "name contains “audit”");
-  assert.equal(valueLabel({ rule: { field: "status", op: "is", value: "unseen" }, world }), "not seen");
   assert.equal(valueLabel({ rule: { field: "lead", op: "is", value: "t99" }, world }), "a closed lead");
   assert.equal(valueLabel({ rule: { field: "machine", op: "is", value: "local" }, world }), "this computer");
 });
@@ -98,6 +94,9 @@ test("chips flip and join once", () => {
   assert.equal(addToken({ tokens, rule: { field: "status", op: "is", value: "done" } }).length, 3);
   assert.deepEqual(readRules([{ field: "space", op: "is", value: "x" }, { field: "nope", op: "is", value: "x" }, null, { field: "status", op: "maybe", value: "x" }]),
     [{ field: "space", op: "is", value: "x" }]);
+  // A view saved with the removed "not seen" status reads it as done; a name rule keeps the word.
+  assert.deepEqual(readRules([{ field: "status", op: "is", value: "unseen" }, { field: "name", op: "is", value: "unseen" }]),
+    [{ field: "status", op: "is", value: "done" }, { field: "name", op: "is", value: "unseen" }]);
 });
 
 test("leads and machines for hints and the picker", () => {
@@ -116,8 +115,8 @@ test("the two-step picker: fields, then values with their tokens as hints", () =
   assert.deepEqual(search.at(-1).action, { kind: "addFilter", rule: { field: "status", op: "is", value: "closed" } });
   const status = getRuleValueItems({ field: "status", world });
   assert.equal(status[0].label, "Status is");
-  assert.deepEqual(status.slice(1).map((e) => e.label), ["Needs you", "Blocked", "Working", "Idle", "Done", "Not seen"]);
-  assert.deepEqual(status[6].pre, { kind: "unseenDot" });
+  assert.deepEqual(status.slice(1).map((e) => e.label), ["Needs you", "Blocked", "Working", "Idle", "Done"]);
+  assert.deepEqual(status[5].pre, { kind: "glyph", state: "done" });
   assert.deepEqual(status[1].action, { kind: "addFilter", rule: { field: "status", op: "is", value: "needs" } });
   const spaces = getRuleValueItems({ field: "space", world });
   assert.deepEqual(spaces.slice(1).map((e) => `${e.label} ${e.kbd}`), ["gh44-omnia space:omnia", "gh44-theme space:theme", "gh44-brain space:brain", "herdr-mods space:herdr-mods"]);

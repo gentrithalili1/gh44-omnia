@@ -415,7 +415,7 @@ export const getCheckoutOptions = ({ choice, space, repo, spaceRepos, worktrees 
     ? [{ value: CURRENT_CHECKOUT, label: NEW_WORK_COPY.leadCheckout, icon: ownIcon }]
     : space ? [{ value: CURRENT_CHECKOUT, label: `${space.branch || space.name || "this folder"} (current)`, icon: ownIcon }] : [];
   const main = isMainShown || (isChild && repo === AUTO_REPO) ? [] : [{ value: MAIN_CHECKOUT, label: NEW_WORK_COPY.mainCheckout, icon: "checkout", isMain: true }];
-  const others = repo === AUTO_REPO ? [] : worktrees.filter((w) => isChild || w.space !== choice.space).map((w) => ({
+  const others = repo === AUTO_REPO ? [] : worktrees.filter((w) => isChild || !w.space || w.space !== choice.space).map((w) => ({
     value: toWorktreeValue(w.folder), label: w.branch, icon: "worktree", ...(w.space ? { hint: NEW_WORK_COPY.open } : {}),
   }));
   return [{ value: NEW_WORKTREE, label: NEW_WORK_COPY.newWorktree, icon: "plus" }, ...current, ...main, ...others];

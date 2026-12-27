@@ -271,6 +271,15 @@ test("checkout: new, the space's current one, the main checkout, the repo's othe
   assert.equal(isMainPick({ checkout: "current", options: child }), false);
 });
 
+test("a repo with no open space lists its worktrees, and Start opens the picked one", () => {
+  const choice = { space: null, repo: "gh44-omnia", checkout: "wt:/w/omnia-v2", type: "agent", machine: "local" };
+  const worktrees = [{ folder: "/w/omnia-v2", branch: "omnia-v2", space: null }];
+  const options = getCheckoutOptions({ choice, space: null, repo: "gh44-omnia", spaceRepos: [], worktrees });
+  assert.deepEqual(options.map((o) => [o.value, o.label]), [["new", "new worktree"], ["main", "main checkout"], ["wt:/w/omnia-v2", "omnia-v2"]]);
+  const plan = getStartPlan({ text: "Pin tabs", choice, space: null, lead: null, nonce: "n1", worktrees });
+  assert.match(JSON.stringify(plan), /"--branch","omnia-v2"/);
+});
+
 test("the main checkout's branches: the one it is on first, those in another worktree left out", () => {
   const list = readBranchList(" \t/w/fonts\tfonts\n \t\tnewest\n*\t/c/omnia\tmain\n \t\told/one\n");
   assert.deepEqual(list, { head: "main", branches: ["main", "newest", "old/one"], taken: ["fonts"] });

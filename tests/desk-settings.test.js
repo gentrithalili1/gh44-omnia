@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   SETTINGS_DEFAULTS, SETTING_OPTIONS, SETTINGS_NAV, SETTINGS_SECTIONS, KEYBOARD_ROWS, DEFAULT_SETTINGS_TAB,
-  sanitizeSettings, setSetting, isSwitchKey, toSettingsTab, getRowValue, getOpenAtStart,
+  sanitizeSettings, setSetting, isSwitchKey, toSettingsTab, getShownNav, getShownSettingsTab, getRowValue, getOpenAtStart,
   setAppearanceText, getCrewState, isAstronauts, isLogos,
 } from "../gh44-omnia/mods/gh44-desk/model/settings.js";
 import { getStoreDefault } from "../gh44-omnia/mods/gh44-desk/store.js";
@@ -59,7 +59,7 @@ test("isSwitchKey names the switches", () => {
 });
 
 test("the nav is the comp's sections, Factory hidden, Desk gone (round 8); General is the first shown", () => {
-  assert.deepEqual(SETTINGS_NAV.map((n) => n.label), ["General", "Sidebar", "Panel tabs", "New work", "Keyboard", "Appearance"]);
+  assert.deepEqual(SETTINGS_NAV.map((n) => n.label), ["General", "Sidebar", "Panel tabs", "GitHub", "New work", "Keyboard", "Appearance"]);
   assert.equal(DEFAULT_SETTINGS_TAB, "general");
   assert.equal(toSettingsTab("keyboard"), "keyboard");
   assert.equal(toSettingsTab("factory"), "general");
@@ -67,6 +67,15 @@ test("the nav is the comp's sections, Factory hidden, Desk gone (round 8); Gener
   assert.equal(toSettingsTab("terminal"), "general");
   assert.equal(toSettingsTab(null), "general");
   for (const n of SETTINGS_NAV) assert.ok(SETTINGS_SECTIONS[n.id], n.id);
+});
+
+test("GitHub is a section only while its panel tab is on; hidden, Panel tabs shows in its place", () => {
+  const off = { "panel:github": false };
+  assert.ok(getShownNav({ settings: null }).some((n) => n.id === "github"));
+  assert.deepEqual(getShownNav({ settings: off }).map((n) => n.id), SETTINGS_NAV.map((n) => n.id).filter((id) => id !== "github"));
+  assert.equal(getShownSettingsTab({ tab: "github", settings: null }), "github");
+  assert.equal(getShownSettingsTab({ tab: "github", settings: off }), "panel");
+  assert.equal(getShownSettingsTab({ tab: "keyboard", settings: off }), "keyboard");
 });
 
 test("every select row has the options its value is checked against", () => {

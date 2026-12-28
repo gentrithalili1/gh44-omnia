@@ -4,7 +4,8 @@
 // Desk makes from them: what the desk shows at start, the appearance in
 // settings.json, the astronaut icon for a state.
 
-import { PANEL_TABS, getPanelSettingDefaults, getPanelSettingKey } from "./panelTabs.js";
+import { GITHUB_TYPES } from "./githubTypes.js";
+import { PANEL_TABS, getPanelSettingDefaults, getPanelSettingKey, isPanelTabOn } from "./panelTabs.js";
 
 // Every setting and its default. `side` lives in its own store (omnia.desk.side, the sidebar head
 // writes it too) and `theme` in Herdr's settings.json (appearance); the dialog shows both here.
@@ -73,9 +74,10 @@ export const SETTINGS_COPY = {
   title: "Settings",
   saved: "Saved as you change them",
   close: "Close settings",
+  reset: "Reset to defaults",
 };
 
-/** @typedef {"general" | "sidebar" | "panel" | "newwork" | "keyboard" | "appearance"} SettingsTab */
+/** @typedef {"general" | "sidebar" | "panel" | "github" | "newwork" | "keyboard" | "appearance"} SettingsTab */
 
 // The nav, in the comp's order. Factory has no entry: it stays hidden until it ships (03 §4.13, round 3).
 /** @type {{ id: SettingsTab, label: string }[]} */
@@ -83,6 +85,7 @@ export const SETTINGS_NAV = [
   { id: "general", label: "General" },
   { id: "sidebar", label: "Sidebar" },
   { id: "panel", label: "Panel tabs" },
+  { id: "github", label: "GitHub" },
   { id: "newwork", label: "New work" },
   { id: "keyboard", label: "Keyboard" },
   { id: "appearance", label: "Appearance" },
@@ -93,6 +96,17 @@ export const DEFAULT_SETTINGS_TAB = "general";
 
 /** @param {unknown} tab @returns {SettingsTab} */
 export const toSettingsTab = (tab) => /** @type {SettingsTab} */ (SETTINGS_NAV.some((n) => n.id === tab) ? tab : DEFAULT_SETTINGS_TAB);
+
+// The sections shown now: a panel tab's own (same id as the tab) only while its switch is on.
+/** @param {{ settings: unknown }} params */
+export const getShownNav = ({ settings }) => SETTINGS_NAV.filter((n) => !PANEL_TABS.some((t) => t.id === n.id) || isPanelTabOn({ settings, tab: n.id }));
+
+// The section to draw: Panel tabs, with the switch, in place of one that is hidden.
+/** @param {{ tab: unknown, settings: unknown }} params @returns {SettingsTab} */
+export const getShownSettingsTab = ({ tab, settings }) => {
+  const id = toSettingsTab(tab);
+  return getShownNav({ settings }).some((n) => n.id === id) ? id : "panel";
+};
 
 // Settings › Keyboard: read-only, the comp's list (Q16: editing stays in keys.json).
 export const KEYBOARD_ROWS = [
@@ -115,9 +129,10 @@ export const KEYBOARD_ROWS = [
 ].map(([keys, label]) => ({ keys, label }));
 
 /**
- * A row of a section: a label, a description (may be empty), its control and, on a panel tab, its icon.
- * @typedef {{ key: string, label: string, description: string, icon?: string,
- *   control: { kind: "select", options: SettingOption[] } | { kind: "switch" } | { kind: "kbd", keys: string } | { kind: "folder" } }} SettingRow
+ * A row of a section: a label, a description (may be empty), its control and, on a panel tab or a PR
+ * type, its icon (tone: its color role).
+ * @typedef {{ key: string, label: string, description: string, icon?: string, tone?: string,
+ *   control: { kind: "select", options: SettingOption[] } | { kind: "switch" } | { kind: "kbd", keys: string } | { kind: "folder" } | { kind: "skill", typeId: import("./githubTypes.js").GithubTypeId } }} SettingRow
  */
 
 /** @param {string} key @param {string} label @param {string} description @returns {SettingRow} */
@@ -125,8 +140,8 @@ const selectRow = (key, label, description) => ({ key, label, description, contr
 /** @param {string} key @param {string} label @param {string} description @returns {SettingRow} */
 const switchRow = (key, label, description) => ({ key, label, description, control: { kind: "switch" } });
 
-// Each section's heading and rows (desk.js openSettings, copy verbatim).
-/** @type {Record<SettingsTab, { title: string, rows: SettingRow[] }>} */
+// Each section's heading, an optional line under it, and rows (desk.js openSettings, copy verbatim).
+/** @type {Record<SettingsTab, { title: string, description?: string, rows: SettingRow[] }>} */
 export const SETTINGS_SECTIONS = {
   general: {
     title: "General",
@@ -143,6 +158,12 @@ export const SETTINGS_SECTIONS = {
   panel: {
     title: "Panel tabs",
     rows: PANEL_TABS.map((t) => ({ ...switchRow(getPanelSettingKey(t.id), t.name, t.description), icon: t.icon })),
+  },
+  // Each PR type's skill (io/github.js keeps them, not Desk's settings).
+  github: {
+    title: "GitHub",
+    description: "The skill each type of PR runs from its button",
+    rows: GITHUB_TYPES.map((t) => ({ key: `github:${t.id}`, label: t.label, description: "", icon: t.icon, tone: t.tone, control: { kind: "skill", typeId: t.id } })),
   },
   newwork: {
     title: "New work",

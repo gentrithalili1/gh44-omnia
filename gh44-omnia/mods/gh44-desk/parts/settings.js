@@ -3,12 +3,13 @@
 // card, each a label, a description and its control (select, switch, or a key in Keyboard). Every change saves at once
 // (io/settings.js writeSetting). Choosing a section swaps only the pane, so the keyboard stays on
 // the nav button. Opened with io/settings.js openSettings as a dialog overlay of gh44-desk
-// ({ part: "settings" }); the panel pops in (A5) and esc closes it.
+// ({ part: "settings" }); the panel pops in (A5) and esc closes it. GitHub, shown while its panel tab is
+// on, has a skill picker per PR type (parts/githubSkillPicker.js) and Reset to defaults.
 import { div } from "gpui-kit";
 import { v_flex, h_flex, Popup } from "gpui-base";
 import { props, closeOverlay, checking, pickFolder } from "herdr";
 import {
-  SETTINGS_COPY, SETTINGS_NAV, SETTINGS_SECTIONS, toSettingsTab, getRowValue,
+  SETTINGS_COPY, SETTINGS_NAV, SETTINGS_SECTIONS, getRowValue, getShownNav, getShownSettingsTab,
 } from "../model/settings.js";
 import { iconButton, button, hoverLayer, ringLayer, field, kbd, switchControl, trackHover, isHovered } from "../ui/kit.js";
 import { icon } from "../ui/icons.js";
@@ -19,6 +20,10 @@ import { PANEL_TABS, getPanelSettingKey } from "../model/panelTabs.js";
 import { readSettings, readAppearance, writeSetting, forgetSettings, SETTINGS_BOX } from "../io/settings.js";
 import { loadReposFolder, writeReposFolder } from "../io/newWork.js";
 import { NEW_WORK_COPY } from "../model/newWork.js";
+import { getChangedTypes } from "../model/githubPicker.js";
+import { getGithubType } from "../model/githubTypes.js";
+import { readGithubTypes, requestGithubSkills, setGithubChoice } from "../io/github.js";
+import { createSkillPicker, skillPicker } from "./githubSkillPicker.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
 /** @typedef {import("../model/settings.js").SettingRow} SettingRow */
@@ -29,7 +34,7 @@ import { NEW_WORK_COPY } from "../model/newWork.js";
 const NAV_W = 180;
 const NAV_ROW_H = 32;
 /** @type {Record<string, string>} */
-const NAV_ICONS = { general: "gear", sidebar: "sidebar", panel: "panel", newwork: "plus", keyboard: "keyboard", appearance: "contrast" };
+const NAV_ICONS = { general: "gear", sidebar: "sidebar", panel: "panel", github: "github", newwork: "plus", keyboard: "keyboard", appearance: "contrast" };
 // Every row of a section's card is at least this high, so rows with and without a description line up.
 const CARD_ROW_MIN_H = 44;
 // A select's menu: at least this wide; its rows are 28 (--row-h).
@@ -64,7 +69,8 @@ const KEYS = [
  * The dialog's own state, on the view (one dialog per overlay copy).
  * @typedef {{ overlay: string | null, handles: Record<string, any>,
  *   stages: Record<string, "from" | "to">, menu: string | null, menuIndex: number, closedMenu: string | null, closedAt: number,
- *   reposFolder: { status: "loading" } | { status: "success", value: string | null } }} SetState
+ *   reposFolder: { status: "loading" } | { status: "success", value: string | null },
+ *   skills: import("./githubSkillPicker.js").SkillPickerState }} SetState
  */
 
 /** @param {any} view @returns {SetState | null} */
@@ -74,12 +80,12 @@ const stateOf = (view) => view.settingsUi ?? null;
 export const init = ({ view, cx }) => {
   if (checking() || view.part !== "settings") return;
   const p = props() ?? {};
-  const names = [...SETTINGS_NAV.map((n) => `nav-${n.id}`), ...Array.from({ length: MAX_CONTROLS }, (_, i) => `ctl-${i}`), "close", "menu"];
+  const names = [...SETTINGS_NAV.map((n) => `nav-${n.id}`), ...Array.from({ length: MAX_CONTROLS }, (_, i) => `ctl-${i}`), "reset", "close", "menu"];
   /** @type {SetState} */
   const set = {
     overlay: typeof p.overlay === "string" ? p.overlay : null,
     handles: Object.fromEntries(names.map((n) => [n, cx.focus_handle()])),
-    stages: {}, menu: null, menuIndex: 0, closedMenu: null, closedAt: 0, reposFolder: { status: "loading" },
+    stages: {}, menu: null, menuIndex: 0, closedMenu: null, closedAt: 0, reposFolder: { status: "loading" }, skills: createSkillPicker({ cx }),
   };
   view.settingsUi = set;
   cx.spawn(async (/** @type {any} */ cx) => {
@@ -87,6 +93,7 @@ export const init = ({ view, cx }) => {
     cx.notify();
   });
   cx.bind_keys(KEYS);
+  requestGithubSkills();
   set.handles[`nav-${readTab()}`]?.focus();
   enter({ stages: set.stages, key: STAGE_KEY, cx, motion: view.motion });
 };
@@ -99,7 +106,7 @@ export const close = ({ view }) => {
 };
 
 /** @returns {SettingsTab} */
-const readTab = () => toSettingsTab(readStore("settingsTab"));
+const readTab = () => getShownSettingsTab({ tab: readStore("settingsTab"), settings: readStore("settings") });
 
 /** @param {SetState | null} set */
 const closeDialog = (set) => {
@@ -116,6 +123,7 @@ const handleTab = ({ view, tab, cx }) => {
   writeStore({ name: "settingsTab", value: tab });
   if (set) {
     set.menu = null;
+    set.skills.open = null;
     set.handles[`nav-${tab}`]?.focus();
   }
   cx.notify();
@@ -123,21 +131,23 @@ const handleTab = ({ view, tab, cx }) => {
 
 /** @param {{ view: any, step: number, cx: any }} params */
 const handleNavStep = ({ view, step, cx }) => {
-  const at = SETTINGS_NAV.findIndex((n) => n.id === readTab());
-  const next = SETTINGS_NAV[(at + step + SETTINGS_NAV.length) % SETTINGS_NAV.length];
+  const shown = getShownNav({ settings: readStore("settings") });
+  const at = shown.findIndex((n) => n.id === readTab());
+  const next = shown[(at + step + shown.length) % shown.length];
   handleTab({ view, tab: next.id, cx });
 };
 
-// Tab and ⇧Tab: the shown section's nav button, its controls, then ×.
+// Tab and ⇧Tab: the shown section's nav button, GitHub's Reset, its controls, then ×.
 /** @param {{ view: any, step: number, cx: any }} params */
 const handleFocusStep = ({ view, step, cx }) => {
   const set = stateOf(view);
   if (!set) return;
   const controls = getControlRows(readTab()).map((_, i) => `ctl-${i}`);
-  const stops = [`nav-${readTab()}`, ...controls, "close"];
+  const stops = [`nav-${readTab()}`, ...(readTab() === "github" ? ["reset"] : []), ...controls, "close"];
   const at = stops.findIndex((s) => set.handles[s]?.is_focused());
   const next = stops[((at < 0 ? 0 : at) + step + stops.length) % stops.length];
   set.menu = null;
+  set.skills.open = null;
   set.handles[next]?.focus();
   cx.notify();
 };
@@ -300,6 +310,32 @@ const switchRow = ({ view, ui, row, isOn, stop }) => {
   return el;
 };
 
+// A PR type's skill: the picker of the PR details dialog.
+/** @param {{ view: any, ui: Ui, row: SettingRow, typeId: import("../model/githubTypes.js").GithubTypeId, stop: string }} params */
+const skillControl = ({ view, ui, row, typeId, stop }) => {
+  const set = stateOf(view);
+  const type = readGithubTypes().find((t) => t.id === typeId);
+  return skillPicker({ id: `set-${row.key}`, ui, picker: set?.skills ?? null, handle: set?.handles[stop], typeId, choice: type?.choice ?? "", options: type?.options ?? [] });
+};
+
+// Every PR type back on its own skill; off while they all are.
+/** @param {{ view: any, ui: Ui }} params */
+const resetSkills = ({ view, ui }) => {
+  const handle = stateOf(view)?.handles.reset;
+  const changed = getChangedTypes(readGithubTypes());
+  const reset = (/** @type {any} */ cx) => {
+    for (const { id } of changed) setGithubChoice({ typeId: id, choice: getGithubType(id).defaultSkill });
+    cx.notify();
+  };
+  const el = button({ id: "set-github-reset", ui, label: SETTINGS_COPY.reset, size: "sm", variant: "ghost", isDisabled: changed.length === 0, isFocused: Boolean(handle?.is_focused()), onClick: reset });
+  if (!handle) return el;
+  return el.track_focus(handle).on_key_down((/** @type {any} */ e, /** @type {any} */ cx) => {
+    if (e.key !== "enter" && e.key !== "space") return;
+    cx.stop_propagation();
+    reset(cx);
+  });
+};
+
 // ── Pieces ──
 
 // The nav: 32px buttons with an icon, on the island color so it stands apart from the pane; hover
@@ -315,7 +351,7 @@ const nav = ({ view, ui, tab }) => {
     .key_context(NAV_CONTEXT)
     .on_action("set-nav-prev", (/** @type {any} */ _e, /** @type {any} */ cx) => handleNavStep({ view, step: -1, cx }))
     .on_action("set-nav-next", (/** @type {any} */ _e, /** @type {any} */ cx) => handleNavStep({ view, step: 1, cx }))
-    .children(SETTINGS_NAV.map((n) => {
+    .children(getShownNav({ settings: readStore("settings") }).map((n) => {
       const id = `set-nav-${n.id}`;
       const isCurrent = n.id === tab;
       const isHover = isHovered({ ui, id });
@@ -358,13 +394,15 @@ const settingRow = ({ view, ui, row, stop, isFirst }) => {
         return kbd({ ui, text: row.control.keys, color: c.textMuted });
       case "folder":
         return folderControl({ view, ui, stop: stop ?? "" });
+      case "skill":
+        return skillControl({ view, ui, row, typeId: row.control.typeId, stop: stop ?? "" });
       default:
         throw new Error(`unknown settings control: ${JSON.stringify(row.control)}`);
     }
   };
   return h_flex().id(`set-row-${row.key}`).w_full().items_center().gap(tokens.space.s5).min_h(CARD_ROW_MIN_H).px(tokens.space.s5).py(tokens.space.s4)
     .when(!isFirst, (/** @type {any} */ el) => el.border_t(1).border_color(c.hairline))
-    .when(Boolean(row.icon), (/** @type {any} */ el) => el.child(icon({ name: row.icon ?? "", size: tokens.size.iconLg, color: c.textSubtle })))
+    .when(Boolean(row.icon), (/** @type {any} */ el) => el.child(icon({ name: row.icon ?? "", size: tokens.size.iconLg, color: /** @type {Record<string, any>} */ (c)[row.tone ?? "textSubtle"] })))
     .child(v_flex().flex_1().min_w(0)
       .child(div().text_size(tokens.type.base).text_color(c.text).child(row.label))
       .when(Boolean(row.description), (/** @type {any} */ el) => el.child(div().mt(2).text_size(tokens.type.xs).text_color(c.textMuted).child(row.description))))
@@ -374,10 +412,14 @@ const settingRow = ({ view, ui, row, stop, isFirst }) => {
 /** @param {{ view: any, ui: Ui, tab: SettingsTab }} params */
 const section = ({ view, ui, tab }) => {
   const { tokens, c } = ui;
-  const { title, rows } = SETTINGS_SECTIONS[tab];
+  const { title, description, rows } = SETTINGS_SECTIONS[tab];
   let n = 0;
   return v_flex().id(`set-section-${tab}`).flex_1().min_w(0).h_full().overflow_y_scrollbar().py(tokens.space.s6).px(tokens.space.s7)
-    .child(div().mb(tokens.space.s4).text_size(tokens.type.md).font_weight(600).text_color(c.text).child(title))
+    .child(h_flex().flex_none().w_full().mb(tokens.space.s4).items_center().gap(tokens.space.s5)
+      .child(v_flex().flex_1().min_w(0)
+        .child(div().text_size(tokens.type.md).font_weight(600).text_color(c.text).child(title))
+        .when(Boolean(description), (/** @type {any} */ el) => el.child(div().mt(2).text_size(tokens.type.xs).text_color(c.textMuted).child(description ?? ""))))
+      .when(tab === "github", (/** @type {any} */ el) => el.child(resetSkills({ view, ui }))))
     .child(v_flex().id(`set-card-${tab}`).flex_none().w_full().rounded(tokens.radius.lg).border(1).border_color(c.hairline).bg(c.chrome)
       .children(rows.map((row, i) => {
         const stop = row.control.kind === "kbd" ? null : `ctl-${n++}`;

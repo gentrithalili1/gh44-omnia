@@ -61,11 +61,15 @@ const details = ({ number, skills = {} }) => (tools) => {
 
 /** @type {Record<string, (tools: SceneTools) => void>} */
 export const SETTINGS_SCENES = Object.fromEntries([
-  ...["general", "sidebar", "panel", "newwork", "keyboard", "appearance"]
+  ...["general", "sidebar", "panel", "github", "newwork", "keyboard", "appearance"]
     .flatMap((tab) => [[`settings-${tab}`, onTab(tab)], [`settings-${tab}-light`, onTab(tab)]]),
   ...[["github-details", details({ number: 1281 })], ["github-details-agent", details({ number: 1284 })]]
     .flatMap(([name, scene]) => [[name, scene], [`${name}-light`, scene]]),
   ["github-details-missing", details({ number: 1277, skills: { myConflicts: "gh44-old-resolver" } })],
+  ["settings-github-changed", (/** @type {SceneTools} */ tools) => {
+    onTab("github")(tools);
+    tools.writeStore({ name: "githubSkillsDemo", value: { myConflicts: "gh44-old-resolver", myDraft: "review-pr" } });
+  }],
   ["logos", logos],
   ["logos-light", logos],
   ["astronauts", astronauts],

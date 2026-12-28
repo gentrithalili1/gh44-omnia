@@ -4,12 +4,12 @@
 // (io/settings.js writeSetting). Choosing a section swaps only the pane, so the keyboard stays on
 // the nav button. Opened with io/settings.js openSettings as a dialog overlay of gh44-desk
 // ({ part: "settings" }); the panel pops in (A5) and esc closes it. GitHub, shown while its panel tab is
-// on, has a skill picker per PR type (parts/githubSkillPicker.js) and Reset to defaults.
+// on, has a second card: a skill picker per PR type (parts/githubSkillPicker.js), with a reset of those alone.
 import { div } from "gpui-kit";
 import { v_flex, h_flex, Popup } from "gpui-base";
 import { props, closeOverlay, checking, pickFolder } from "herdr";
 import {
-  SETTINGS_COPY, SETTINGS_NAV, SETTINGS_SECTIONS, getRowValue, getShownNav, getShownSettingsTab,
+  SETTINGS_COPY, SETTINGS_NAV, SETTINGS_SECTIONS, getRowDescription, getRowValue, getSectionRows, getShownNav, getShownSettingsTab,
 } from "../model/settings.js";
 import { iconButton, button, hoverLayer, ringLayer, field, kbd, switchControl, trackHover, isHovered } from "../ui/kit.js";
 import { icon } from "../ui/icons.js";
@@ -42,7 +42,7 @@ const MENU_MIN_W = 160;
 // A press outside an open menu closes it; its click on the same select must not reopen it.
 const REOPEN_GUARD_MS = 400;
 // Controls in one section, at most: each needs a focus handle.
-const MAX_CONTROLS = Math.max(...Object.values(SETTINGS_SECTIONS).map((s) => s.rows.filter((r) => r.control.kind !== "kbd").length));
+const MAX_CONTROLS = Math.max(...SETTINGS_NAV.map((n) => getSectionRows(n.id).filter((r) => r.control.kind !== "kbd").length));
 // The repos folder's path: at most this wide before it truncates.
 const FOLDER_W = 220;
 const STAGE_KEY = "panel";
@@ -137,13 +137,14 @@ const handleNavStep = ({ view, step, cx }) => {
   handleTab({ view, tab: next.id, cx });
 };
 
-// Tab and ⇧Tab: the shown section's nav button, GitHub's Reset, its controls, then ×.
+// Tab and ⇧Tab: the shown section's nav button, its controls (GitHub's reset before its skills), then ×.
 /** @param {{ view: any, step: number, cx: any }} params */
 const handleFocusStep = ({ view, step, cx }) => {
   const set = stateOf(view);
   if (!set) return;
   const controls = getControlRows(readTab()).map((_, i) => `ctl-${i}`);
-  const stops = [`nav-${readTab()}`, ...(readTab() === "github" ? ["reset"] : []), ...controls, "close"];
+  if (readTab() === "github") controls.splice(SETTINGS_SECTIONS.github.rows.length, 0, "reset");
+  const stops = [`nav-${readTab()}`, ...controls, "close"];
   const at = stops.findIndex((s) => set.handles[s]?.is_focused());
   const next = stops[((at < 0 ? 0 : at) + step + stops.length) % stops.length];
   set.menu = null;
@@ -165,7 +166,7 @@ const handleChange = ({ view, key, value, cx }) => {
 // ── Selects ──
 
 /** @param {SettingsTab} tab */
-const getControlRows = (tab) => SETTINGS_SECTIONS[tab].rows.filter((r) => r.control.kind !== "kbd");
+const getControlRows = (tab) => getSectionRows(tab).filter((r) => r.control.kind !== "kbd");
 
 /** @param {{ view: any, key: string, options: SettingOption[], value: unknown, cx: any }} params */
 const openMenu = ({ view, key, options, value, cx }) => {
@@ -383,6 +384,7 @@ const nav = ({ view, ui, tab }) => {
 const settingRow = ({ view, ui, row, stop, isFirst }) => {
   const { tokens, c } = ui;
   const value = getRowValue({ key: row.key, settings: readSettings(), side: readStore("side"), appearance: readAppearance() });
+  const description = getRowDescription({ row, value });
   /** @returns {any} */
   const control = () => {
     switch (row.control.kind) {
@@ -405,26 +407,32 @@ const settingRow = ({ view, ui, row, stop, isFirst }) => {
     .when(Boolean(row.icon), (/** @type {any} */ el) => el.child(icon({ name: row.icon ?? "", size: tokens.size.iconLg, color: /** @type {Record<string, any>} */ (c)[row.tone ?? "textSubtle"] })))
     .child(v_flex().flex_1().min_w(0)
       .child(div().text_size(tokens.type.base).text_color(c.text).child(row.label))
-      .when(Boolean(row.description), (/** @type {any} */ el) => el.child(div().mt(2).text_size(tokens.type.xs).text_color(c.textMuted).child(row.description))))
+      .when(Boolean(description), (/** @type {any} */ el) => el.child(div().mt(2).text_size(tokens.type.xs).text_color(c.textMuted).child(description))))
     .child(control());
 };
 
 /** @param {{ view: any, ui: Ui, tab: SettingsTab }} params */
 const section = ({ view, ui, tab }) => {
   const { tokens, c } = ui;
-  const { title, description, rows } = SETTINGS_SECTIONS[tab];
+  const { title, rows, group } = SETTINGS_SECTIONS[tab];
   let n = 0;
+  /** @param {{ id: string, rows: SettingRow[] }} params */
+  const card = ({ id, rows }) => v_flex().id(id).flex_none().w_full().rounded(tokens.radius.lg).border(1).border_color(c.hairline).bg(c.chrome)
+    .children(rows.map((row, i) => {
+      const stop = row.control.kind === "kbd" ? null : `ctl-${n++}`;
+      return settingRow({ view, ui, row, stop, isFirst: i === 0 });
+    }));
+  const heading = (/** @type {string} */ text) => div().text_size(tokens.type.md).font_weight(600).text_color(c.text).child(text);
   return v_flex().id(`set-section-${tab}`).flex_1().min_w(0).h_full().overflow_y_scrollbar().py(tokens.space.s6).px(tokens.space.s7)
-    .child(h_flex().flex_none().w_full().mb(tokens.space.s4).items_center().gap(tokens.space.s5)
-      .child(v_flex().flex_1().min_w(0)
-        .child(div().text_size(tokens.type.md).font_weight(600).text_color(c.text).child(title))
-        .when(Boolean(description), (/** @type {any} */ el) => el.child(div().mt(2).text_size(tokens.type.xs).text_color(c.textMuted).child(description ?? ""))))
-      .when(tab === "github", (/** @type {any} */ el) => el.child(resetSkills({ view, ui }))))
-    .child(v_flex().id(`set-card-${tab}`).flex_none().w_full().rounded(tokens.radius.lg).border(1).border_color(c.hairline).bg(c.chrome)
-      .children(rows.map((row, i) => {
-        const stop = row.control.kind === "kbd" ? null : `ctl-${n++}`;
-        return settingRow({ view, ui, row, stop, isFirst: i === 0 });
-      })));
+    .child(heading(title).flex_none().mb(tokens.space.s4))
+    .child(card({ id: `set-card-${tab}`, rows }))
+    .when(Boolean(group), (/** @type {any} */ el) => el
+      .child(h_flex().flex_none().w_full().mt(tokens.space.s6).mb(tokens.space.s4).items_center().gap(tokens.space.s5)
+        .child(v_flex().flex_1().min_w(0)
+          .child(heading(group?.title ?? "").text_size(tokens.type.base))
+          .child(div().mt(2).text_size(tokens.type.xs).text_color(c.textMuted).child(group?.description ?? "")))
+        .when(tab === "github", (/** @type {any} */ b) => b.child(resetSkills({ view, ui }))))
+      .child(card({ id: `set-card-${tab}-group`, rows: group?.rows ?? [] })));
 };
 
 // A 40px dialog head (desk.css .dlg-h).

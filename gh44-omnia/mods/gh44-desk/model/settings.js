@@ -15,6 +15,8 @@ export const SETTINGS_DEFAULTS = Object.freeze({
   defaultCheckout: "new",
   renameWithHaiku: true,
   icons: "logos",
+  // The GitHub tab shows the active agent's repo; off, the picked one stays.
+  githubFollow: true,
   // One switch per tab of the right panel ("panel:github").
   ...getPanelSettingDefaults(),
 });
@@ -34,7 +36,7 @@ export const SETTING_OPTIONS = {
   icons: [{ value: "logos", label: "Logos" }, { value: "glyphs", label: "Minimalist" }, { value: "astronauts", label: "Astronauts" }],
 };
 
-const SWITCH_KEYS = ["renameWithHaiku", ...PANEL_TABS.map((t) => getPanelSettingKey(t.id))];
+const SWITCH_KEYS = ["renameWithHaiku", "githubFollow", ...PANEL_TABS.map((t) => getPanelSettingKey(t.id))];
 
 // A stored settings value made whole: every known key with a valid value (the default otherwise),
 // unknown keys dropped. Older stores (the comp's four keys) keep what they had.
@@ -74,7 +76,7 @@ export const SETTINGS_COPY = {
   title: "Settings",
   saved: "Saved as you change them",
   close: "Close settings",
-  reset: "Reset to defaults",
+  reset: "Reset skills to defaults",
 };
 
 /** @typedef {"general" | "sidebar" | "panel" | "github" | "newwork" | "keyboard" | "appearance"} SettingsTab */
@@ -130,8 +132,8 @@ export const KEYBOARD_ROWS = [
 
 /**
  * A row of a section: a label, a description (may be empty), its control and, on a panel tab or a PR
- * type, its icon (tone: its color role).
- * @typedef {{ key: string, label: string, description: string, icon?: string, tone?: string,
+ * type, its icon (tone: its color role). offDescription: a switch's description while it is off.
+ * @typedef {{ key: string, label: string, description: string, offDescription?: string, icon?: string, tone?: string,
  *   control: { kind: "select", options: SettingOption[] } | { kind: "switch" } | { kind: "kbd", keys: string } | { kind: "folder" } | { kind: "skill", typeId: import("./githubTypes.js").GithubTypeId } }} SettingRow
  */
 
@@ -140,8 +142,9 @@ const selectRow = (key, label, description) => ({ key, label, description, contr
 /** @param {string} key @param {string} label @param {string} description @returns {SettingRow} */
 const switchRow = (key, label, description) => ({ key, label, description, control: { kind: "switch" } });
 
-// Each section's heading, an optional line under it, and rows (desk.js openSettings, copy verbatim).
-/** @type {Record<SettingsTab, { title: string, description?: string, rows: SettingRow[] }>} */
+// Each section's heading and rows (desk.js openSettings, copy verbatim). group: a second card under
+// them, with its own heading and a line under it.
+/** @type {Record<SettingsTab, { title: string, rows: SettingRow[], group?: { title: string, description: string, rows: SettingRow[] } }>} */
 export const SETTINGS_SECTIONS = {
   general: {
     title: "General",
@@ -159,11 +162,17 @@ export const SETTINGS_SECTIONS = {
     title: "Panel tabs",
     rows: PANEL_TABS.map((t) => ({ ...switchRow(getPanelSettingKey(t.id), t.name, t.description), icon: t.icon })),
   },
-  // Each PR type's skill (io/github.js keeps them, not Desk's settings).
   github: {
     title: "GitHub",
-    description: "The skill each type of PR runs from its button",
-    rows: GITHUB_TYPES.map((t) => ({ key: `github:${t.id}`, label: t.label, description: "", icon: t.icon, tone: t.tone, control: { kind: "skill", typeId: t.id } })),
+    rows: [
+      { ...switchRow("githubFollow", "Follow the active agent", "Switching agent loads its repo."), offDescription: "The repo you picked stays until you pick another." },
+    ],
+    // Each PR type's skill (io/github.js keeps them, not Desk's settings).
+    group: {
+      title: "Skills",
+      description: "The skill each type of PR runs from its button",
+      rows: GITHUB_TYPES.map((t) => ({ key: `github:${t.id}`, label: t.label, description: "", icon: t.icon, tone: t.tone, control: { kind: "skill", typeId: t.id } })),
+    },
   },
   newwork: {
     title: "New work",
@@ -187,6 +196,13 @@ export const SETTINGS_SECTIONS = {
     ],
   },
 };
+
+/** @param {SettingsTab} tab @returns {SettingRow[]} */
+export const getSectionRows = (tab) => [...SETTINGS_SECTIONS[tab].rows, ...(SETTINGS_SECTIONS[tab].group?.rows ?? [])];
+
+// The line under a row's label; a switch may say something else while it is off.
+/** @param {{ row: SettingRow, value: unknown }} params */
+export const getRowDescription = ({ row, value }) => (value === false && row.offDescription ? row.offDescription : row.description);
 
 // What a row's control shows: the settings value, or the two that live elsewhere.
 /** @param {{ key: string, settings: DeskSettings, side: unknown, appearance: "dark" | "light" }} params @returns {string | boolean | null} */

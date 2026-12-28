@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  SETTINGS_DEFAULTS, SETTING_OPTIONS, SETTINGS_NAV, SETTINGS_SECTIONS, KEYBOARD_ROWS, DEFAULT_SETTINGS_TAB,
+  SETTINGS_DEFAULTS, SETTING_OPTIONS, SETTINGS_NAV, SETTINGS_SECTIONS, getRowDescription, getSectionRows, KEYBOARD_ROWS, DEFAULT_SETTINGS_TAB,
   sanitizeSettings, setSetting, isSwitchKey, toSettingsTab, getShownNav, getShownSettingsTab, getRowValue, getOpenAtStart,
   setAppearanceText, getCrewState, isAstronauts, isLogos,
 } from "../gh44-omnia/mods/gh44-desk/model/settings.js";
@@ -55,7 +55,7 @@ test("setSetting returns the whole value after a valid change, null otherwise", 
 });
 
 test("isSwitchKey names the switches", () => {
-  assert.deepEqual(Object.keys(SETTINGS_DEFAULTS).filter(isSwitchKey), ["renameWithHaiku", "panel:github"]);
+  assert.deepEqual(Object.keys(SETTINGS_DEFAULTS).filter(isSwitchKey), ["renameWithHaiku", "githubFollow", "panel:github"]);
 });
 
 test("the nav is the comp's sections, Factory hidden, Desk gone (round 8); General is the first shown", () => {
@@ -79,8 +79,8 @@ test("GitHub is a section only while its panel tab is on; hidden, Panel tabs sho
 });
 
 test("every select row has the options its value is checked against", () => {
-  for (const { rows } of Object.values(SETTINGS_SECTIONS)) {
-    for (const row of rows) {
+  for (const { id } of SETTINGS_NAV) {
+    for (const row of getSectionRows(id)) {
       if (row.control.kind !== "select") continue;
       assert.ok(row.control.options.length >= 2, row.key);
       assert.equal(row.control.options, SETTING_OPTIONS[row.key]);
@@ -89,6 +89,17 @@ test("every select row has the options its value is checked against", () => {
       }
     }
   }
+});
+
+test("GitHub's follow switch is first, on by default, and says what each side does", () => {
+  const [row, ...skills] = getSectionRows("github");
+  assert.equal(row.key, "githubFollow");
+  assert.equal(sanitizeSettings(null).githubFollow, true);
+  assert.equal(setSetting({ settings: {}, key: "githubFollow", value: false })?.githubFollow, false);
+  assert.equal(getRowDescription({ row, value: true }), "Switching agent loads its repo.");
+  assert.equal(getRowDescription({ row, value: false }), "The repo you picked stays until you pick another.");
+  assert.equal(skills.length, 10);
+  assert.ok(skills.every((r) => r.control.kind === "skill"));
 });
 
 test("each section has the comp's rows and copy", () => {

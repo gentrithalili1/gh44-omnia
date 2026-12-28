@@ -66,10 +66,11 @@ export const SETTINGS_SCENES = Object.fromEntries([
   ...[["github-details", details({ number: 1281 })], ["github-details-agent", details({ number: 1284 })]]
     .flatMap(([name, scene]) => [[name, scene], [`${name}-light`, scene]]),
   ["github-details-missing", details({ number: 1277, skills: { myConflicts: "gh44-old-resolver" } })],
-  ["settings-github-changed", (/** @type {SceneTools} */ tools) => {
+  ...["settings-github-changed", "settings-github-changed-light"].map((name) => [name, (/** @type {SceneTools} */ tools) => {
     onTab("github")(tools);
+    tools.writeStore({ name: "settings", value: { ...getStoreDefault("settings"), githubFollow: false } });
     tools.writeStore({ name: "githubSkillsDemo", value: { myConflicts: "gh44-old-resolver", myDraft: "review-pr" } });
-  }],
+  }]),
   ["logos", logos],
   ["logos-light", logos],
   ["astronauts", astronauts],

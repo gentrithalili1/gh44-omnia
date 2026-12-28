@@ -13,8 +13,9 @@ import { accordionMenu, getMenuChild, getMenuItems, selectMenu } from "./newWork
 /** @typedef {import("../io/github.js").GithubView} GithubView */
 /** @typedef {import("../model/githubFilters.js").GithubField} GithubField */
 /** @typedef {import("./github.js").GithubState} GithubState */
-// field: a chip's filter, or the open section of Filters. index: the highlight. renaming: the saved set whose name is edited in its row.
-/** @typedef {{ kind: "repo" | "scope" | "filters" | "chip", field: GithubField | null, index: number, isNaming: boolean, renaming: { value: string, error: string | null } | null }} GithubMenu */
+// field: a chip's filter, or the open section of Filters. index: the highlight. pinned: the filters as it
+// opened, whose picks go first. renaming: the saved set whose name is edited in its row.
+/** @typedef {{ kind: "repo" | "scope" | "filters" | "chip", field: GithubField | null, index: number, isNaming: boolean, pinned: GithubView["filters"], renaming: { value: string, error: string | null } | null }} GithubMenu */
 
 const MENU_W = { repo: 240, scope: 228, filters: 260, chip: 240 };
 // A press outside an open menu closes it; its click on the same button must not reopen it.
@@ -42,7 +43,7 @@ const readList = ({ gh, view, menu }) => {
       const def = findDef({ view, field: menu.field });
       if (!def) return { groups: [], value: null, hasSearch: false };
       return {
-        groups: [{ title: def.title, options: getFilterOptions({ def, filters: view.filters, query: gh.menuSearch.value() }) }],
+        groups: [{ title: def.title, options: getFilterOptions({ def, filters: view.filters, pinned: menu.pinned, query: gh.menuSearch.value() }) }],
         value: getChosenValue({ def, filters: view.filters }), hasSearch: hasOptionSearch(def),
       };
     }
@@ -51,7 +52,7 @@ const readList = ({ gh, view, menu }) => {
 
 /** @param {{ gh: GithubState, view: GithubView, menu: GithubMenu }} params */
 const readFilterMenu = ({ gh, view, menu }) => getFilterMenu({
-  view, open: menu.field, query: gh.menuSearch.value(), isNaming: menu.isNaming, changedSet: getChangedSet({ gh, view }),
+  view, open: menu.field, query: gh.menuSearch.value(), isNaming: menu.isNaming, pinned: menu.pinned, changedSet: getChangedSet({ gh, view }),
 });
 
 // The set the list came from, once something on screen is no longer as it says.
@@ -79,7 +80,7 @@ const handleMouseDownOut = ({ gh, menu, cx }) => {
 /** @param {{ gh: GithubState, kind: GithubMenu["kind"], field?: GithubField | null }} params @returns {GithubMenu} */
 export const makeGithubMenu = ({ gh, kind, field = null }) => {
   /** @type {GithubMenu} */
-  const menu = { kind, field, index: 0, isNaming: false, renaming: null };
+  const menu = { kind, field, index: 0, isNaming: false, pinned: readGithub().filters, renaming: null };
   gh.menuSearch.set_value("");
   if (kind === "filters") return menu;
   const { groups, value } = readList({ gh, view: readGithub(), menu });

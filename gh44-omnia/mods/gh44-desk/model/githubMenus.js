@@ -38,11 +38,14 @@ export const readScopeValue = (value) => (value.startsWith(SET_PREFIX) ? { kind:
 export const hasOptionSearch = (def) => def.options.length > SEARCH_FROM;
 
 // A filter's options as menu rows, those with the typed text. A list has checkboxes, people a disc.
-/** @param {{ def: GithubFilterDef, filters: GithubFilters, query: string }} params @returns {MenuOption[]} */
-export const getFilterOptions = ({ def, filters, query }) => {
+// pinned: the filters as the menu opened; a list shows what they pick first, and a click moves nothing.
+/** @param {{ def: GithubFilterDef, filters: GithubFilters, pinned: GithubFilters, query: string }} params @returns {MenuOption[]} */
+export const getFilterOptions = ({ def, filters, pinned, query }) => {
   const typed = query.trim().toLowerCase();
   const picked = filters[def.field];
-  return def.options.filter((o) => `${o.label} ${o.value}`.toLowerCase().includes(typed)).map((o) => ({
+  const first = def.isMulti ? pinned[def.field] : [];
+  const options = [...def.options.filter((o) => first.includes(o.value)), ...def.options.filter((o) => !first.includes(o.value))];
+  return options.filter((o) => `${o.label} ${o.value}`.toLowerCase().includes(typed)).map((o) => ({
     value: o.value, label: o.label,
     ...(def.isMulti ? { isChecked: picked.includes(o.value) } : {}),
     ...(def.hasAvatars && o.value !== NO_ASSIGNEE ? { avatar: (o.label[0] ?? "").toUpperCase() } : {}),
@@ -57,16 +60,16 @@ export const FILTER_ACTIONS = { clear: "clear", name: "name", save: "save", upda
 
 // The Filters menu: its sections, its buttons, and what ↑ ↓ step through.
 /**
- * @param {{ view: Pick<GithubView, "filterDefs" | "filters" | "isNarrowed" | "canSaveSet">, open: GithubField | null, query: string, isNaming: boolean, changedSet: { name: string } | null }} params changedSet: the saved set in use before the last changes.
+ * @param {{ view: Pick<GithubView, "filterDefs" | "filters" | "isNarrowed" | "canSaveSet">, open: GithubField | null, query: string, isNaming: boolean, pinned: GithubFilters, changedSet: { name: string } | null }} params changedSet: the saved set in use before the last changes.
  * @returns {{ sections: AccordionSection[], actions: { key: string, label: string, isWide?: boolean }[], items: AccordionItem[] }}
  */
-export const getFilterMenu = ({ view, open, query, isNaming, changedSet }) => {
+export const getFilterMenu = ({ view, open, query, isNaming, pinned, changedSet }) => {
   const { filterDefs, filters, isNarrowed, canSaveSet } = view;
   const sections = filterDefs.map((def) => {
     const isOpen = def.field === open;
     return {
       key: def.field, title: def.title, count: countPicked({ filters, field: def.field }), isOpen, hasSearch: isOpen && hasOptionSearch(def),
-      options: isOpen ? getFilterOptions({ def, filters, query }) : [], value: getChosenValue({ def, filters }),
+      options: isOpen ? getFilterOptions({ def, filters, pinned, query }) : [], value: getChosenValue({ def, filters }),
     };
   });
   const actions = isNaming

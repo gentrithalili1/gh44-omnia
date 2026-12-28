@@ -22,6 +22,8 @@ const FOLDER_TRIES = 20;
 const HEAD_FIELDS = "headRefName,headRefOid,headRepository,headRepositoryOwner,isCrossRepository";
 // Takes the first folder not there yet: mkdir makes it ours, so undo never removes someone else's.
 const CLAIM_FOLDER = 'mkdir -p "$1" || exit 2; shift; for p; do mkdir "$p" 2>/dev/null && { printf %s "$p"; exit 0; }; done; echo "no free folder for it in Herdr\'s worktrees folder" >&2; exit 1';
+// core.hooksPath may be a folder in the repo: a fork's checkout would run the fork's own scripts.
+const NO_HOOKS = ["-c", "core.hooksPath=/dev/null"];
 const NO_COMMIT = "0".repeat(40);
 
 /** @param {{ repo: WtRepo, args: string[], cwd?: string, timeout?: number }} params No remote asks for a password: there is nowhere to type it. */
@@ -144,8 +146,9 @@ const makeWorktree = async ({ repo, head }) => {
       await mustGit({ repo, args: ["update-ref", ref, commit, NO_COMMIT] });
       steps.push(() => git({ repo, args: ["update-ref", "-d", ref, commit] }));
     }
-    await mustGit({ repo, args: ["worktree", "add", "--quiet", folder, branch] });
-    if (isBehind) await mustGit({ repo, cwd: folder, args: ["merge", "--quiet", "--ff-only", commit] });
+    const hooks = head.isFork ? NO_HOOKS : [];
+    await mustGit({ repo, args: [...hooks, "worktree", "add", "--quiet", folder, branch] });
+    if (isBehind) await mustGit({ repo, cwd: folder, args: [...hooks, "merge", "--quiet", "--ff-only", commit] });
     if (tracking === "nothing") {
       /** @type {[string, string][]} pushRemote: a remote.pushDefault of the person's would win otherwise */
       const config = [["remote", remote], ["pushRemote", remote], ["merge", ref]];

@@ -2,7 +2,7 @@ import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { execFile, execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -284,4 +284,43 @@ test("reviews at once in one repo all get the latest; a held lock is waited for"
   setTimeout(() => rmSync(lock), 150);
   assert.equal((await c.review()).fetchProblem, null);
   assert.equal(git(c.main, "rev-parse", "HEAD"), next);
+});
+
+test("a fork's checkout runs none of the fork's hooks; the repo's own PR still runs its hooks", async () => {
+  const c = setUp();
+  const ran = join(TOP, `ran-${made}`);
+  // The same tracked hooks in both PRs, in the folder the person's repo names.
+  const addHooks = (branch, push) => {
+    git(c.dev, "checkout", "-q", branch);
+    mkdirSync(join(c.dev, ".hooks"), { recursive: true });
+    for (const hook of ["post-checkout", "post-merge"]) {
+      writeFileSync(join(c.dev, ".hooks", hook), `#!/bin/sh\necho ${branch} ${hook} >> ${ran}\n`);
+      chmodSync(join(c.dev, ".hooks", hook), 0o755);
+    }
+    git(c.dev, "add", ".hooks");
+    git(c.dev, "commit", "-qm", "hooks");
+    git(c.dev, "push", "-q", push, `HEAD:refs/heads/${branch}`);
+    return git(c.dev, "rev-parse", "HEAD");
+  };
+  const y = addHooks("fix/y", c.fork);
+  const x = addHooks("feat/x", c.origin);
+  git(c.main, "config", "core.hooksPath", ".hooks");
+
+  const fork = await c.prepare({ branch: "fix/y", oid: y, fork: true });
+  assert.ok(existsSync(join(fork.folder, ".hooks/post-checkout")));
+  assert.equal(existsSync(ran), false);
+  assert.equal(git(c.main, "config", "core.hooksPath"), ".hooks", "off for that checkout only");
+
+  // The fork's branch again, now behind: moving it up runs none either.
+  git(c.main, "worktree", "remove", fork.folder);
+  git(c.main, "update-ref", "refs/heads/fix/y", c.y);
+  const again = await c.prepare({ branch: "fix/y", oid: y, fork: true });
+  assert.equal(git(again.folder, "rev-parse", "HEAD"), y);
+  assert.equal(existsSync(ran), false);
+
+  // The same step on the repo's own PR does run them.
+  git(c.main, "fetch", "-q");
+  git(c.main, "update-ref", "refs/heads/feat/x", c.x);
+  await c.prepare({ oid: x });
+  assert.match(readFileSync(ran, "utf8"), /^feat\/x post-merge$/m);
 });

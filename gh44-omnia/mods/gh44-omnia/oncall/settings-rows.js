@@ -10,7 +10,7 @@ import { ONCALL_SHOW_TODAY_STORE, isTodayShown } from "./decisions.js";
 import { openOncallTextDialog } from "./text-dialog.js";
 import { palette, stop, MONO_FONT, ACCENT_TONE } from "../ui.js";
 import {
-  bay, controlRow, toggleRow, selectButton, getPickedText, button, iconButton, statusLine, fieldBox, linkLine, holderStrip, switchMark, listTag,
+  settingsGroup, groupCell, controlRow, toggleRow, selectButton, getPickedText, button, iconButton, statusLine, fieldBox, linkLine, holderStrip, switchMark, listTag,
 } from "../controls.js";
 import {
   POLL_MINUTES, CATCH_UP_HOURS, NOTIFY_SEVERITY_OPTIONS, PRIORITIES, MODELS, NUDGE_SUGGESTIONS, NEVER_SUGGESTIONS,
@@ -89,9 +89,9 @@ export class SettingsRowsMethods {
       if (index === current || this.openStep === step) return this.openStepRows({ config, step, isCurrent: index === current });
       return [this.doneStep({ config, step })];
     });
-    return [bay({
+    return [settingsGroup({
       title: "Set up On-call", description: `Step ${current + 1} of ${SETUP_STEPS.length}: ${MISSING_SETUP[missing]}`,
-      children: [this.stepBar(current), ...steps],
+      children: [groupCell({ id: "oncall-steps", children: [this.stepBar(current)] }), ...steps],
     })];
   }
 
@@ -206,24 +206,25 @@ export class SettingsRowsMethods {
   setUpGroups(config) {
     const tracker = this.tracker;
     return [
-      this.onCallStrip(config),
-      bay({ title: tracker.name, children: [...this.tokenStrip(), this.orgRow(config), this.projectsRow(config)] }),
-      bay({ title: "Repo", children: this.repoRows(config) }),
-      ...(config.codeFolder ? [bay({ title: "Repo profile", children: this.profileRows(config) })] : []),
-      bay({ title: "My domain", children: this.domainRows(config) }),
-      bay({
+      this.onCallGroup(config),
+      settingsGroup({ title: tracker.name, children: [...this.tokenStrip(), this.orgRow(config), this.projectsRow(config)] }),
+      settingsGroup({ title: "Repo", children: this.repoRows(config) }),
+      ...(config.codeFolder ? [settingsGroup({ title: "Repo profile", children: this.profileRows(config) })] : []),
+      settingsGroup({ title: "My domain", children: this.domainRows(config) }),
+      settingsGroup({
         title: "Notifications", description: "Plain-language rules the AI checks each issue against; a never rule wins.",
         children: this.notifyRows(config),
       }),
-      bay({ title: "Before the AI", children: this.checkRows(config) }),
-      bay({ title: "Triage", children: this.triageRows(config) }),
+      settingsGroup({ title: "Before the AI", children: this.checkRows(config) }),
+      settingsGroup({ title: "Triage", children: this.triageRows(config) }),
       ...this.host.skillGroups(),
     ];
   }
 
-  // [● On call · next check in 21s ⏻]: the strip switches the background service on or off.
+  // [● On call · next check in 21s ⏻]: the row switches the background service on or off; then its
+  // last error, and whether the tab shows today's numbers.
   /** @param {OncallConfig} config */
-  onCallStrip(config) {
+  onCallGroup(config) {
     const service = this.service;
     const isRunning = Boolean(service?.isRunning);
     const isBusy = this.switching !== "idle";
@@ -236,23 +237,25 @@ export class SettingsRowsMethods {
       return ["Checked in the background, even with Herdr closed", check, service?.lastError ? null : plural({ count: service?.alertCount ?? 0, word: "issue" })]
         .filter(Boolean).join(" · ");
     };
-    const tone = isRunning ? (service?.lastError ? "warning" : "success") : config.isOn ? "danger" : "neutral";
+    const tone = isRunning ? (service?.lastError ? "warning" : "connected") : config.isOn ? "rejected" : "off";
     const control = isBusy
       ? button({ id: "oncall-switch-busy", label: this.switching === "starting" ? "Starting…" : "Stopping…", variant: "busy" })
       : switchMark({ isOn: isRunning });
-    const strip = holderStrip({
-      id: "oncall-switch", tone, iconName: "oncall", body: stripBody({ title: "On call", meta: getMeta() }), trailing: control,
+    const row = statusLine({
+      id: "oncall-switch", tone, text: "On call", help: getMeta(), action: control,
       onClick: isBusy ? null : (cx) => { cx.spawn(async (cx) => this.switchOncall({ cx, isOn: !isRunning })); },
     });
     const lastError = service?.lastError && isRunning ? service.lastError : null;
     const hint = lastError?.reason === "auth" ? `${this.tracker.name} turned the token down. Change it below.` : lastError?.message ?? "";
     const isTodayOn = isTodayShown(shared(ONCALL_SHOW_TODAY_STORE));
-    return v_flex().flex_none().gap(4).child(strip)
-      .when(lastError !== null, (el) => el.child(statusLine({ id: "oncall-last-error", tone: "warning", text: `Last check failed: ${hint}` })))
-      .child(toggleRow({
+    return settingsGroup({ children: [
+      row,
+      ...(lastError !== null ? [statusLine({ id: "oncall-last-error", tone: "warning", text: `Last check failed: ${hint}` })] : []),
+      toggleRow({
         id: "oncall-show-today", label: "Show today's numbers", help: "Above the On-call tab's list.", isOn: isTodayOn,
         onToggle: () => setShared(ONCALL_SHOW_TODAY_STORE, !isTodayOn),
-      }));
+      }),
+    ] });
   }
 
   // The token as one status line with Change; Change opens its field, with Remove and Done. The
@@ -298,7 +301,7 @@ export class SettingsRowsMethods {
   tokenField() {
     const t = theme();
     const isSaving = this.tokenSave.status === "saving";
-    return [
+    return [groupCell({ id: "tracker-token", children: [
       h_flex().flex_none().gap(6).items_center().on_mouse_down("left", stop)
         .child(div().flex_1().min_w(0).child(fieldBox({
           id: "tracker-token", isFocused: this.host.isFocused("trackerToken"), input: Input.new(this.tokenInput).flex_1().text_size(12).text_color(t.foreground),
@@ -306,7 +309,7 @@ export class SettingsRowsMethods {
         .child(button({ id: "tracker-token-save", label: isSaving ? "Checking…" : "Save", variant: isSaving ? "busy" : "primary", onClick: (cx) => this.handleSaveToken(cx) })),
       ...(this.tokenSave.status === "failed" ? [statusLine({ id: "tracker-token-save-failed", tone: "rejected", text: this.tokenSave.message ?? "" })] : []),
       linkLine({ id: "tracker-token-link", label: this.tracker.token.createLabel, url: this.tracker.token.createUrl }),
-    ];
+    ] })];
   }
 
   /** @param {OncallConfig} config */
@@ -435,9 +438,10 @@ export class SettingsRowsMethods {
     const colors = palette(t);
     /** @type {Record<string, string>} */
     const tone = { yes: colors.success, no: colors.danger, unclear: colors.warning };
-    return (this.domainTest.lines ?? []).map((line, i) => h_flex().id(`oncall-domain-line-${i}`).px(2).gap(6).items_start()
+    const lines = (this.domainTest.lines ?? []).map((line, i) => h_flex().id(`oncall-domain-line-${i}`).gap(6).items_start()
       .child(div().flex_none().w(DOMAIN_TEST_LABEL_WIDTH).text_size(11.5).font_semibold().text_color(tone[line.mine] ?? t.dim).child(line.mine))
       .child(div().flex_1().min_w(0).text_size(11.5).text_color(t.muted).child(line.text)));
+    return lines.length ? [groupCell({ id: "oncall-domain-lines", children: lines })] : [];
   }
 
   // The first lines of a long text and "+N more lines"; the whole text opens in its dialog.
@@ -446,7 +450,7 @@ export class SettingsRowsMethods {
     const t = theme();
     const lines = text.split("\n").filter((l) => l.trim());
     const hidden = lines.length - PREVIEW_LINES;
-    return v_flex().id(id).flex_none().px(10).py(6).gap(1).rounded(4).border(1).border_color(t.border).bg(t.popover)
+    return v_flex().id(id).flex_none().gap(1).justify_center()
       .text_size(12).text_color(t.muted).when(isMono, (el) => el.font_family(MONO_FONT))
       .children(lines.slice(0, PREVIEW_LINES).map((line) => div().truncate().child(line)))
       .when(hidden > 0, (el) => el.child(div().text_size(11.5).text_color(t.dim).child(`+${plural({ count: hidden, word: "more line" })}`)));
@@ -475,7 +479,7 @@ export class SettingsRowsMethods {
       .border(1).border_color(t.border).text_size(11.5).text_color(t.muted).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
       .on_click((_e, cx) => this.handleAddRule({ cx, list, text }))
       .child(`+ ${text}`)));
-    return [...rows, field, ...(suggestions.length ? [chips] : [])];
+    return [...rows, groupCell({ id: `rule-add-${list}`, children: [field, ...(suggestions.length ? [chips] : [])] })];
   }
 
   // What goes to the AI: the tracker priorities, environments, how often and how far back, and a dry run.
@@ -519,8 +523,8 @@ export class SettingsRowsMethods {
         onClick: (cx) => this.handlePreview(cx),
       }),
     });
-    const lines = (preview.lines ?? []).map((line, i) => div().id(`oncall-preview-${i}`).px(2).text_size(11.5).text_color(t.muted).truncate().child(line));
-    return [row, ...lines];
+    const lines = (preview.lines ?? []).map((line, i) => div().id(`oncall-preview-${i}`).text_size(11.5).text_color(t.muted).truncate().child(line));
+    return [row, ...(lines.length ? [groupCell({ id: "oncall-preview-lines", children: lines })] : [])];
   }
 
   /** @param {OncallConfig} config @returns {Element[]} */

@@ -1,10 +1,10 @@
 // The control kit: every settings control and dialog piece in one strip language. A control row
 // is a strip with its label (and an optional help line) on the left and its control on the right;
-// a holder strip adds a holder end in a tone. Presentational only: state lives in the views.
+// a holder strip adds an icon tile in a tone. Settings show their rows in groups: one card, a line between rows. Presentational only: state lives in the views.
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, props, closeOverlay } from "herdr";
-import { icon, palette, radioMark, holderLook, isNeutralTone, toAnchor, MONO_FONT, HOLDER_WIDTH, SPINNER_ICON, SPINNER_PERIOD_MS, DISABLED_OPACITY } from "./ui.js";
+import { icon, palette, radioMark, holderLook, isNeutralTone, toAnchor, MONO_FONT, SPINNER_ICON, SPINNER_PERIOD_MS, DISABLED_OPACITY } from "./ui.js";
 
 /** @typedef {ReturnType<typeof div>} Element */
 
@@ -15,7 +15,15 @@ const SWITCH_KNOB = 12;
 // One height for a button, a select and a text field, so a field's Save lines up with it.
 const CONTROL_HEIGHT = 28;
 const KEY_CELL_SIZE = 22;
-const HOLDER_GLYPH_SIZE = 12;
+// A holder strip's and a dialog header's icon tile.
+const TILE_SIZE = 22;
+const TILE_GLYPH_SIZE = 12;
+const HEADER_TILE_SIZE = 32;
+const HEADER_TILE_GLYPH_SIZE = 16;
+// A settings group's card: its corners, and one size and side space for every row in it.
+const CARD_RADIUS = 8;
+const CARD_ROW_MIN_HEIGHT = 44;
+const CARD_PADDING = 12;
 const ICON_BUTTON_SIZE = 22;
 const ICON_BUTTON_GLYPH = 14;
 const SEGMENT_HEIGHT = 28;
@@ -39,7 +47,7 @@ export const DIALOG_FOOTER_HEIGHT = 44;
 /** @param {{ bodyHeight: number, maxHeight: number }} params */
 export const toDialogHeight = ({ bodyHeight, maxHeight }) => Math.min(maxHeight, DIALOG_HEADER_HEIGHT + bodyHeight + DIALOG_FOOTER_HEIGHT);
 
-// A bay: a group of settings, its name with an optional count, a help line, then its strips.
+// A bay: a titled group, its name with an optional count, a help line, then its strips.
 /** @param {{ title: string, count?: number | null, description?: string | null, children: Element[] }} params */
 export const bay = ({ title, count = null, description = null, children }) => {
   const t = theme();
@@ -51,6 +59,27 @@ export const bay = ({ title, count = null, description = null, children }) => {
       .when(Boolean(description), (el) => el.child(div().text_size(11.5).text_color(t.dim).child(description ?? ""))))
     .children(children);
 };
+
+// A group of settings: a bay (without a title: only the card) whose rows share one card, a line
+// between them. Every row gets the same height and side space here, so switches and buttons line up.
+// Anything that is not a row (a field, chips, a text) goes in a groupCell.
+/** @param {{ title?: string | null, count?: number | null, description?: string | null, children: Element[] }} params */
+export const settingsGroup = ({ title = null, count = null, description = null, children }) => {
+  const t = theme();
+  const last = children.length - 1;
+  // The card does not clip to its corners, so the end rows round their own (their hover fills them).
+  const card = v_flex().flex_none().rounded(CARD_RADIUS).border(1).border_color(t.border).bg(t.canvas)
+    .children(children.map((row, i) => div().flex_none().w_full()
+      .when(i > 0, (el) => el.border_t(1).border_color(t.border))
+      .child(row.w_full().min_h(CARD_ROW_MIN_HEIGHT).px(CARD_PADDING).py(7).border(0).rounded(0).bg(t.canvas)
+        .when(i === 0, (el) => el.rounded_t(CARD_RADIUS - 1))
+        .when(i === last, (el) => el.rounded_b(CARD_RADIUS - 1)))));
+  return title === null ? card : bay({ title, count, description, children: [card] });
+};
+
+// What is not a row in a settings group: its parts stacked, with the rows' side space.
+/** @param {{ id: string, children: Element[] }} params */
+export const groupCell = ({ id, children }) => v_flex().id(`cell-${id}`).gap(6).justify_center().children(children);
 
 // A strip without a holder: label (and help) left, control right. onClick makes the whole row the target.
 // help: a line (mono for a path), or lines of its own.
@@ -240,14 +269,17 @@ export const statusMark = ({ tone }) => {
 
 // A status line: its mark, the text and an optional help line. Also the one look for an error
 // (rejected) or a check that failed (warning).
-/** @param {{ id: string, tone: StatusTone, text: string, help?: string | Element | null, action?: Element | null, tip?: string | null }} params */
-export const statusLine = ({ id, tone, text, help = null, action = null, tip = null }) => {
+/**
+ * @param {{ id: string, tone: StatusTone, text: string, help?: string | Element | null, action?: Element | null, tip?: string | null,
+ *   onClick?: ((cx: import("gpui-kit").Context) => void) | null }} params
+ */
+export const statusLine = ({ id, tone, text, help = null, action = null, tip = null, onClick = null }) => {
   const t = theme();
   const colors = palette(t);
   /** @type {Record<StatusTone, string>} */
   const textColor = { connected: t.foreground, checking: t.foreground, rejected: colors.danger, warning: colors.warning, off: t.muted };
   return controlRow({
-    id, help, control: action, tip,
+    id, help, control: action, tip, onClick,
     label: h_flex().min_w(0).gap(8).items_center().text_size(12).text_color(textColor[tone]).child(statusMark({ tone })).child(div().min_w(0).truncate().child(text)),
   });
 };
@@ -326,22 +358,28 @@ export const linkLine = ({ id, label, url }) => {
     .child(label);
 };
 
-// A strip with a holder end in a tone (a neutral tone: raised, dim glyph), a body and a trailing part.
+// An icon tile in a tone (a neutral tone: raised, dim glyph).
+/** @param {{ tone: string, iconName: string, tip?: string | null, size?: number, glyphSize?: number }} params */
+const iconTile = ({ tone, iconName, tip = null, size = TILE_SIZE, glyphSize = TILE_GLYPH_SIZE }) => {
+  const look = holderLook({ t: theme(), tone });
+  return div().size(size).flex_none().flex().items_center().justify_center().rounded(6).bg(look.bg)
+    .when(Boolean(tip), (el) => el.tooltip(tip ?? ""))
+    .child(svg(icon(iconName)).size(glyphSize).text_color(look.glyph));
+};
+
+// A strip with an icon tile in a tone, a body and a trailing part.
 /**
  * @param {{ id: string, tone: string, iconName: string, tip?: string | null, body: Element, trailing?: Element | null,
  *   onClick?: ((cx: import("gpui-kit").Context) => void) | null }} params
  */
 export const holderStrip = ({ id, tone, iconName, tip = null, body, trailing = null, onClick = null }) => {
   const t = theme();
-  const look = holderLook({ t, tone });
-  return h_flex().id(`strip-${id}`).min_h(ROW_MIN_HEIGHT).flex_none().items_stretch().rounded(4).overflow_hidden()
+  return h_flex().id(`strip-${id}`).min_h(ROW_MIN_HEIGHT).flex_none().px(10).py(5).gap(10).items_center().rounded(4)
     .bg(t.popover).border(1).border_color(t.border)
     .when(Boolean(onClick), (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => { onClick?.(cx); cx.notify(); }))
-    .child(div().w(HOLDER_WIDTH).flex_none().flex().items_center().justify_center().bg(look.bg)
-      .when(Boolean(tip), (el) => el.tooltip(tip ?? ""))
-      .child(svg(icon(iconName)).size(HOLDER_GLYPH_SIZE).text_color(look.glyph)))
-    .child(v_flex().flex_1().min_w(0).px(10).py(6).gap(3).justify_center().child(body))
-    .when(trailing !== null, (el) => el.child(h_flex().flex_none().pr(8).gap(6).items_center().child(trailing)));
+    .child(iconTile({ tone, iconName, tip }))
+    .child(v_flex().flex_1().min_w(0).gap(3).justify_center().child(body))
+    .when(trailing !== null, (el) => el.child(h_flex().flex_none().gap(6).items_center().child(trailing)));
 };
 
 // A case's action chip: the main one filled, the rest outlined.
@@ -356,19 +394,18 @@ export const actionChip = ({ id, label, isMain }) => {
 
 // ---------- dialog shell ----------
 
-// A dialog's header: a holder end in a tone, a small kicker line, the title and a line under it,
+// A dialog's header: an icon tile in a tone, a small kicker line, the title and a line under it,
 // and × on the right, the dialog's only close button (Esc closes it too).
 /**
  * @param {{ tone: string, iconName: string, tip?: string | null, kicker?: string | Element | null, title: string, subtitle?: string | Element | null }} params
  */
 export const dialogHeader = ({ tone, iconName, tip = null, kicker = null, title, subtitle = null }) => {
   const t = theme();
-  const look = holderLook({ t, tone });
   /** @param {string | Element} part */
   const line = (part) => (typeof part === "string" ? div().truncate().text_size(12).text_color(t.dim).child(part) : part);
   return h_flex().flex_none().items_stretch().border_b(1).border_color(t.border)
-    .child(div().w(HOLDER_WIDTH).flex_none().flex().items_center().justify_center().bg(look.bg).when(Boolean(tip), (el) => el.tooltip(tip ?? ""))
-      .child(svg(icon(iconName)).size(14).text_color(look.glyph)))
+    .child(h_flex().flex_none().pl(12).items_center()
+      .child(iconTile({ tone, iconName, tip, size: HEADER_TILE_SIZE, glyphSize: HEADER_TILE_GLYPH_SIZE })))
     .child(v_flex().flex_1().min_w(0).px(12).py(10).gap(3)
       .when(kicker !== null, (el) => el.child(line(kicker ?? "")))
       .child(div().truncate().text_size(13.5).font_semibold().text_color(t.foreground).child(title))

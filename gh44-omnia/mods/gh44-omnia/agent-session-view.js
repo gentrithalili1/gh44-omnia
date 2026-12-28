@@ -3,7 +3,7 @@
 // hub/agent-session.json at once; the gh44-agent-session Claude Code mod reads it within 2 seconds.
 import { h_flex } from "gpui-base";
 import { appHome, exec, readTextFile, writeTextFile, notify } from "herdr";
-import { bay, controlRow, selectButton, segmented, listTag } from "./controls.js";
+import { settingsGroup, controlRow, selectButton, segmented, listTag } from "./controls.js";
 import {
   SETTING_GROUPS, PALETTE, PRESETS, PRESET_IDS, getDefaultSettings, getPresetId, getPresetSettings, setSetting, getOption,
   getColorHex, getSettingsPath, parseSettingsFile, formatSettingsFile,
@@ -108,7 +108,7 @@ export class AgentSessionView {
   groups() {
     const presetId = getPresetId(this.settings);
     return [
-      bay({
+      settingsGroup({
         title: "Agent session", description: INTRO,
         children: [controlRow({
           id: "agent-session-preset", label: "Preset", help: null,
@@ -121,7 +121,7 @@ export class AgentSessionView {
             })),
         })],
       }),
-      ...SETTING_GROUPS.map((group) => bay({
+      ...SETTING_GROUPS.map((group) => settingsGroup({
         title: group.name,
         children: group.rows.map((row) => controlRow({
           id: `agent-session-${String(row.key)}`, label: row.label, help: row.help ?? row.unit ?? null,

@@ -1,5 +1,5 @@
 // The ⚙ settings view: General · GitHub · Linear · On-call · Agent session, shown in the Omnia panel in place of its list.
-// Groups are bays of strips and control rows (controls.js). It owns its inputs and edit state; the
+// Groups are cards of strips and control rows (controls.js settingsGroup). It owns its inputs and edit state; the
 // panel hands it the settings, the session, what to do when the Linear key changes, and how to
 // count a case's rows and open its editor.
 import { div, svg } from "gpui-kit";
@@ -7,7 +7,7 @@ import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { theme, notify, shared, setShared, pickFolder, openOverlay, closeOverlay, props } from "herdr";
 import { icon, palette, stop, GUTTER } from "./ui.js";
 import {
-  bay, controlRow, toggleRow, switchMark, radioRow, selectButton, getPickedText, button, iconButton, statusLine, listTag, keyCell, keyCellEditing, fieldBox, fieldAction, linkLine, holderStrip,
+  settingsGroup, groupCell, controlRow, toggleRow, switchMark, radioRow, selectButton, getPickedText, button, iconButton, statusLine, listTag, keyCell, keyCellEditing, fieldBox, fieldAction, linkLine, holderStrip,
   dialogHeader,
 } from "./controls.js";
 import { loadLinearViewer, saveLinearKey, removeLinearKey, loadHeadlineUsageToday } from "./data.js";
@@ -378,6 +378,11 @@ export class SettingsView {
     ];
   }
 
+  // The key field as one cell of the API key group.
+  linearKeyCell() {
+    return groupCell({ id: "linear-key", children: this.linearKeyField() });
+  }
+
   // The API key's states: checking; connected with Change, which opens the field and Remove; rejected
   // or missing with the field.
   linearAccountRows() {
@@ -390,20 +395,20 @@ export class SettingsView {
           action: h_flex().gap(6).items_center()
             .child(button({ id: "linear-key-remove", label: "Remove", onClick: (cx) => this.handleRemoveLinearKey(cx) }))
             .child(button({ id: "linear-key-done", label: "Done", onClick: () => { this.isChangingLinearKey = false; } })),
-        }), ...this.linearKeyField()]
+        }), this.linearKeyCell()]
         : [statusLine({
           id: "linear-key-connected", tone: "connected", text: `Connected as ${account.name}`,
           action: button({ id: "linear-key-change", label: "Change", onClick: () => { this.isChangingLinearKey = true; } }),
         })];
       case "missing": return [
         ...(account.message ? [statusLine({ id: "linear-key-rejected", tone: "rejected", text: "Key rejected by Linear", help: "Paste a new one." })] : []),
-        ...this.linearKeyField(),
+        this.linearKeyCell(),
       ];
       case "failed": return [
         statusLine({ id: "linear-key-failed-check", tone: "warning", text: `Could not check the key: ${account.message ?? "unknown error"}` }),
-        ...this.linearKeyField(),
+        this.linearKeyCell(),
       ];
-      case "idle": return this.linearKeyField();
+      case "idle": return [this.linearKeyCell()];
       default: {
         /** @type {never} */
         const unknownStatus = account.status;
@@ -436,17 +441,17 @@ export class SettingsView {
           .children(groups)));
   }
 
-  // The sections, down the left: each its icon and name, the picked one lit.
+  // The sections, down the left: each its icon and name, the picked one lit with its icon in the accent.
   sectionRail() {
     const t = theme();
     return v_flex().id("settings-rail").w(SETTINGS_RAIL_WIDTH).flex_none().h_full().p(8).gap(2).border_r(1).border_color(t.border).bg(t.background)
       .children(SECTIONS.map((section) => {
         const isOn = section.id === this.sectionId;
-        return h_flex().id(`settings-section-${section.id}`).h(30).px(10).gap(8).items_center().rounded(6).text_size(12.5).cursor_pointer()
-          .when(isOn, (el) => el.bg(t.raised).text_color(t.foreground).font_medium())
-          .when(!isOn, (el) => el.text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)))
+        return h_flex().id(`settings-section-${section.id}`).h(32).px(10).gap(10).items_center().rounded(6).border(1).text_size(12.5).text_color(t.foreground).cursor_pointer()
+          .when(isOn, (el) => el.bg(t.raised).border_color(t.input).font_semibold())
+          .when(!isOn, (el) => el.hover((s) => s.bg(t.hover)))
           .on_click((_e, cx) => this.handlePickSection({ id: section.id, cx }))
-          .child(svg(icon(section.iconName)).size(13).flex_none().text_color(isOn ? t.foreground : t.muted))
+          .child(svg(icon(section.iconName)).size(14).flex_none().text_color(isOn ? t.accent : t.muted))
           .child(section.label);
       }));
   }
@@ -469,7 +474,7 @@ export class SettingsView {
       case "general": return this.generalGroups(settings);
       case "github":
         return [
-          bay({
+          settingsGroup({
             title: "Repo", description: "Which repo's PRs the GitHub tab shows. Pick another from the repo name above the list.",
             children: [toggleRow({
               id: "follow-space", label: "Follow the active space", help: settings.shouldFollowSpace ? "Switching space loads its repo." : "The repo you picked stays until you pick another.",
@@ -480,11 +485,11 @@ export class SettingsView {
         ];
       case "linear":
         return [
-          bay({ title: "API key", description: "Your personal Linear key. It stays on this machine, readable only by you.", children: this.linearAccountRows() }),
+          settingsGroup({ title: "API key", description: "Your personal Linear key. It stays on this machine, readable only by you.", children: this.linearAccountRows() }),
           // Without a working key (or while it is checked) only the key shows.
           ...(isLinearKeyPending(this.session.linearAccount.status) ? [] : [
             ...this.skillGroups({ ...SKILL_TABS[1], skills: settings.skills }),
-            bay({ title: "Where runs go", children: this.whereToRunRows(settings) }),
+            settingsGroup({ title: "Where runs go", children: this.whereToRunRows(settings) }),
           ]),
         ];
       case "oncall":
@@ -508,7 +513,7 @@ export class SettingsView {
       id, label, isOn, isDisabled: isLastTab(isOn), help: isLastTab(isOn) ? LAST_TAB_HELP : null, onToggle: () => this.patchSettings({ [key]: !isOn }),
     });
     return [
-      bay({
+      settingsGroup({
         title: "Tabs",
         children: [
           tabToggle({ id: "github", label: "GitHub", isOn: settings.shouldShowGithub, key: "shouldShowGithub" }),
@@ -523,7 +528,7 @@ export class SettingsView {
           toggleRow({ id: "filter-chips", label: "Show active filters inline", isOn: settings.shouldShowFilterChips, onToggle: () => this.patchSettings({ shouldShowFilterChips: !settings.shouldShowFilterChips }) }),
         ],
       }),
-      bay({
+      settingsGroup({
         title: "Review",
         children: [
           toggleRow({
@@ -542,14 +547,14 @@ export class SettingsView {
       }),
       // Kept so open({ scrollTo: "icons" }) can find it.
       (this.iconsBay = this.sidebarBay()),
-      bay({
+      settingsGroup({
         title: "New agent", description: "Where Auto and lead children find your repos by name.",
         children: [controlRow({
           id: "repos-folder", label: "Repos folder", help: this.reposFolder ?? "Not set: Auto cannot pick a repo", isHelpMono: Boolean(this.reposFolder),
           control: button({ id: "repos-folder-pick", label: this.reposFolder ? "Change…" : "Pick folder…", onClick: (cx) => this.handlePickReposFolder(cx) }),
         })],
       }),
-      bay({
+      settingsGroup({
         title: "Rows", description: "What a GitHub or Linear row does. Space opens its details either way.",
         children: [
           controlRow({ id: "row-click", label: "Click on a row", control: this.rowClickSelect(settings) }),
@@ -560,11 +565,11 @@ export class SettingsView {
           controlRow({ id: "start-collapsed", label: "Start collapsed", help: "Groups that start closed when the panel loads.", control: this.startCollapsedSelect(settings) }),
         ],
       }),
-      bay({
+      settingsGroup({
         title: "gh44 setup", description: "The gh44-brain skills: plan, implement and review tickets and PRs, one skill per step.",
         children: this.gh44.cards(),
       }),
-      bay({
+      settingsGroup({
         title: "gh44-omnia",
         children: [
           this.omniaUpdate.row(),
@@ -650,7 +655,7 @@ export class SettingsView {
   // the icons dialog (Preview…).
   sidebarBay() {
     const style = getCrewOptions(shared(OMNIA_ICONS_OPTIONS_STORE)).style;
-    return bay({
+    return settingsGroup({
       title: "Sidebar",
       children: [
         toggleRow({
@@ -757,11 +762,11 @@ export class SettingsView {
   /** @param {{ tab: SkillTab, situations: { id: Situation, label: string }[], skills: import("./settings.js").Skills }} params */
   skillGroups({ tab, situations, skills }) {
     return [
-      bay({
+      settingsGroup({
         title: "Actions", count: skills[tab].list.length, description: "What the ▾ menu on a row offers, and the key that starts each one.",
         children: this.skillListRows({ tab, skills }),
       }),
-      bay({
+      settingsGroup({
         title: "By case", count: situations.length, description: "What each kind of row suggests, in order. Click a case to edit it.",
         children: caseStrips({ tab, skills, getMatches: this.getCaseMatches, onOpen: this.openCaseEditor }),
       }),
@@ -834,7 +839,7 @@ export class SettingsView {
   addSkillRows({ tab, list }) {
     const t = theme();
     if (this.addingTab !== tab) {
-      return [h_flex().id(`skill-add-${tab}`).h(30).flex_none().px(6).gap(6).items_center().rounded(4).cursor_pointer().text_size(12)
+      return [h_flex().id(`skill-add-${tab}`).flex_none().gap(6).items_center().rounded(4).cursor_pointer().text_size(12)
         .text_color(t.accent).hover((s) => s.bg(t.hover))
         .on_click((_e, cx) => {
           this.addingTab = tab;
@@ -864,7 +869,7 @@ export class SettingsView {
     const addLink = !this.isPickingLink && links.length > 0
       ? [option({ id: `skill-add-link-${tab}`, iconName: "link", label: "Add a link…", tag: div(), onClick: (cx) => { this.isPickingLink = true; cx.notify(); } })]
       : [];
-    return [
+    return [groupCell({ id: `skill-add-${tab}`, children: [
       fieldBox({
         id: `skill-add-${tab}`, isFocused: this.focusedInput === "addSkill", iconName: "search",
         input: Input.new(this.addSkillInput).flex_1().text_size(12).text_color(t.foreground),
@@ -882,6 +887,6 @@ export class SettingsView {
         .when(suggestions.length === 0 && !this.isPickingLink, (el) => el.child(div().px(8).py(4).text_size(11.5).text_color(t.dim)
           .child(typed ? "↵ adds it by this name" : NO_MORE_SKILLS)))
         .when(this.isAddSkillRefused, (el) => el.child(div().px(8).py(4).text_size(11.5).text_color(palette(t).danger).child(SKILL_NAME_RULE))),
-    ];
+    ] })];
   }
 }

@@ -3,7 +3,7 @@
 // Popup under what opened them; one is open at a time and holds the keyboard until it closes.
 import { Popup } from "gpui-base";
 import { FILTER_ACTIONS, getChosenValue, getFilterMenu, getFilterOptions, getFirstIndex, getRepoGroups, getScopeGroups, getPickStrip, getScopeValue, hasOptionSearch, readScopeValue, stepFoot } from "../model/githubMenus.js";
-import { clearGithubFilter, clearGithubFilters, pickGithubFilter, pickGithubRepo, pickGithubScope, readGithub, refreshGithub, removeGithubSet, renameGithubSet, saveGithubSet, updateGithubSet, useGithubSet } from "../io/github.js";
+import { clearGithubFilter, clearGithubFilters, pickGithubFilter, pickGithubRepo, pickGithubScope, readGithub, removeGithubSet, renameGithubSet, retryGithubOptions, saveGithubSet, updateGithubSet, useGithubSet } from "../io/github.js";
 import { chipStop } from "../model/githubFocus.js";
 import { focusStop } from "./githubFocus.js";
 import { accordionMenu, getMenuChild, getMenuItems, selectMenu } from "./newWorkSelect.js";
@@ -143,7 +143,7 @@ const readStrip = ({ gh, view, menu }) => {
     count: strip.count, note: strip.note, foot: menu.foot,
     onFoot: (foot, cx) => {
       if (foot === "clear") clearGithubFilter(def.field);
-      else refreshGithub();
+      else retryGithubOptions(def.field);
       focusMenuList({ gh, menu });
       cx.notify();
     },

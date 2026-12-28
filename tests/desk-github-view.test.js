@@ -29,7 +29,7 @@ export const div = make; export const svg = make; export const image = make; exp
 export const Input = { new: (s) => make().input(s) }; export const Textarea = Input; export const HoverCard = { new: () => make() }; export const Popup = { new: (id, trigger) => make().id(id).child(trigger) };
 export const InputState = { new: ({ value = "" } = {}) => { const on = {}; let v = value; const s = { value: () => v, on: (e, f) => { on[e] = f; }, fire: (e) => on[e]?.({}, h.cx),
   set_value: (n) => { v = n; }, focus: () => { const old = h.focus; h.focus = s; if (old !== s) { old?.fire?.("blur"); s.fire("focus"); } }, blur: () => {}, set_selected_range: (r) => { s.range = r; } }; return s; } };
-export const TextareaState = InputState; export const ScrollHandle = { new: () => ({ at: null, scroll_to_item(i) { this.at = i; } }) };
+export const TextareaState = InputState; export const ScrollHandle = { new: () => ({ at: null, scroll_to_item(i) { this.at = i; }, offset: () => ({ x: 0, y: 0 }), content_size: () => ({ width: 0, height: 0 }), viewport_size: () => ({ width: 0, height: 0 }) }) };
 export const h_resizable = make; export const canvas = make; export const img = make; export const TextView = { markdown: make, html: make };`;
 /** @type {Record<string, string>} */
 const FAKES = { herdr: HERDR, "gpui-kit": GPUI, "gpui-base": GPUI };
@@ -230,6 +230,31 @@ test("a list of several says how many are picked; Tab goes to its Clear, which e
   await t.click(t.byId("gh-menu-filters-authors-clear"));
   assert.equal(t.byId("gh-chip-authors"), undefined);
   assert.ok(t.byId("gh-menu-filters-authors-body"));
+});
+
+test("the search's × is there with text, a Tab stop after the field; it empties the search and keeps the keyboard in it", async () => {
+  const t = await start();
+  assert.equal(t.byId("gh-search-clear"), undefined);
+  await t.type(t.gh.search, "cart");
+  t.gh.search.focus();
+  await t.act(t.byId("gh-search"), "gh-search-next");
+  assert.equal(state.focus, t.gh.handles["search-clear"]);
+  t.byId("gh-search-clear").on.on_key_down({ key: "enter" }, cx);
+  await settle();
+  assert.equal(t.gh.search.value(), "");
+  assert.equal(state.focus, t.gh.search);
+  assert.equal(t.byId("gh-search-clear"), undefined);
+});
+
+test("Tab brings a chip into view", async () => {
+  const t = await start();
+  writeStore({ name: "githubFilters", value: { "orbit-labs/storefront": { authors: ["mara-k"], labels: ["cart"], sort: "small" } } });
+  await settle();
+  t.draw();
+  t.gh.handles["clear:labels"].focus();
+  await t.act(t.draw(), "gh-next");
+  assert.equal(state.focus, t.gh.handles["chip:sort"]);
+  assert.equal(t.gh.chipScroll.at, 2);
 });
 
 test("another repo: its own list, the search emptied; no match offers Clear filters", async () => {

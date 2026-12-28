@@ -8,15 +8,15 @@ import { isDemo } from "../io/live.js";
 /** @typedef {import("./scenes.js").SceneTools} SceneTools */
 /** @typedef {import("../io/github.js").GithubView} GithubView */
 /** @typedef {import("../model/githubFilters.js").GithubField} GithubField */
-// menu, field: open this one. isNaming: its set's name field, with the keyboard. stop: the row with the keyboard's ring. change: the view to draw.
-/** @typedef {{ menu?: "repo" | "scope" | "filters" | "chip", field?: GithubField, isNaming?: boolean, stop?: (stops: import("../model/githubPanel.js").GithubStop[]) => string | null, change?: (view: GithubView) => GithubView }} SceneAsk */
+// menu, field: open this one. isNaming: its set's name field, with the keyboard. stop: the row with the keyboard's ring. hasKeyboard: the panel has it, on nothing yet. change: the view to draw.
+/** @typedef {{ menu?: "repo" | "scope" | "filters" | "chip", field?: GithubField, isNaming?: boolean, stop?: (stops: import("../model/githubPanel.js").GithubStop[]) => string | null, hasKeyboard?: boolean, change?: (view: GithubView) => GithubView }} SceneAsk */
 
 const [STOREFRONT] = DEMO_GITHUB_REPOS.map((r) => r.repo);
 const PANEL_PX = 360;
 const MANY = 100;
 // A saved set of a search text alone.
 const TEXT_SET = { id: "demo-cart", name: "Cart work", filters: { scope: "all", text: "cart" } };
-const STORES = ["githubRepo", "githubFilters", "githubText", "githubFold", "githubSkillsDemo", "githubSetsDemo"];
+const STORES = ["githubRepo", "githubRepoDemo", "githubSeenDemo", "githubFilters", "githubText", "githubFold", "githubSkillsDemo", "githubSetsDemo"];
 
 /** @type {(SceneAsk & { at: number }) | null} */
 let scene = null;
@@ -72,11 +72,11 @@ export const getGithubScenes = (base) => {
   /** @type {Record<string, (tools: SceneTools) => void>} */
   const scenes = {
     "github-list": open({ stop: (stops) => stops[2]?.key ?? null }),
-    "github-filters": open({ menu: "filters", field: "labels", stores: filtered({ labels: ["cart", "checkout"], checks: "failing" }) }),
+    "github-filters": open({ menu: "filters", field: "labels", stores: filtered({ labels: ["cart", "checkout"], checks: ["failing"] }) }),
     "github-naming": open({ menu: "filters", isNaming: true, stores: { githubText: { repo: STOREFRONT, text: "cart" } } }),
     "github-scope": open({ menu: "scope", stores: { ...team, githubSetsDemo: { github: [...DEMO_SAVED_SETS.github, TEXT_SET] } } }),
     "github-repo": open({ menu: "repo" }),
-    "github-chip": open({ menu: "chip", field: "checks", stores: filtered({ checks: "passing", authors: ["mara-k", "theo-r"] }) }),
+    "github-chip": open({ menu: "chip", field: "checks", stores: filtered({ checks: ["passing"], authors: ["mara-k", "theo-r"] }) }),
     "github-labels": open({ menu: "chip", field: "labels", stores: team }),
     "github-options-loading": open({ menu: "chip", field: "teams", stores: team, change: withOptions("loading") }),
     "github-options-failed": open({ menu: "filters", field: "teams", stores: team, change: withOptions("error") }),
@@ -88,7 +88,7 @@ export const getGithubScenes = (base) => {
     "github-failed": open({ change: withPatch({ status: "error", reason: "failed", message: "HTTP 502: Bad Gateway (https://api.github.com/graphql)" }) }),
     "github-stale": open({ change: (view) => ({ ...view, isRefreshing: true, refreshError: { reason: "failed", message: "HTTP 502: Bad Gateway" } }) }),
     "github-many": open({ change: withManyRows }),
-    "github-chips": open({ stores: filtered({ labels: ["checkout", "cart", "bug"], sort: "small" }) }),
+    "github-chips": open({ hasKeyboard: true, stores: { ...filtered({ authors: ["mara-k", "theo-r"], labels: ["checkout", "cart", "bug"], teams: [DEMO_TEAMS[0].value], sort: "small" }), githubText: { repo: STOREFRONT, text: "cart" } } }),
   };
   return Object.fromEntries(Object.entries(scenes).flatMap(([name, run]) => [[name, run], [`${name}-light`, run]]));
 };

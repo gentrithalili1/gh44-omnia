@@ -5,7 +5,7 @@
 import { div } from "gpui-kit";
 import { v_flex, InputState, ScrollHandle } from "gpui-base";
 import { checking, settings } from "herdr";
-import { SEARCH_STOP, getFocusOrder, getStopAt, getStopName, stepFocus } from "../model/githubFocus.js";
+import { SEARCH_STOP, getChipField, getFocusOrder, getStopAt, getStopName, stepFocus } from "../model/githubFocus.js";
 import { getShownChips } from "../model/githubMenus.js";
 import { getGithubStops, stepGithubStop } from "../model/githubPanel.js";
 import { openGithubUrl, readGithub, refreshGithub, runGithubAction, setGithubText, toggleGithubGroup } from "../io/github.js";
@@ -26,10 +26,10 @@ import { readGithubScene } from "./githubScenes.js";
 /** @typedef {import("../model/githubPanel.js").GithubStop} GithubStop */
 // handle: the panel's keyboard after a click in it; handles: its Tab stops' (model/githubFocus.js), order: those
 // on screen, tabAt: the place in it that has the keyboard; at: the stop it is on (model/githubPanel.js); isKeyboard: a key moved
-// it last, so its ring shows. usedSet: the saved set the list came
+// it last, so its ring shows. chipsDrawn: the chips as last drawn. usedSet: the saved set the list came
 // from, still known once a filter changed. hoverRow, hoverAct: the row and the button under the pointer, by row id.
 /**
- * @typedef {{ usedSet: { repo: string, id: string } | null, handle: any, handles: Record<string, any>, order: string[], tabAt: number, menuHandle: any, search: any, menuSearch: any, name: any, scroll: any, menuScroll: any, isSearchFocused: boolean,
+ * @typedef {{ usedSet: { repo: string, id: string } | null, handle: any, handles: Record<string, any>, order: string[], tabAt: number, menuHandle: any, search: any, menuSearch: any, name: any, scroll: any, menuScroll: any, chipScroll: any, chipsDrawn: string, isSearchFocused: boolean,
  *   isKeyboard: boolean, at: string | null, hoverRow: string | null, hoverAct: string | null, width: number, menu: import("./githubMenus.js").GithubMenu | null,
  *   closedMenu: string | null, closedAt: number, isSyncing: boolean, scene: number }} GithubState
  */
@@ -47,7 +47,7 @@ export const init = ({ view, cx }) => {
   /** @type {GithubState} */
   const gh = {
     handle: cx.focus_handle(), handles: makeFocusHandles(cx), order: [], tabAt: 0, menuHandle: cx.focus_handle(), search: InputState.new({ value: readGithub().text }), menuSearch: InputState.new({ value: "" }), name: InputState.new({ value: "" }),
-    scroll: ScrollHandle.new(), menuScroll: ScrollHandle.new(), isSearchFocused: false, isKeyboard: false, at: null, hoverRow: null, hoverAct: null, width: 0,
+    scroll: ScrollHandle.new(), menuScroll: ScrollHandle.new(), chipScroll: ScrollHandle.new(), chipsDrawn: "", isSearchFocused: false, isKeyboard: false, at: null, hoverRow: null, hoverAct: null, width: 0,
     usedSet: null, menu: null, closedMenu: null, closedAt: 0, isSyncing: false, scene: 0,
   };
   view.github = gh;
@@ -157,18 +157,33 @@ const handleStep = ({ gh, step, isSearch = false, cx }) => {
     const stop = getStopAt({ stops, name, at: gh.at });
     if (stop) goTo({ gh, stop });
     else focusStop({ gh, name });
+    const field = getChipField(name);
+    if (field) gh.chipScroll.scroll_to_item(readView().chips.findIndex((c) => c.field === field));
   }
   cx.notify();
+};
+
+/** @param {GithubState} gh */
+const clearSearch = (gh) => {
+  gh.search.set_value("");
+  setGithubText("");
 };
 
 // esc clears the search; with none, it leaves the field for the list.
 /** @param {{ gh: GithubState | null, cx: any }} params */
 const handleEscape = ({ gh, cx }) => {
   if (!gh) return;
-  if (gh.search.value() !== "") {
-    gh.search.set_value("");
-    setGithubText("");
-  } else gh.handle.focus();
+  if (gh.search.value() !== "") clearSearch(gh);
+  else gh.handle.focus();
+  cx.notify();
+};
+
+// The field's ×: the keyboard stays in the field.
+/** @param {{ gh: GithubState | null, cx: any }} params */
+const handleClearSearch = ({ gh, cx }) => {
+  if (!gh) return;
+  clearSearch(gh);
+  gh.search.focus();
   cx.notify();
 };
 
@@ -295,10 +310,16 @@ export const render = ({ view: copy, ui, tab }) => {
       }
       gh.at = scene.stop?.(stops) ?? null;
       gh.isKeyboard = gh.at !== null;
-      if (gh.isKeyboard) copy.asyncCx.timer.after(0, () => gh.handle.focus());
+      if (gh.isKeyboard || scene.hasKeyboard) copy.asyncCx.timer.after(0, () => gh.handle.focus());
     }
     if (view.activeSet && view.repo) gh.usedSet = { repo: view.repo.repo, id: view.activeSet.id };
     syncText({ view: copy, gh, text: view.text });
+    // The line's edges fade by its layout, known only once these chips are drawn.
+    const chipsDrawn = view.chips.map((c) => `${c.title}${c.text}`).join("|");
+    if (chipsDrawn !== gh.chipsDrawn) {
+      gh.chipsDrawn = chipsDrawn;
+      copy.asyncCx.timer.after(0, (/** @type {any} */ cx) => cx.notify());
+    }
   }
   const hasBar = view.status !== "idle" && view.status !== "notConnected" && view.status !== "error";
   let at = gh?.at ?? null;
@@ -312,7 +333,7 @@ export const render = ({ view: copy, ui, tab }) => {
   }
   let root = v_flex().id("github").size_full().min_w(0)
     .child(head({ gh, ui, view, name: tab.name }))
-    .when(hasBar, (/** @type {any} */ el) => el.child(githubBar({ gh, ui, view, onList: (cx) => handleToList({ gh, cx }), onEscape: (cx) => handleEscape({ gh, cx }), onStep: (step, cx) => handleStep({ gh, step, isSearch: true, cx }) })))
+    .when(hasBar, (/** @type {any} */ el) => el.child(githubBar({ gh, ui, view, onList: (cx) => handleToList({ gh, cx }), onEscape: (cx) => handleEscape({ gh, cx }), onClear: (cx) => handleClearSearch({ gh, cx }), onStep: (step, cx) => handleStep({ gh, step, isSearch: true, cx }) })))
     .child(githubList({ gh, ui, view, stops, at }));
   if (!gh) return root;
   root = root.key_context(CONTEXT).track_focus(gh.handle)

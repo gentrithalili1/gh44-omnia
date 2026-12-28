@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { getChangedTypes, getMainButton, getPickerGroups, isChoiceMissing } from "../gh44-omnia/mods/gh44-desk/model/githubPicker.js";
+import { getChangedTypes, getMainButton, getPickerGroups, getSkillsNote, isChoiceMissing } from "../gh44-omnia/mods/gh44-desk/model/githubPicker.js";
 import { GITHUB_TYPES, OPEN_CHOICE, getChoiceOptions } from "../gh44-omnia/mods/gh44-desk/model/githubTypes.js";
 
 const SKILLS = [{ name: "gh44-debug", description: "Finds bugs" }, { name: "review-pr", description: "Reviews" }];
@@ -47,4 +47,14 @@ test("the main button follows the PR's action and names the skill in full; openi
   assert.equal(getMainButton({ ...action, kind: "agent", label: "Go to agent" })?.label, "Go to agent");
   assert.equal(getMainButton({ ...action, kind: "starting", label: "Starting" })?.isDisabled, true);
   assert.equal(getMainButton({ ...action, kind: "open" }), null);
+});
+
+test("the menu says that the skills load or failed; only an error offers Try again", () => {
+  assert.deepEqual(getSkillsNote("loading"), { text: "Loading skills…", isError: false });
+  assert.deepEqual(getSkillsNote("error"), { text: "Couldn't load the skills", isError: true });
+  assert.equal(getSkillsNote("ready"), null);
+});
+
+test("the picked skill keeps its name, first in the menu, while no skill is listed", () => {
+  assert.deepEqual(rows({ choice: "gh44-debug", skills: null }).map((o) => [o.label, o.hint]), [["gh44-debug", ""], ["Open on GitHub", ""]]);
 });

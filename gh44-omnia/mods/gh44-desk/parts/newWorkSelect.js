@@ -155,9 +155,9 @@ const textButton = ({ id, ui, label, isLit, isWide = false, onClick }) => {
 };
 
 // Under a list where several can be picked: how many are, with Clear, and over that whether all its
-// options are there. foot: the button the keyboard is on.
+// options are there. foot: the button the keyboard is on. count null: a pick of one, no "N picked" line.
 /**
- * @typedef {{ count: number, foot: "retry" | "clear" | null, note: { text: string, isError: boolean } | null,
+ * @typedef {{ count: number | null, foot: "retry" | "clear" | null, note: { text: string, isError: boolean } | null,
  *   onFoot: (foot: "retry" | "clear", cx: any) => void }} PickStrip
  */
 /** @param {{ id: string, ui: Ui, strip: PickStrip }} params */
@@ -169,9 +169,9 @@ const pickStrip = ({ id, ui, strip }) => {
     .when(note !== null, (/** @type {any} */ el) => el.child(line().text_color(note?.isError ? c.blockedText : c.textMuted)
       .child(div().min_w(0).truncate().child(note?.text ?? ""))
       .when(note?.isError === true, (/** @type {any} */ b) => b.child(textButton({ id: `${id}-retry`, ui, label: "Try again", isLit: foot === "retry", onClick: (cx) => onFoot("retry", cx) })))))
-    .child(line().mt(tokens.space.s2).pt(tokens.space.s2).h(tokens.size.ctlH + tokens.space.s2).border_t(1).border_color(c.hairline).text_color(c.textMuted)
-      .child(count > 0 ? `${count} picked` : "None picked")
-      .when(count > 0, (/** @type {any} */ b) => b.child(textButton({ id: `${id}-clear`, ui, label: "Clear", isLit: foot === "clear", onClick: (cx) => onFoot("clear", cx) }))));
+    .when(count !== null, (/** @type {any} */ el) => el.child(line().mt(tokens.space.s2).pt(tokens.space.s2).h(tokens.size.ctlH + tokens.space.s2).border_t(1).border_color(c.hairline).text_color(c.textMuted)
+      .child(count ? `${count} picked` : "None picked")
+      .when(Boolean(count), (/** @type {any} */ b) => b.child(textButton({ id: `${id}-clear`, ui, label: "Clear", isLit: foot === "clear", onClick: (cx) => onFoot("clear", cx) })))));
 };
 
 // A person: their picture, or their letter until it is there. path: a file on this computer.

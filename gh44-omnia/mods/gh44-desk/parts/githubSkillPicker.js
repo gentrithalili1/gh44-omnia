@@ -1,17 +1,18 @@
 // What a PR type runs, picked from New work's select menu with its search (parts/newWorkSelect.js):
 // the picked one first, then Open on GitHub and the installed skills, by their full names. The PR details dialog and Settings › GitHub share
 // it. A pick saves for every PR of that type. A chosen skill that is gone stays, marked "not installed".
+// Under the rows: that the skills still load, or that they failed, with Try again.
 // The dialog makes one state (createSkillPicker) for all its pickers: one menu is open at a time.
 import { div } from "gpui-kit";
 import { InputState, Popup, ScrollHandle } from "gpui-base";
-import { SKILL_PICKER_COPY, getFullChoiceLabel, getPickerGroups, isChoiceMissing } from "../model/githubPicker.js";
-import { setGithubChoice } from "../io/github.js";
+import { SKILL_PICKER_COPY, getFullChoiceLabel, getPickerGroups, getSkillsNote, isChoiceMissing } from "../model/githubPicker.js";
+import { readGithubSkillsStatus, retryGithubSkills, setGithubChoice } from "../io/github.js";
 import { field } from "../ui/kit.js";
 import { icon } from "../ui/icons.js";
 import { MENU_KEYS, getMenuChild, getMenuItems, selectMenu } from "./newWorkSelect.js";
 
 /** @typedef {import("../model/githubTypes.js").GithubTypeId} GithubTypeId */
-/** @typedef {{ open: GithubTypeId | null, index: number, search: any, scroll: any, focus: any, closed: GithubTypeId | null, closedAt: number }} SkillPickerState */
+/** @typedef {{ open: GithubTypeId | null, index: number, isOnRetry: boolean, search: any, scroll: any, focus: any, closed: GithubTypeId | null, closedAt: number }} SkillPickerState */
 
 // Fits "gh44-resolve-conflicts" with "not installed" after it.
 const FIELD_W = 264;
@@ -22,10 +23,11 @@ const REOPEN_GUARD_MS = 400;
 /** @param {{ cx: any }} params @returns {SkillPickerState} */
 export const createSkillPicker = ({ cx }) => {
   /** @type {SkillPickerState} */
-  const picker = { open: null, index: 0, search: InputState.new({ value: "" }), scroll: ScrollHandle.new(), focus: cx.focus_handle(), closed: null, closedAt: 0 };
+  const picker = { open: null, index: 0, isOnRetry: false, search: InputState.new({ value: "" }), scroll: ScrollHandle.new(), focus: cx.focus_handle(), closed: null, closedAt: 0 };
   cx.bind_keys(MENU_KEYS);
   picker.search.on("change", (/** @type {any} */ _e, /** @type {any} */ cx) => {
     picker.index = 0;
+    picker.isOnRetry = false;
     cx.notify();
   });
   return picker;
@@ -45,6 +47,7 @@ export const skillPicker = ({ id, ui, picker, handle, typeId, choice, options })
     if (!picker) return;
     const groups = getPickerGroups({ options, choice, query: "" });
     picker.open = typeId;
+    picker.isOnRetry = false;
     picker.search.set_value("");
     picker.index = Math.max(0, getMenuItems(groups).options.findIndex((o) => o.value === choice));
     picker.scroll.scroll_to_item(Math.max(0, getMenuChild({ groups, n: picker.index })));
@@ -82,11 +85,29 @@ export const skillPicker = ({ id, ui, picker, handle, typeId, choice, options })
   if (!picker || !isOpen) return popup;
   const groups = getPickerGroups({ options, choice, query: picker.search.value() });
   const count = getMenuItems(groups).options.length;
+  const note = getSkillsNote(readGithubSkillsStatus());
+  const isOnRetry = picker.isOnRetry && note?.isError === true;
   return popup.content(selectMenu({
     id: `${id}-menu`, ui, groups, value: choice, index: picker.index, search: picker.search, searchPlaceholder: SKILL_PICKER_COPY.search,
     emptyText: SKILL_PICKER_COPY.noMatch, focus: picker.focus, scroll: picker.scroll, width: MENU_W,
+    strip: note && {
+      count: null, note, foot: isOnRetry ? "retry" : null,
+      onFoot: (_foot, cx) => {
+        picker.isOnRetry = false;
+        retryGithubSkills();
+        cx.notify();
+      },
+    },
+    // Tab: onto Try again and back; with nothing under the rows it picks the lit one, as in every select menu.
+    onTab: note && ((_value, cx) => {
+      picker.isOnRetry = note.isError && !isOnRetry;
+      cx.notify();
+    }),
     onMove: (step, cx) => {
-      if (count === 0) return;
+      picker.isOnRetry = false;
+      cx.notify();
+      // ↑ from Try again: the row it came from.
+      if (count === 0 || isOnRetry) return;
       picker.index = (Math.min(picker.index, count - 1) + step + count) % count;
       picker.scroll.scroll_to_item(Math.max(0, getMenuChild({ groups, n: picker.index })));
       cx.notify();

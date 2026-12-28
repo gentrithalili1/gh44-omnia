@@ -6,7 +6,7 @@ import { OPEN_CHOICE, OPEN_LABEL, getGithubType } from "./githubTypes.js";
 /** @typedef {{ value: string, label: string, description: string }} ChoiceOption */
 /** @typedef {import("./githubTypes.js").GithubTypeId} GithubTypeId */
 
-export const SKILL_PICKER_COPY = { search: "Search skills", noMatch: "No matches", missing: "not installed" };
+export const SKILL_PICKER_COPY = { search: "Search skills", noMatch: "No matches", missing: "not installed", loading: "Loading skills…", failed: "Couldn't load the skills" };
 
 // getChoiceOptions's note on a chosen skill that is gone.
 const MISSING_NOTE = "Not installed";
@@ -18,6 +18,24 @@ export const isChoiceMissing = ({ options, choice }) => options.some((o) => o.va
 // The list's row buttons keep the short one (getChoiceLabel).
 /** @param {string} choice */
 export const getFullChoiceLabel = (choice) => (choice === OPEN_CHOICE ? OPEN_LABEL : choice);
+
+// The line under the menu's rows while the skills are not all there; an error has Try again.
+/** @param {"loading" | "ready" | "error"} status @returns {{ text: string, isError: boolean } | null} */
+export const getSkillsNote = (status) => {
+  switch (status) {
+    case "loading":
+      return { text: SKILL_PICKER_COPY.loading, isError: false };
+    case "error":
+      return { text: SKILL_PICKER_COPY.failed, isError: true };
+    case "ready":
+      return null;
+    default: {
+      /** @type {never} */
+      const unknownStatus = status;
+      throw new Error(`unknown skills status: ${unknownStatus}`);
+    }
+  }
+};
 
 // The menu's rows for what is typed, the picked one first.
 /** @param {{ options: ChoiceOption[], choice: string, query: string }} params @returns {import("./newWork.js").NwGroup[]} */

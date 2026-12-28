@@ -1,0 +1,156 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
+
+// Herdr, as much of it as the GitHub tab's io reads. state is the test's to change.
+const state = { shared: {}, spaces: [], panes: [], terminals: [], agents: [], calls: [], runs: [], exec: async () => ({ code: 1, stdout: "", stderr: "" }) };
+globalThis.__herdr = state;
+const HERDR = `const h = globalThis.__herdr;
+export const shared = (k) => h.shared[k]; export const setShared = (k, v) => { h.shared[k] = v; };
+export const spaces = () => h.spaces; export const panes = () => h.panes; export const terminals = () => h.terminals; export const agents = () => h.agents;
+export const checking = () => false; export const appHome = () => "/tmp"; export const settings = () => ({}); export const layout = () => null;
+export const exec = (cmd, args, options) => { h.calls.push([cmd, args]); return h.exec(cmd, args, options); };
+export const run = (name, params) => { h.runs.push([name, params]); };
+export const readTextFile = async () => null; export const writeTextFile = async () => {}; export const theme = () => ({}); export const props = () => ({});
+export const home = () => "/tmp"; export const keys = () => []; export const layoutOptions = () => ({}); export const nextCommand = () => null; export const updates = () => null; export const focused = () => null;
+export const notify = () => {}; export const openOverlay = () => {}; export const closeOverlay = () => {}; export const pickFiles = async () => null; export const pickFolder = async () => null; export const hc = async (args) => { h.calls.push(["hc", args]); return { code: 0, stdout: "", stderr: "" }; };`;
+registerHooks({ resolve: (s, c, next) => (s === "herdr" ? { url: `data:text/javascript,${encodeURIComponent(HERDR)}`, shortCircuit: true } : next(s, c)) });
+const github = await import("../gh44-omnia/mods/gh44-desk/io/github.js");
+const { readStore, writeStore } = await import("../gh44-omnia/mods/gh44-desk/io/shared.js");
+
+const settle = async (n = 60) => { for (let i = 0; i < n; i++) await Promise.resolve(); await new Promise((r) => setImmediate(r)); };
+// The owner's context: a sleep waits until the test ticks.
+let ticks = [];
+const cx = { spawn: (f) => void f(cx), sleep: () => new Promise((r) => ticks.push(r)), open_url: () => {} };
+const tick = async () => { const due = ticks; ticks = []; due.forEach((r) => r()); await settle(); };
+
+test("demo mode: the sample list, its count, filters, search, folds and a start that runs nothing", async () => {
+  writeStore({ name: "demo", value: true });
+  await settle();
+  const view = github.readGithub();
+  assert.equal(view.status, "ready");
+  assert.equal(view.repo?.name, "storefront");
+  assert.equal(github.readNeedsCount(), 7);
+  assert.equal(view.groups.find((g) => g.id === "agent")?.rows[0].number, 1284);
+
+  github.pickGithubScope("mine");
+  await settle();
+  assert.equal(github.readGithub().scope, "mine");
+  assert.equal(github.readNeedsCount(), 7, "the count ignores the scope");
+  github.pickGithubScope("all");
+  github.setGithubText("cart");
+  await settle();
+  assert.deepEqual(github.readGithub().groups.flatMap((g) => g.rows).map((r) => r.number).sort(), [1279, 1281]);
+  github.clearGithubFilters();
+
+  const row = view.groups[0].rows[0];
+  const details = github.readGithubDetails(row.id);
+  assert.equal(details?.choice, "gh44-resolve-conflicts");
+  github.setGithubChoice({ typeId: "myConflicts", choice: "open" });
+  await settle();
+  assert.equal(github.readGithubDetails(row.id)?.row.action.kind, "open");
+  github.setGithubChoice({ typeId: "myConflicts", choice: "gh44-resolve-conflicts" });
+  await settle();
+
+  github.runGithubAction({ id: row.id, cx });
+  await settle();
+  const after = github.readGithub().groups.find((g) => g.id === "agent")?.rows.map((r) => r.number);
+  assert.ok(after?.includes(1277), "the started agent is on its PR");
+  github.runGithubAction({ id: row.id, cx });
+  assert.equal(readStore("nwDemo").length, 1);
+  assert.equal(state.calls.length, 0);
+  assert.equal(state.runs.length, 0);
+
+  github.pickGithubRepo("orbit-labs/payments-api");
+  await settle();
+  assert.equal(github.readGithub().status, "empty");
+  github.pickGithubRepo("orbit-labs/storefront");
+  writeStore({ name: "demo", value: false });
+  await settle();
+});
+
+const rawPr = (n, rest = {}) => ({
+  number: n, title: `PR ${n}`, url: `https://github.com/o/shop/pull/${n}`, isDraft: false, createdAt: "2026-12-01T10:00:00Z", additions: 1, deletions: 1, reviewDecision: null,
+  headRefName: `b${n}`, mergeable: "MERGEABLE", author: { login: "me" }, assignees: { nodes: [] }, labels: { nodes: [] }, reviewRequests: { nodes: [] }, latestReviews: { nodes: [] },
+  commits: { nodes: [] }, reviewThreads: { nodes: [] }, ...rest,
+});
+const ok = (stdout) => ({ code: 0, stdout, stderr: "" });
+const answer = (prs) => ok(JSON.stringify({ data: { viewer: { login: "me" }, search: { issueCount: prs.length, pageInfo: { hasNextPage: false, endCursor: null }, nodes: prs } } }));
+const searches = () => state.calls.filter(([cmd, args]) => cmd === "gh" && args.some((a) => a.startsWith("q=")));
+
+test("live: one owner loads the count with the tab closed and the list once it opens; a failed refresh keeps the list", async () => {
+  state.spaces = [{ id: "s1", active: true, folder: "/code/shop", branch: "main", tabs: [] }];
+  let isDown = false;
+  state.exec = async (cmd, args) => {
+    const line = [cmd, ...args].join(" ");
+    if (line.includes("rev-parse")) return ok("/code/shop/.git\n/code/shop\n");
+    if (line.includes("repo view")) return ok("o/shop\n");
+    if (line.includes("q=")) return isDown ? { code: 1, stdout: "", stderr: "HTTP 502" } : answer([rawPr(1, { mergeable: "CONFLICTING" }), rawPr(2)]);
+    return ok("[]");
+  };
+  github.startGithubWatch({ cx });
+  await settle(200);
+  await tick();
+  await settle(200);
+  assert.equal(searches().length, 1, "only the count's query while the tab is closed");
+  await tick();
+  assert.deepEqual(readStore("panelCounts"), { github: 1 });
+
+  writeStore({ name: "panel", value: "github" });
+  await tick();
+  await settle(200);
+  await tick();
+  assert.equal(searches().length, 2);
+  const view = github.readGithub();
+  assert.equal(view.status, "ready");
+  assert.deepEqual(view.groups.map((g) => [g.id, g.count]), [["needs", 1], ["wait", 1]]);
+  await tick();
+  assert.equal(searches().length, 2, "a fresh list is not asked for again");
+
+  isDown = true;
+  github.refreshGithub();
+  await settle(200);
+  const failed = github.readGithub();
+  assert.equal(failed.refreshError?.reason, "failed");
+  assert.equal(failed.shownCount, 2);
+});
+
+test("live: a double click starts one agent in the repo's space, labels it with the PR and leaves the stage alone", async () => {
+  // Skills listed without the default one: its button opens the page. A listed one runs.
+  const id = github.readGithub().groups[0].rows[0].id;
+  const active = readStore("active");
+  writeStore({ name: "githubSkills", value: { myConflicts: "review-pr" } });
+  state.exec = async (cmd, args) => {
+    if (cmd === "sh") return ok("/h/.claude/skills/review-pr/\tReviews\n");
+    return ok("[]");
+  };
+  github.refreshGithub();
+  await settle(200);
+  assert.equal(github.readGithubDetails(id)?.row.action.kind, "run");
+  github.runGithubAction({ id, cx });
+  github.runGithubAction({ id, cx });
+  await settle();
+  assert.equal(state.runs.length, 1);
+  const [name, params] = state.runs[0];
+  assert.equal(name, "tab.new");
+  assert.deepEqual([params.space, params.folder, params.task, params.focus], ["s1", "/code/shop", "/review-pr https://github.com/o/shop/pull/1", false]);
+  assert.equal(github.readGithubDetails(id)?.row.action.kind, "starting");
+  state.agents = [{ address: "t5", space: "s1", tab_name: params.name, status: "working" }];
+  await tick();
+  await settle(200);
+  const label = state.calls.find(([cmd, args]) => [cmd, ...args].join(" ").includes("link.pr=https://github.com/o/shop/pull/1"));
+  assert.ok(label, "the agent has the PR's label");
+  assert.ok(readStore("tabs").some((t) => t.root === "t5"));
+  assert.equal(readStore("active"), active);
+  assert.equal(github.readGithubDetails(id)?.row.action.kind, "run");
+});
+
+test("live: with the switch off nothing loads and the count goes", async () => {
+  writeStore({ name: "settings", value: { "panel:github": false } });
+  const before = state.calls.length;
+  await tick();
+  await tick();
+  assert.equal(state.calls.length, before);
+  assert.equal(readStore("panelCounts").github, 0);
+  assert.equal(github.readGithub().reason, "off");
+});

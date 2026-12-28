@@ -21,6 +21,7 @@ import { putOnStage } from "../io/stage.js";
 import { setLensAt } from "../io/lens.js";
 import { startQuietTracker } from "../io/quiet.js";
 import { startTaskWatch } from "../io/task.js";
+import { startGithubWatch } from "../io/github.js";
 import { readSpaceTabs, showTab, showTabAt, closeTabWithUndo, openShellTab, openNewTab } from "../io/tabs.js";
 import { getDeskTerminals } from "../model/sidebar.js";
 import { syncCanvas } from "../io/canvas.js";
@@ -174,6 +175,8 @@ export const render = ({ view, ui }) => {
 export const init = ({ cx }) => {
   startQuietTracker({ cx });
   startTaskWatch({ cx });
+  // The GitHub panel tab's loads and its icon's count: the panel's own copy starts only once opened.
+  startGithubWatch({ cx });
   // Slice 2.8: the omnia.views doc, kept in omnia.desk.views.
   startViewsWatch({ cx });
   // Round 5: timings, while gh44-desk.perf:on asks for them (io/perf.js).

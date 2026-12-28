@@ -26,11 +26,12 @@ const FIND_MS = 120_000;
 // As io/newWork.js numbers the agents it adds to the demo world.
 const DEMO_ADDRESS_PREFIX = "t9";
 
-// PRs whose agent is on its way, by url: their button says so, and a second click starts nothing.
-/** @type {Set<string>} */
-const starting = new Set();
+// PRs whose agent is on its way, by url, with the context that runs the start: their button says so, and
+// a second click starts nothing. A start ends with its copy, so one of an earlier owner counts no more.
+/** @type {Map<string, any>} */
+const starting = new Map();
 /** @param {string} url */
-export const isStarting = (url) => starting.has(url);
+export const isStarting = (url) => starting.has(url) && starting.get(url) === getGithubCx(starting.get(url));
 
 // A Desk tab for the new agent beside the shown one.
 /** @param {string} id */
@@ -88,22 +89,23 @@ const startDemo = ({ pr, skill, name, activeSpace }) => {
 /** @param {Omit<PrStart, "name">} params */
 export const startPrAgent = (params) => {
   const { pr, skill, cx } = params;
-  if (starting.has(pr.url)) return;
+  if (isStarting(pr.url)) return;
   const name = `#${pr.number} ${getChoiceLabel(skill)}`;
   if (isDemo()) {
     startDemo({ ...params, name });
     return;
   }
-  starting.add(pr.url);
-  bumpGithub();
   // The owner's context: the details dialog that asked for the start closes now.
-  getGithubCx(cx).spawn(async (/** @type {any} */ cx) => {
+  const runner = getGithubCx(cx);
+  starting.set(pr.url, runner);
+  bumpGithub();
+  runner.spawn(async (/** @type {any} */ cx) => {
     try {
       await startLive({ ...params, name, cx });
     } catch (error) {
       showToast({ text: `Could not run /${skill} on #${pr.number}: ${toMessage(error)}` });
     } finally {
-      starting.delete(pr.url);
+      if (starting.get(pr.url) === runner) starting.delete(pr.url);
       bumpGithub();
     }
   });

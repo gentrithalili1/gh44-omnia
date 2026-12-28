@@ -16,6 +16,7 @@ export const home = () => "/tmp"; export const keys = () => []; export const lay
 export const notify = () => {}; export const openOverlay = () => {}; export const closeOverlay = () => {}; export const pickFiles = async () => null; export const pickFolder = async () => null; export const hc = async () => ({ code: 0, stdout: "", stderr: "" });`;
 registerHooks({ resolve: (s, c, next) => (s === "herdr" ? { url: `data:text/javascript,${encodeURIComponent(HERDR)}`, shortCircuit: true } : next(s, c)) });
 const github = await import("../gh44-omnia/mods/gh44-desk/io/github.js");
+const { isStarting, startPrAgent } = await import("../gh44-omnia/mods/gh44-desk/io/githubRun.js");
 
 const settle = async () => { for (let i = 0; i < 200; i++) await Promise.resolve(); await new Promise((r) => setImmediate(r)); };
 const ok = (stdout) => ({ code: 0, stdout, stderr: "" });
@@ -59,4 +60,18 @@ test("a copy closed in the middle of a load does not block the next copy's load;
   await next.tick();
   assert.equal(countSkills(), before);
   assert.equal(countSearches(), 2, "a loaded count is not asked for again");
+});
+
+test("a start cut off with its copy does not leave the PR's button on Starting", () => {
+  const pr = { number: 7, url: "https://github.com/o/shop/pull/7", branch: "feat/x" };
+  const start = () => startPrAgent({ pr, skill: "review-pr", repos: [], activeSpace: null, cx: null });
+  // A copy whose tasks never run on.
+  const openStopped = () => github.startGithubWatch({ cx: { spawn: () => {}, sleep: () => new Promise(() => {}) } });
+  openStopped();
+  start();
+  assert.equal(isStarting(pr.url), true);
+  openStopped();
+  assert.equal(isStarting(pr.url), false);
+  start();
+  assert.equal(isStarting(pr.url), true, "it can start again");
 });

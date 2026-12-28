@@ -88,7 +88,10 @@ const ok = (stdout) => ({ code: 0, stdout, stderr: "" });
 const answer = (prs) => ok(JSON.stringify({ data: { viewer: { login: "me" }, search: { issueCount: prs.length, pageInfo: { hasNextPage: false, endCursor: null }, nodes: prs } } }));
 const searches = () => state.calls.filter(([cmd, args]) => cmd === "gh" && args.some((a) => a.startsWith("q=")));
 
-test("live: one owner loads the count with the tab closed and the list once it opens; a failed refresh keeps the list", async () => {
+test("live: one owner loads the count, and the list ahead with the tab closed; a failed refresh keeps the list", async () => {
+  // The demo's agent leaves the stage: Herdr's active space stands in.
+  writeStore({ name: "tabs", value: [] });
+  writeStore({ name: "active", value: null });
   state.spaces = [{ id: "s1", active: true, folder: "/code/shop", branch: "main", tabs: [] }];
   let isDown = false;
   state.exec = async (cmd, args) => {
@@ -102,7 +105,7 @@ test("live: one owner loads the count with the tab closed and the list once it o
   await settle(200);
   await tick();
   await settle(200);
-  assert.equal(searches().length, 1, "only the count's query while the tab is closed");
+  assert.equal(searches().length, 2, "the count's query, then the list ahead of a first open");
   await tick();
   assert.deepEqual(readStore("panelCounts"), { github: 1 });
 
@@ -234,7 +237,7 @@ test("live: the panel follows the active agent's repo, at once, and keeps the la
 
 test("demo mode follows the active agent too", async () => {
   writeStore({ name: "demo", value: true });
-  writeStore({ name: "githubRepo", value: null });
+  writeStore({ name: "githubRepoDemo", value: null });
   const show = async (root) => {
     writeStore({ name: "tabs", value: [{ id: `team:${root}`, kind: "team", root, focus: root }] });
     writeStore({ name: "active", value: `team:${root}` });

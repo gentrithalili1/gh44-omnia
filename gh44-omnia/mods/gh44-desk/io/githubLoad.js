@@ -1,15 +1,17 @@
 // What the GitHub panel tab knows from gh and git, loaded by one owner: the tab row's copy
 // (startGithubWatch), always shown. Module scope is shared by every copy, so the data lives here, and
 // a bump of omnia.desk.githubRev draws the copies again. A look every second, without I/O, decides
-// what is missing or old: the PRs that may need you while the GitHub switch is on, the shown list
-// only while its tab is open. Nothing runs in demo mode or under `herdr-app check`. Thin.
-import { exec, spaces, panes, terminals, checking } from "herdr";
+// what is missing or old, while the GitHub switch is on: the PRs that may need you, the shown list, and
+// then, one after another, the lists of every other open repo, so a first switch shows its list at
+// once. The last lists are also on disk (model/githubStored.js), for a restart. Nothing runs in demo mode or under `herdr-app check`. Thin.
+import { exec, spaces, panes, terminals, checking, appHome, readTextFile, writeTextFile } from "herdr";
 import { loadOrgTeams, loadRepoLabels, loadRepoName, loadRepoUsers, toPullRequestPage } from "../lib/omnia/github.js";
 import { toMessage } from "../lib/omnia/guards.js";
 import { where } from "../lib/spaces/spaceGit.js";
 import { LIST_SKILLS, readSkills } from "../lib/agents/skills.js";
 import { getGithubListQuery, isGithubQuery } from "../model/githubFilters.js";
-import { GITHUB_LIST_MAX, GITHUB_PAGE_SIZE, getGithubFailure, getNeedsMaxAge, getNeedsPageSize, getNeedsQuery, getRetryMs, getSearchDocument, withNodes } from "../model/githubQuery.js";
+import { GITHUB_LIST_MAX, GITHUB_PAGE_SIZE, getGithubFailure, getNeedsMaxAge, getNeedsPageSize, getNeedsQuery, getOthersMaxAge, getRetryMs, getSearchDocument, withNodes } from "../model/githubQuery.js";
+import { getStoredName, readStoredText, toStoredText } from "../model/githubStored.js";
 import { getGithubRepos, getPlaceKey } from "../model/githubRepos.js";
 import { readRepoPlace } from "./git.js";
 import { keepForRun } from "./runCache.js";
@@ -37,6 +39,10 @@ const SKILLS_REFRESH_MS = 300_000;
 const GH_TIMEOUT_MS = 60_000;
 const SKILLS_TIMEOUT_MS = 10_000;
 const CACHE_LIMIT = 30;
+// My teams change rarely; an empty answer may be a failed one, so it is asked again sooner.
+const TEAMS_REFRESH_MS = 6 * 3_600_000;
+const NO_TEAMS_RETRY_MS = 600_000;
+const STORED_DIR = "data/gh44-desk/github";
 
 /** @type {Map<string, GithubEntry>} */
 const cache = new Map();
@@ -46,7 +52,7 @@ const inflight = new Set();
 const places = {};
 /** @type {Map<string, { users: { login: string, name: string }[], labels: string[] }>} */
 const repoMeta = new Map();
-/** @type {Map<string, { value: string, label: string, isMine: boolean }[]>} */
+/** @type {Map<string, import("../model/githubStored.js").OrgTeams>} */
 const orgTeams = new Map();
 // skills null: read, and it failed.
 /** @type {Map<string, { skills: { name: string, description: string }[] | null, at: number }>} */
@@ -56,6 +62,16 @@ let login = null;
 /** @type {{ repo: string, entry: GithubEntry } | null} */
 let lastList = null;
 let typedAt = 0;
+// The key of each repo's list with its saved filters and no typed text: the one its file keeps.
+/** @type {Map<string, string>} */
+const savedKeys = new Map();
+// Repos whose file was read; what each file holds; the ones with something newer to write.
+/** @type {Set<string>} */
+const storedRead = new Set();
+/** @type {Map<string, string | null>} */
+const storedTexts = new Map();
+/** @type {Set<string>} */
+const unsaved = new Set();
 /** @type {any} */
 let owner = null;
 
@@ -74,7 +90,7 @@ const getListKey = (repo, query) => `list|${repo}|${query}`;
 
 export const getGithubLogin = () => login;
 /** @param {string} repo */
-export const getTeams = (repo) => orgTeams.get(repo.split("/")[0]) ?? [];
+export const getTeams = (repo) => orgTeams.get(repo.split("/")[0])?.teams ?? [];
 /** @param {string} repo */
 export const getRepoMeta = (repo) => repoMeta.get(repo) ?? { users: [], labels: [] };
 /** @param {string} repo @returns {GithubEntry | null} */
@@ -195,10 +211,10 @@ const isFresh = ({ entry, maxAge }) => {
   return Date.now() - entry.at < lasts;
 };
 
-// Loads a query unless it is fresh or already loading. A failed refresh keeps the last PRs.
-/** @param {{ cx: any, key: string, query: string, hasComments: boolean, maxAge: number }} params */
-const ensurePrs = ({ cx, key, query, hasComments, maxAge }) => {
-  if (inflight.has(key) || isFresh({ entry: cache.get(key), maxAge })) return;
+// Loads a query unless it is fresh or already loading; true: it started. A failed refresh keeps the last PRs.
+/** @param {{ cx: any, repo: string, key: string, query: string, hasComments: boolean, maxAge: number }} params */
+const ensurePrs = ({ cx, repo, key, query, hasComments, maxAge }) => {
+  if (inflight.has(key) || isFresh({ entry: cache.get(key), maxAge })) return false;
   inflight.add(key);
   bumpGithub();
   cx.spawn(async () => {
@@ -208,28 +224,92 @@ const ensurePrs = ({ cx, key, query, hasComments, maxAge }) => {
       keep(key, result.status === "success"
         ? { prs: result.prs, total: result.total, hasMore: result.hasMore, error: null, failures: 0, at: Date.now(), cost: result.cost }
         : { prs: old?.prs ?? null, total: old?.total ?? 0, hasMore: old?.hasMore ?? false, error: result.error, failures: (old?.failures ?? 0) + 1, at: Date.now(), cost: old?.cost ?? 0 });
+      if (result.status === "success" && (hasComments || key === savedKeys.get(repo))) save({ cx, repo });
     } finally {
       inflight.delete(key);
       bumpGithub();
+      // The next one without waiting for the tick; a failed one waits its time.
+      lookNow();
     }
   });
+  return true;
 };
 
-// Runs a one-off read once at a time; its result is drawn when it lands.
-/** @param {{ cx: any, key: string, load: () => Promise<void> }} params */
-const ensureOnce = ({ cx, key, load }) => {
+// Runs a one-off piece of work once at a time; its result is drawn when it lands. isQuiet: nothing to draw.
+/** @param {{ cx: any, key: string, load: () => Promise<void>, isQuiet?: boolean }} params */
+const ensureOnce = ({ cx, key, load, isQuiet = false }) => {
   if (inflight.has(key)) return;
   inflight.add(key);
   cx.spawn(async () => {
     try {
       await load();
     } catch (error) {
-      console.log(`gh44-desk: github ${key} not read: ${error}`);
+      console.log(`gh44-desk: github ${key} failed: ${error}`);
     } finally {
       inflight.delete(key);
-      bumpGithub();
+      if (!isQuiet) bumpGithub();
     }
   });
+};
+
+// ── On disk ──
+
+/** @param {string} repo */
+const getStoredPath = (repo) => `${appHome()}/${STORED_DIR}/${getStoredName(repo)}`;
+
+// A repo's last lists from before the restart, read once and before anything of it loads. They keep
+// their age, so an old one loads again behind what shows. true: read.
+/** @param {{ cx: any, repo: string }} params */
+const ensureStored = ({ cx, repo }) => {
+  if (storedRead.has(repo)) return true;
+  ensureOnce({
+    cx, key: `stored|${repo}`,
+    load: async () => {
+      try {
+        const text = await readTextFile(getStoredPath(repo));
+        storedTexts.set(repo, text);
+        const stored = readStoredText({ repo, text });
+        if (!stored) return;
+        const org = repo.split("/")[0];
+        login ??= stored.login;
+        if (stored.teams && !orgTeams.has(org)) orgTeams.set(org, stored.teams);
+        for (const [key, entry] of /** @type {const} */ ([[getNeedsKey(repo), stored.needs], [stored.list?.key, stored.list?.entry]])) {
+          if (key && entry && !cache.has(key)) keep(key, { ...entry, error: null, failures: 0 });
+        }
+      } finally {
+        storedRead.add(repo);
+        lookNow();
+      }
+    },
+  });
+  return false;
+};
+
+/** @param {string} repo */
+const writeStored = async (repo) => {
+  const key = savedKeys.get(repo);
+  /** @param {GithubEntry | undefined} entry */
+  const toKept = (entry) => (entry?.prs ? { prs: entry.prs, total: entry.total, hasMore: entry.hasMore, at: entry.at, cost: entry.cost } : null);
+  const list = toKept(key ? cache.get(key) : undefined);
+  const text = toStoredText({ repo, login, teams: orgTeams.get(repo.split("/")[0]) ?? null, needs: toKept(cache.get(getNeedsKey(repo))), list: key && list ? { key, entry: list } : null });
+  if (text === null) return;
+  const path = getStoredPath(repo);
+  const before = storedTexts.get(repo) ?? null;
+  if (before === null) await exec("mkdir", ["-p", `${appHome()}/${STORED_DIR}`]);
+  try {
+    await writeTextFile(path, text, before);
+  } catch {
+    // Another writer: write over what is there.
+    await writeTextFile(path, text, await readTextFile(path));
+  }
+  storedTexts.set(repo, text);
+};
+
+// One write of a repo's file at a time; what loads meanwhile is written after it.
+/** @param {{ cx: any, repo: string }} params */
+const save = ({ cx, repo }) => {
+  unsaved.add(repo);
+  ensureOnce({ cx, key: `save|${repo}`, isQuiet: true, load: async () => { while (unsaved.delete(repo)) await writeStored(repo); } });
 };
 
 // Which GitHub repo each space's, each agent's and the active folder is in, asked once per folder.
@@ -254,6 +334,7 @@ const ensurePlaces = ({ cx, active }) => {
           place = { repo: common ? known ?? (await loadRepoName({ folder, machine: machine ?? undefined }) || null) : null, common, isLinked: git.isLinked };
         } finally {
           places[key] = { ...place, at: Date.now() };
+          lookNow();
         }
       },
     });
@@ -299,7 +380,16 @@ const ensureRepoMeta = ({ cx, repo }) => {
 const ensureTeams = ({ cx, repo }) => {
   const org = repo.split("/")[0];
   const me = login;
-  if (me && !orgTeams.has(org)) ensureOnce({ cx, key: `teams|${org}`, load: async () => { orgTeams.set(org, await loadOrgTeams({ org, login: me })); } });
+  const known = orgTeams.get(org);
+  if (!me || (known && Date.now() - known.at < (known.teams.length > 0 ? TEAMS_REFRESH_MS : NO_TEAMS_RETRY_MS))) return;
+  ensureOnce({
+    cx, key: `teams|${org}`,
+    load: async () => {
+      const teams = await loadOrgTeams({ org, login: me });
+      // A failed read answers none: the last ones stay.
+      orgTeams.set(org, { teams: teams.length > 0 ? teams : known?.teams ?? [], at: Date.now() });
+    },
+  });
 };
 
 // ── Asked for by a click ──
@@ -326,33 +416,58 @@ export const requestSkills = ({ repo }) => { if (owner && !isDemo()) ensureSkill
 
 // ── The owner ──
 
+// The lists nobody looks at yet, one load at a time and after what is on screen.
+/** @param {{ cx: any, repos: { repo: string, filters: import("../model/githubFilters.js").GithubFilters }[] }} params */
+const loadAhead = ({ cx, repos }) => {
+  if ([...inflight].some((key) => key.startsWith("needs|") || key.startsWith("list|"))) return;
+  const jobs = repos.map(({ repo, filters }) => ({ repo, ...getWanted({ repo, filters, text: "" }) }));
+  const maxAge = getOthersMaxAge(jobs.reduce((sum, { repo, key }) => sum + (getNeedsEntry(repo)?.cost ?? 0) + (cache.get(key)?.cost ?? 0), 0));
+  for (const { repo, key, query } of jobs) {
+    savedKeys.set(repo, key);
+    if (!ensureStored({ cx, repo })) return;
+    ensureTeams({ cx, repo });
+    if (ensurePrs({ cx, repo, key: getNeedsKey(repo), query: getNeedsQuery(repo), hasComments: true, maxAge })) return;
+    if (ensurePrs({ cx, repo, key, query, hasComments: false, maxAge })) return;
+  }
+};
+
 /**
- * @typedef {{ isOn: boolean, isOpen: boolean, active: import("../model/githubRepos.js").FolderAt | null, repo: GithubRepo | null, search: GithubSearch }} GithubWanted
+ * @typedef {{ isOn: boolean, isOpen: boolean, active: import("../model/githubRepos.js").FolderAt | null, repo: GithubRepo | null, search: GithubSearch,
+ *   others: { repo: string, filters: import("../model/githubFilters.js").GithubFilters }[] }} GithubWanted
  */
-// readWanted: what is on screen now. onLook: after each look, for the count and the shown repo.
+// readWanted: what is on screen now, and the other open repos with their saved filters. onLook: after each look, for the count and the shown repo.
 /** @param {{ cx: any, readWanted: () => GithubWanted, onLook: () => void }} params */
 export const startGithubLoads = ({ cx, readWanted, onLook }) => {
   if (checking()) return;
   let shownBefore = "";
   look = (cx) => {
-    const { isOn, isOpen, active, repo, search } = readWanted();
+    const { isOn, isOpen, active, repo, search, others } = readWanted();
     if (!isOn) return;
     ensurePlaces({ cx, active });
-    if (!repo) return;
+    if (!repo) {
+      loadAhead({ cx, repos: others });
+      return;
+    }
     const name = repo.repo;
+    savedKeys.set(name, getWanted({ repo: name, filters: search.filters, text: "" }).key);
+    if (!ensureStored({ cx, repo: name })) return;
     const shown = isOpen ? name : "";
     const isNewlyShown = shown !== "" && shown !== shownBefore;
     shownBefore = shown;
     const maxAge = isNewlyShown ? REOPEN_MS : isOpen ? REFRESH_MS : REFRESH_CLOSED_MS;
-    ensurePrs({ cx, key: getNeedsKey(name), query: getNeedsQuery(name), hasComments: true, maxAge: getNeedsMaxAge({ cost: cache.get(getNeedsKey(name))?.cost ?? 0, maxAge }) });
+    ensurePrs({ cx, repo: name, key: getNeedsKey(name), query: getNeedsQuery(name), hasComments: true, maxAge: getNeedsMaxAge({ cost: cache.get(getNeedsKey(name))?.cost ?? 0, maxAge }) });
     ensureTeams({ cx, repo: name });
     ensureSkills({ cx, repo });
-    if (!isOpen) return;
+    if (!isOpen) {
+      loadAhead({ cx, repos: [{ repo: name, filters: search.filters }, ...others] });
+      return;
+    }
     const wanted = getWanted({ repo: name, ...search });
     const entry = cache.get(wanted.key);
     if (entry?.prs) lastList = { repo: name, entry };
-    if (!wanted.isTextInQuery || Date.now() - typedAt > TYPING_MS) ensurePrs({ cx, key: wanted.key, query: wanted.query, hasComments: false, maxAge });
+    if (!wanted.isTextInQuery || Date.now() - typedAt > TYPING_MS) ensurePrs({ cx, repo: name, key: wanted.key, query: wanted.query, hasComments: false, maxAge });
     ensureRepoMeta({ cx, repo: name });
+    loadAhead({ cx, repos: others });
   };
   // The last owner's loads ended with its copy, and may not have said so.
   inflight.clear();

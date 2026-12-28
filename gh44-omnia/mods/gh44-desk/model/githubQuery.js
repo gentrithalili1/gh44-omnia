@@ -70,6 +70,13 @@ const HOUR_MS = 3_600_000;
 /** @param {{ cost: number, maxAge: number }} params cost: the points its last load took. */
 export const getNeedsMaxAge = ({ cost, maxAge }) => Math.max(maxAge, Math.ceil((cost / NEEDS_POINTS_PER_HOUR) * HOUR_MS));
 
+// The lists of the repos not on screen, loaded ahead: this old at most, and older when together they
+// cost more than their share of the hour's points.
+const OTHERS_MAX_AGE = HOUR_MS / 4;
+const OTHERS_POINTS_PER_HOUR = 300;
+/** @param {number} cost of loading them all once */
+export const getOthersMaxAge = (cost) => Math.max(OTHERS_MAX_AGE, Math.ceil((cost / OTHERS_POINTS_PER_HOUR) * HOUR_MS));
+
 // The list's PRs with the threads and acts the second query read; a PR it does not have needs no one's names.
 /** @param {{ prs: GithubPr[], detailed: GithubPr[] }} params @returns {GithubPr[]} */
 export const withDetails = ({ prs, detailed }) => {

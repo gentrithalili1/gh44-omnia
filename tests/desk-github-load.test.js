@@ -53,13 +53,13 @@ test("a copy closed in the middle of a load does not block the next copy's load;
   github.startGithubWatch({ cx: next.cx });
   await settle();
   await next.tick();
-  assert.equal(countSearches(), 2);
+  assert.equal(countSearches(), 3, "the count again, then the list");
 
   const before = countSkills();
   await next.tick();
   await next.tick();
   assert.equal(countSkills(), before);
-  assert.equal(countSearches(), 2, "a loaded count is not asked for again");
+  assert.equal(countSearches(), 3, "a loaded count is not asked for again");
 });
 
 test("a start cut off with its copy does not leave the PR's button on Starting", () => {

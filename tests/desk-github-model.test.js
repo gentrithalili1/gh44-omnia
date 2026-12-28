@@ -6,7 +6,7 @@ import { ROLES } from "../gh44-omnia/mods/gh44-desk/model/tokens.js";
 import {
   GITHUB_TYPES, OPEN_CHOICE, getChoiceOptions, getGithubTypeId, getTypeChoice, setTypeChoice,
 } from "../gh44-omnia/mods/gh44-desk/model/githubTypes.js";
-import { GITHUB_GROUPS, formatElapsed, getGithubGroups, getGithubRow, getPrAgent } from "../gh44-omnia/mods/gh44-desk/model/githubList.js";
+import { GITHUB_GROUPS, formatElapsed, getGithubGroups, getGithubRow, makePrAgentFinder } from "../gh44-omnia/mods/gh44-desk/model/githubList.js";
 import {
   DESK_GITHUB_DEFAULTS, canSaveSet, clearFilters, getGithubChips, getGithubFilterDefs, getGithubListQuery, getGithubSets, getMarkedWords, getRepoFilters, getShownPrs, isGithubQuery,
   isNarrowed, isTextMatch, pickFilter, pickScope, toGithubFilters, toSetFilters,
@@ -90,13 +90,13 @@ test("the button goes to the agent, runs the skill or opens the page", () => {
 test("an agent is on a PR by its label, else by its branch in a worktree of the PR's repo", () => {
   const pr = byNumber(1284);
   const member = { id: "t1", name: "a", state: "working", since: null, space: "s1", branch: pr.branch, worktreeOf: REPO, labels: {} };
-  const find = (members) => getPrAgent({ pr, repo: REPO, members })?.id ?? null;
+  const find = (members) => makePrAgentFinder({ repo: REPO, members })(pr)?.id ?? null;
   assert.equal(find([member]), "t1");
   assert.equal(find([{ ...member, worktreeOf: "o/other" }]), null);
   assert.equal(find([{ ...member, worktreeOf: null }]), null, "in the main checkout");
   const fork = { ...pr, isFork: true };
-  assert.equal(getPrAgent({ pr: fork, repo: REPO, members: [member] }), null, "a fork's branch only shares the name");
-  assert.equal(getPrAgent({ pr: fork, repo: REPO, members: [{ ...member, labels: { "link.pr": pr.url } }] })?.id, "t1");
+  assert.equal(makePrAgentFinder({ repo: REPO, members: [member] })(fork), null, "a fork's branch only shares the name");
+  assert.equal(makePrAgentFinder({ repo: REPO, members: [{ ...member, labels: { "link.pr": pr.url } }] })(fork)?.id, "t1");
   assert.equal(find([{ ...member, worktreeOf: null, labels: { "link.pr": pr.url } }]), "t1");
   assert.equal(find([{ ...member, labels: { "link.pr": byNumber(1277).url } }]), null);
   assert.equal(find([{ ...member, space: "s2", branch: null, labels: { "link.pr": `${pr.url}/` } }]), "t1");

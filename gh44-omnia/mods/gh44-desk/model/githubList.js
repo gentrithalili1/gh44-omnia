@@ -75,12 +75,11 @@ export const getAgentStatus = ({ agent, now }) => {
 const isOnIt = (agent) => agent !== null && agent.state !== "done";
 
 // Whose move a PR is; mine while its news is new. An approved PR whose checks still run waits, as in the old GitHub tab.
-/** @param {{ pr: GithubPr, login: string | null, teams: string[], agent: GithubAgent | null, isNews: boolean }} params @returns {GithubGroupId} */
-const getGithubGroupId = ({ pr, login, teams, agent, isNews }) => {
+/** @param {{ pr: GithubPr, login: string | null, teams: string[], agent: GithubAgent | null, isNews: boolean, typeId: GithubTypeId }} params @returns {GithubGroupId} */
+const getGithubGroupId = ({ pr, login, teams, agent, isNews, typeId }) => {
   if (isNews) return "needs";
   if (isOnIt(agent)) return "agent";
   if (pr.isDraft) return "draft";
-  const typeId = getGithubTypeId({ pr, login });
   switch (typeId) {
     case "myPullRequest":
       return "wait";
@@ -170,7 +169,7 @@ export const getGithubRow = ({ pr, login, teams, agent, savedSkills, skills, isS
     : [...getTypeReason({ pr, login, typeId }), ...(age ? [part(age)] : [])];
   return {
     id: pr.id, number: pr.number, title: pr.title, url: pr.url, typeId, typeLabel: type.label, icon: type.icon, tone: type.tone,
-    group: getGithubGroupId({ pr, login, teams, agent, isNews: news?.isNew === true }), reason, agent, news,
+    group: getGithubGroupId({ pr, login, teams, agent, isNews: news?.isNew === true, typeId }), reason, agent, news,
     action: getAction({ pr, agent, skills, isStarting, choice: getTypeChoice({ saved: savedSkills, typeId }), openUrl: getOpenUrl({ pr, login, typeId }) }), pr,
   };
 };
@@ -193,23 +192,41 @@ export const getGithubGroups = ({ rows, sort, fold, isNarrowed }) => GITHUB_GROU
 export const PR_LABEL = "link.pr";
 // Most urgent first, as the old GitHub tab picks one of several.
 const AGENT_RANK = ["needs", "blocked", "done", "working", "quiet", "idle"];
+/** @param {{ agent: GithubAgent, other: GithubAgent }} params */
+const isMoreUrgent = ({ agent, other }) => AGENT_RANK.indexOf(agent.state) < AGENT_RANK.indexOf(other.state);
 
-// The agent on a PR: labelled with it, or on its branch in a worktree of the PR's repo. One in the main
-// checkout works on whatever it was asked, so its branch says nothing; nor does a fork's branch name, often main. worktreeOf: the repo its folder is
-// a linked worktree of, else null.
+/** @param {string} url */
+const toUrlKey = (url) => url.replace(/\/+$/, "").toLowerCase();
+
+// Finds the agent on a PR: labelled with it, or on its branch in a worktree of the PR's repo. One in
+// the main checkout works on whatever it was asked, so its branch says nothing; nor does a fork's
+// branch name, often main. worktreeOf: the repo its folder is a linked worktree of, else null. The
+// agents are gone through once, not for every PR.
 /**
- * @param {{ pr: Pick<GithubPr, "url" | "branch" | "isFork">, repo: string,
+ * @param {{ repo: string,
  *   members: { id: string, name: string, state: string, since: number | null, space: string | null, branch: string | null, worktreeOf: string | null, labels: Record<string, string> }[] }} params
- * @returns {GithubAgent | null}
+ * @returns {(pr: Pick<GithubPr, "url" | "branch" | "isFork">) => GithubAgent | null}
  */
-export const getPrAgent = ({ pr, repo, members }) => {
-  /** @param {(typeof members)[number]} m */
-  const isOnPr = (m) => {
-    const linked = m.labels[PR_LABEL];
-    // An agent linked to another PR works on that one, whatever branch its folder is on.
-    if (linked && linked !== "none") return linked.replace(/\/+$/, "").toLowerCase() === pr.url.toLowerCase();
-    return !pr.isFork && Boolean(pr.branch) && m.branch === pr.branch && m.worktreeOf === repo;
+export const makePrAgentFinder = ({ repo, members }) => {
+  /** @type {Map<string, GithubAgent>} */
+  const byUrl = new Map();
+  /** @type {Map<string, GithubAgent>} */
+  const byBranch = new Map();
+  /** @param {{ to: Map<string, GithubAgent>, key: string, agent: GithubAgent }} params */
+  const add = ({ to, key, agent }) => {
+    const other = to.get(key);
+    if (!other || isMoreUrgent({ agent, other })) to.set(key, agent);
   };
-  const [first] = members.filter(isOnPr).sort((a, b) => AGENT_RANK.indexOf(a.state) - AGENT_RANK.indexOf(b.state));
-  return first ? { id: first.id, name: first.name, state: first.state, since: first.since, space: first.space } : null;
+  for (const { id, name, state, since, space, branch, worktreeOf, labels } of members) {
+    const agent = { id, name, state, since, space };
+    const linked = labels[PR_LABEL];
+    // An agent linked to another PR works on that one, whatever branch its folder is on.
+    if (linked && linked !== "none") add({ to: byUrl, key: toUrlKey(linked), agent });
+    else if (branch && worktreeOf === repo) add({ to: byBranch, key: branch, agent });
+  }
+  return (pr) => {
+    const linked = byUrl.get(pr.url.toLowerCase()) ?? null;
+    const onBranch = pr.isFork ? null : byBranch.get(pr.branch) ?? null;
+    return linked && onBranch ? (isMoreUrgent({ agent: onBranch, other: linked }) ? onBranch : linked) : linked ?? onBranch;
+  };
 };

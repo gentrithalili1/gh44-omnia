@@ -123,6 +123,7 @@ export const markSeen = ({ stored, url, at, now }) => {
 // teams: mine. What I did on the PR after the news shows I saw it.
 /** @param {{ pr: { url: string, acts: PrAct[], mineAt: string | null }, teams: string[], seen: { since: string, prs: Record<string, string> } }} params @returns {GithubNews | null} */
 export const getPrNews = ({ pr, teams, seen }) => {
+  if (pr.acts.length === 0) return null;
   // Asked by name goes before a team asked in the same moment.
   const mine = pr.acts.filter((a) => !a.team || teams.includes(a.team.value)).sort((a, b) => toMs(b.at) - toMs(a.at) || Number(a.team !== null) - Number(b.team !== null));
   if (mine.length === 0) return null;

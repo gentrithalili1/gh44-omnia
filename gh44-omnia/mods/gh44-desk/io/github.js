@@ -23,7 +23,7 @@ import {
   GITHUB_SCOPES, canSaveSet, clearFilter, clearFilters, countAllPicked, getGithubChips, getGithubFilterDefs, getGithubSets, getMarkedWords, getRepoFilters, getShownPrs, isGithubQuery,
   isNarrowed, pickFilter, pickScope, toSetFilters,
 } from "../model/githubFilters.js";
-import { getGithubGroups, getGithubRow, getPrAgent } from "../model/githubList.js";
+import { getGithubGroups, getGithubRow, makePrAgentFinder } from "../model/githubList.js";
 import { GITHUB_TYPES, getChoiceOptions, getTypeChoice, isReviewType, setTypeChoice } from "../model/githubTypes.js";
 import { getAgentDetails, getStatusDetails } from "../model/githubDetails.js";
 import { getRepoOptions, getShownRepo, toShownRepo } from "../model/githubRepos.js";
@@ -122,6 +122,7 @@ const readSkillList = (repo) => (isDemo() ? DEMO_SKILLS : getSkills(repo));
 /** @param {{ prs: GithubPr[], repo: GithubRepo }} params @returns {GithubRow[]} */
 const toRows = ({ prs, repo }) => {
   const members = readWorld().members.map((m) => ({ ...m, worktreeOf: isDemo() ? null : getWorktreeOf(m.id) }));
+  const findAgent = makePrAgentFinder({ repo: repo.repo, members });
   const teams = (isDemo() ? DEMO_TEAMS : getTeams(repo.repo)).filter((t) => t.isMine).map((t) => t.value);
   const login = isDemo() ? DEMO_LOGIN : getGithubLogin();
   const savedSkills = readStore(choicesStore());
@@ -131,7 +132,7 @@ const toRows = ({ prs, repo }) => {
   const seen = getSeen({ stored: readStore(seenStore()), now });
   return prs.map((pr) => {
     const demoAgent = isDemo() ? members.find((m) => m.id === /** @type {Record<number, string>} */ (DEMO_PR_AGENTS)[pr.number]) : undefined;
-    const agent = getPrAgent({ pr, repo: repo.repo, members: demoAgent ? [{ ...demoAgent, labels: { "link.pr": pr.url } }] : members });
+    const agent = demoAgent ?? findAgent(pr);
     return getGithubRow({ pr, login, teams, agent, savedSkills, skills, isStarting: isStarting(pr.url), seen, now });
   });
 };

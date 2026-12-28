@@ -135,8 +135,8 @@ test("under a list of several: the count, whether all options are there, and Tab
 });
 
 test("a chip with nothing picked stays in its place while its menu is open", () => {
-  const chips = [{ field: "authors", title: "Author", text: "bo" }, { field: "checks", title: "CI", text: "Failing" }];
+  const chips = [{ field: "authors", title: "Author", text: "bo" }, { field: "sort", title: "Sort", text: "Oldest" }];
   assert.equal(getShownChips({ chips, defs: DEFS, open: null }), chips);
-  assert.equal(getShownChips({ chips, defs: DEFS, open: "checks" }), chips);
-  assert.deepEqual(getShownChips({ chips, defs: DEFS, open: "assignees" }).map((c) => `${c.title} ${c.text}`), ["Author bo", "Assignee Any", "CI Failing"]);
+  assert.equal(getShownChips({ chips, defs: DEFS, open: "sort" }), chips);
+  assert.deepEqual(getShownChips({ chips, defs: DEFS, open: "assignees" }).map((c) => `${c.title} ${c.text}`), ["Author bo", "Assignee Any", "Sort Oldest"]);
 });

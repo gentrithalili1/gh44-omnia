@@ -539,3 +539,32 @@ test("a query's field is watched while it has the keyboard, and a letter being c
   timers.shift()(cx);
   assert.equal(timers.length, 0, "it ends with the keyboard");
 });
+
+test("▾ opens the row's menu and not its details; m does too, Esc and a pick give the row the keyboard back", async () => {
+  const t = await start();
+  const more = `${actId(1277)}-more`;
+  assert.equal(await t.click(t.byId(more)), true);
+  assert.equal(state.overlays.length, 0);
+  assert.ok(t.byId("gh-menu-row"));
+  await t.act(t.byId("gh-menu-row"), "nw-menu-close");
+  assert.equal(t.byId("gh-menu-row"), undefined);
+  assert.match(t.gh.at, /1277$/);
+  await t.press("j");
+  assert.match(t.gh.at, /1281$/, "the list has the keyboard again");
+  await t.press("m");
+  const first = t.gh.menu.index;
+  await t.act(t.byId("gh-menu-row"), "nw-menu-next");
+  assert.notEqual(t.gh.menu.index, first);
+  await t.act(t.byId("gh-menu-row"), "nw-menu-close");
+  await t.press("m");
+  await t.act(t.byId("gh-menu-row"), "nw-menu-pick");
+  assert.equal(t.gh.menu, null);
+  assert.match(t.gh.at, /1281$/);
+});
+
+test("a row that opens GitHub has the ▾ too", async () => {
+  const t = await start();
+  assert.match(t.text(t.byId(actId(1279))), /Open/);
+  await t.click(t.byId(`${actId(1279)}-more`));
+  assert.ok(t.byId("gh-menu-row-row-0"));
+});

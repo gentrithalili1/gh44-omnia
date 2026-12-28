@@ -18,7 +18,7 @@ export const clearStop = (field) => `clear:${field}`;
 /** @param {string} group */
 const headStop = (group) => `head:${group}`;
 /** @param {string} group */
-const rowsStop = (group) => `rows:${group}`;
+export const rowsStop = (group) => `rows:${group}`;
 
 // Every stop with a focus handle of its own; the search field has the input's.
 export const HANDLE_STOPS = [

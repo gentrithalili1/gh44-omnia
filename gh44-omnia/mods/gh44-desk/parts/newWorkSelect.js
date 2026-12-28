@@ -11,7 +11,7 @@
 // of several (PickStrip), and accordionMenu: sections that open one at a time, over a row of buttons.
 // Presentational: the parts own the state (the highlight, the search and scroll handles) and pass
 // the handlers.
-import { div, svg } from "gpui-kit";
+import { div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, Input } from "gpui-base";
 import { checkboxMark, hoverLayer, trackHover, isHovered, radioMark } from "../ui/kit.js";
 import { icon, iconPath } from "../ui/icons.js";
@@ -19,8 +19,8 @@ import { icon, iconPath } from "../ui/icons.js";
 /** @typedef {import("../ui/kit.js").Ui} Ui */
 /** @typedef {import("../model/newWork.js").NwGroup} NwGroup */
 // isChecked: a row of a list where several can be picked, with a checkbox in place of the radio.
-// avatar: the letter on a person's disc. isRemovable: a × at the row's end (onRemove). isRenamable: a pencil before it (onRename).
-/** @typedef {import("../model/newWork.js").NwOption & { isChecked?: boolean, avatar?: string, isRemovable?: boolean, isRenamable?: boolean }} NwOption */
+// avatar: the letter on a person's disc; avatarUrl: their picture's file, drawn over it once there. tip, isDisabled: a row that acts. isRemovable: a × at the row's end (onRemove). isRenamable: a pencil before it (onRename).
+/** @typedef {import("../model/newWork.js").NwOption & { isChecked?: boolean, avatar?: string, avatarUrl?: string | null, tip?: string | null, isDisabled?: boolean, isRemovable?: boolean, isRenamable?: boolean }} NwOption */
 
 // A window keeps every binding it ever loaded until it restarts, a mod's reload included: a key taken
 // off this context needs a new name for it. "DeskNwMenu" had space in the text fields too.
@@ -30,6 +30,8 @@ const COLUMNS_CONTEXT = "DeskNwColumns";
 // Rows the list shows before it scrolls; a group title's height.
 const MENU_ROWS = 9;
 const TITLE_H = 24;
+// A line between two groups, with the room around it.
+const LINE_H = 9;
 // A row's button (pin, pencil, ×): a square as the view menu's pen (parts/menu.js TRAIL_BOX).
 const ROW_BUTTON = 20;
 // A person's disc and the letter on it.
@@ -65,16 +67,17 @@ export const MENU_KEYS = [
  * n: the option's place among the options (the highlight's index); child: its place among the list's
  * children (scrolling). isInset: the row steps in as a folder's do.
  * @param {NwGroup[]} groups
- * @returns {{ items: (MenuTitle | { kind: "option", option: NwOption, n: number, isInset: boolean })[], options: NwOption[] }}
+ * @returns {{ items: (MenuTitle | { kind: "line" } | { kind: "option", option: NwOption, n: number, isInset: boolean })[], options: NwOption[] }}
  */
 export const getMenuItems = (groups) => {
-  /** @type {(MenuTitle | { kind: "option", option: NwOption, n: number, isInset: boolean })[]} */
+  /** @type {(MenuTitle | { kind: "line" } | { kind: "option", option: NwOption, n: number, isInset: boolean })[]} */
   const items = [];
   /** @type {NwOption[]} */
   const options = [];
   const hasFolders = groups.some((g) => g.fold);
   for (const g of groups) {
     const isFolded = Boolean(g.fold && g.isFolded);
+    if (/** @type {{ hasLine?: boolean }} */ (g).hasLine) items.push({ kind: "line" });
     if (g.title) items.push({ kind: "title", title: g.title, fold: g.fold ?? null, isFolded, count: g.options.length });
     if (isFolded) continue;
     for (const option of g.options) {
@@ -171,9 +174,13 @@ const pickStrip = ({ id, ui, strip }) => {
       .when(count > 0, (/** @type {any} */ b) => b.child(textButton({ id: `${id}-clear`, ui, label: "Clear", isLit: foot === "clear", onClick: (cx) => onFoot("clear", cx) }))));
 };
 
-/** @param {{ ui: Ui, letter: string }} params */
-const avatarDisc = ({ ui, letter }) => div().flex_none().size(AVATAR.size).rounded(AVATAR.size / 2).flex().items_center().justify_center()
-  .bg(ui.c.border).text_size(AVATAR.type).font_weight(600).text_color(ui.c.text).child(letter);
+// A person: their picture, or their letter until it is there. path: a file on this computer.
+/** @param {{ ui: Ui, letter: string, path?: string | null, size?: number }} params */
+export const avatarDisc = ({ ui, letter, path = null, size = AVATAR.size }) => {
+  const disc = div().flex_none().size(size).rounded(size / 2).overflow_hidden();
+  return path ? disc.child(image(path).size(size).rounded(size / 2))
+    : disc.flex().items_center().justify_center().bg(ui.c.border).text_size(AVATAR.type).font_weight(600).text_color(ui.c.text).child(letter);
+};
 
 /** @typedef {{ value: string, input: any, error: string | null }} RowRename */
 // A row while its name is edited in place, over why the name was refused.
@@ -236,30 +243,38 @@ export const selectMenu = ({
   const lit = strip?.foot ? -1 : Math.min(index, options.length - 1);
   const rows = items.map((item) => {
     if (item.kind === "title") return titleRow({ id: `${id}-fold-${item.title}`, ui, item, onFold });
+    if (item.kind === "line") return div().flex_none().w_full().h(LINE_H).py((LINE_H - 1) / 2).child(div().w_full().h(1).bg(c.border));
     const { option, n, isInset } = item;
+    const isOff = option.isDisabled === true;
     const rowId = `${id}-row-${n}`;
     if (rename?.value === option.value) return renameRow({ id: `${rowId}-rename`, ui, rename });
     const isChosen = option.value === value;
-    const isLit = (n === lit && rename === null) || isHovered({ ui, id: rowId });
-    return trackHover(div().id(rowId).relative().flex_none().h(tokens.size.rowH).w_full().rounded(tokens.radius.sm).cursor_pointer()
+    const isLit = !isOff && ((n === lit && rename === null) || isHovered({ ui, id: rowId }));
+    const row = div().id(rowId).relative().flex_none().h(tokens.size.rowH).w_full().rounded(tokens.radius.sm);
+    if (option.tip) row.tooltip(option.tip);
+    if (!isOff) row.cursor_pointer();
+    return trackHover(row
       .child(hoverLayer({ id: `${rowId}-hover`, ui, isOn: isLit, color: c.hover, radius: tokens.radius.sm }))
       .child(h_flex().relative().size_full().min_w(0).items_center().gap(tokens.space.s4).px(tokens.space.s4).text_size(tokens.type.sm)
         // Past the chevron of a folder's title.
         .when(isInset, (/** @type {any} */ b) => b.pl(tokens.space.s4 + tokens.size.iconXs + tokens.space.s2))
         .children([pickMark({ ui, option, value })].filter(Boolean))
-        .when(option.avatar !== undefined, (/** @type {any} */ b) => b.child(avatarDisc({ ui, letter: option.avatar ?? "" })))
+        .when(option.avatar !== undefined, (/** @type {any} */ b) => b.child(avatarDisc({ ui, letter: option.avatar ?? "", path: option.avatarUrl })))
         .when(hasIconColumn || Boolean(option.icon), (/** @type {any} */ b) => b.child(div().flex_none().size(tokens.size.icon)
-          .when(Boolean(option.icon), (/** @type {any} */ x) => x.child(icon({ name: option.icon ?? "folder", size: tokens.size.icon, color: GOLD_ICONS.includes(option.icon ?? "") ? c.crown : c.textMuted })))))
-        .child(div().flex_1().min_w(0).truncate().text_color(c.text).when(isChosen, (/** @type {any} */ b) => b.font_weight(600)).child(option.label))
+          .when(Boolean(option.icon), (/** @type {any} */ x) => x.child(icon({ name: option.icon ?? "folder", size: tokens.size.icon, color: GOLD_ICONS.includes(option.icon ?? "") ? c.crown : isOff ? c.textDisabled : c.textMuted })))))
+        .child(div().flex_1().min_w(0).truncate().text_color(isOff ? c.textDisabled : c.text).when(isChosen, (/** @type {any} */ b) => b.font_weight(600)).child(option.label))
         .when(Boolean(option.hint), (/** @type {any} */ b) => b.child(div().flex_none().max_w(120).truncate().text_size(tokens.type.xs).text_color(c.textSubtle).child(option.hint ?? "")))
         .when(isLit && Boolean(onTab && tabAction?.isShown(option.value)), (/** @type {any} */ b) => b.child(tabButton({
           id: `${rowId}-tab`, ui, label: tabAction?.label ?? "", onClick: (cx) => onTab?.(option.value, cx),
         })))
         .children(rowButtons({ id: rowId, ui, option, isRowLit: isLit, pinCopy, removeTip, onPin, onRename, onRemove })))
-      .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => onPick(option.value, cx)), { ui, id: rowId });
+      .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => {
+        if (!isOff) onPick(option.value, cx);
+      }), { ui, id: rowId });
   });
-  const titles = items.length - options.length;
-  const listH = Math.min(options.length * tokens.size.rowH + titles * TITLE_H + (rename?.error ? tokens.size.rowH : 0), maxRows * tokens.size.rowH + 2 * TITLE_H);
+  const lines = items.filter((i) => i.kind === "line").length;
+  const titles = items.length - options.length - lines;
+  const listH = Math.min(options.length * tokens.size.rowH + titles * TITLE_H + lines * LINE_H + (rename?.error ? tokens.size.rowH : 0), maxRows * tokens.size.rowH + 2 * TITLE_H);
   const searchField = search ? searchBox({ id: `${id}-search`, ui, search, placeholder: searchPlaceholder }) : null;
   return v_flex().id(id).mt(tokens.space.s2).w(width).p(tokens.space.s2)
     .bg(c.surface).border(1).border_color(c.border).rounded(tokens.radius.lg).shadow_lg()
@@ -269,8 +284,9 @@ export const selectMenu = ({
     .on_action("nw-menu-pick", (/** @type {any} */ _e, /** @type {any} */ cx) => {
       const option = options[lit];
       if (strip?.foot) strip.onFoot(strip.foot, cx);
-      else if (option) onPick(option.value, cx);
-      else onClose(cx);
+      else if (option) {
+        if (!option.isDisabled) onPick(option.value, cx);
+      } else onClose(cx);
     })
     // Never while a field in the menu has the keyboard, nor on a key held down.
     .when(onRemove !== null, (/** @type {any} */ el) => el.on_key_down((/** @type {any} */ e, /** @type {any} */ cx) => {
@@ -389,7 +405,7 @@ export const accordionMenu = ({
           item: { kind: "option", key: section.key, value: option.value }, rowId: `${id}-${section.key}-${n}`,
           children: [
             ...[pickMark({ ui, option, value: section.value })].filter(Boolean),
-            ...(option.avatar === undefined ? [] : [avatarDisc({ ui, letter: option.avatar })]),
+            ...(option.avatar === undefined ? [] : [avatarDisc({ ui, letter: option.avatar, path: option.avatarUrl })]),
             div().flex_1().min_w(0).truncate().text_color(c.text).when(option.value === section.value, (/** @type {any} */ b) => b.font_weight(600)).child(option.label),
           ],
         })))))

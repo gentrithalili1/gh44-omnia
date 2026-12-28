@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { getGithubMessage, getGithubNotes, getGithubStops, getMoreText, getRowLine, getShrinkingPart, getTitlePieces, stepGithubStop } from "../gh44-omnia/mods/gh44-desk/model/githubPanel.js";
-import { getFilterMenu, getFilterOptions, getFirstIndex, getRepoGroups, getPickStrip, getScopeGroups, getScopeValue, getShownChips, readScopeValue, stepFoot } from "../gh44-omnia/mods/gh44-desk/model/githubMenus.js";
+import { getFilterMenu, getFilterOptions, getFirstIndex, getRepoGroups, getPickStrip, getScopeGroups, getScopeValue, getShownChips, readScopeValue, stepFoot, getRowMenuGroups, hasRowSearch, stepOption } from "../gh44-omnia/mods/gh44-desk/model/githubMenus.js";
 import { DESK_GITHUB_DEFAULTS, NO_ASSIGNEE } from "../gh44-omnia/mods/gh44-desk/model/githubFilters.js";
 
 const row = (/** @type {string} */ id) => /** @type {any} */ ({ id });
@@ -110,7 +110,7 @@ const DEFS = /** @type {any[]} */ ([
 
 test("a filter's options: checkboxes and discs for lists, neither for a choice", () => {
   const filters = { ...DESK_GITHUB_DEFAULTS, authors: ["bo"] };
-  assert.deepEqual(getFilterOptions({ def: DEFS[0], filters, pinned: filters, query: "B" }), [{ value: "bo", label: "bo", isChecked: true, avatar: "B" }]);
+  assert.deepEqual(getFilterOptions({ def: DEFS[0], filters, pinned: filters, query: "B" }), [{ value: "bo", label: "bo", isChecked: true, avatar: "B", avatarUrl: null }]);
   assert.equal(getFilterOptions({ def: DEFS[1], filters, pinned: filters, query: "" })[0].avatar, undefined, "nobody is not a person");
   assert.equal(getFilterOptions({ def: DEFS[2], filters, pinned: filters, query: "" })[0].isChecked, undefined);
 });
@@ -167,4 +167,18 @@ test("a chip with nothing picked stays in its place while its menu is open", () 
   assert.equal(getShownChips({ chips, defs: DEFS, open: null }), chips);
   assert.equal(getShownChips({ chips, defs: DEFS, open: "sort" }), chips);
   assert.deepEqual(getShownChips({ chips, defs: DEFS, open: "assignees" }).map((c) => `${c.title} ${c.text}`), ["Author bo", "Assignee Any", "Sort Oldest"]);
+});
+
+test("a row's menu: a line between its sections, also once a search leaves some out; off items are stepped over", () => {
+  const item = (/** @type {string} */ id, isDisabled = false) => ({ id, label: `gh44-${id}`, icon: "play", tip: null, isDisabled });
+  const sections = [{ id: "case", title: null, items: [item("debug", true), item("review")] }, { id: "skills", title: "Other skills", items: [item("ship")] }, { id: "links", title: null, items: [item("open")] }];
+  const groups = getRowMenuGroups({ sections, query: "" });
+  assert.deepEqual(groups.map((g) => [g.title, g.hasLine, g.options.map((o) => o.value)]), [["", false, ["debug", "review"]], ["Other skills", true, ["ship"]], ["", true, ["open"]]]);
+  assert.deepEqual(getRowMenuGroups({ sections, query: "SHI" }).map((g) => g.hasLine), [false], "no line over the first");
+  const options = groups.flatMap((g) => g.options);
+  assert.equal(stepOption({ options, index: -1, step: 1 }), 1);
+  assert.equal(stepOption({ options, index: 1, step: -1 }), 3, "past the one that is off, round the end");
+  assert.equal(stepOption({ options: [{ isDisabled: true }], index: 0, step: 1 }), 0);
+  assert.equal(hasRowSearch(sections), false);
+  assert.equal(hasRowSearch([{ id: "a", title: null, items: Array.from({ length: 13 }, (_, i) => item(String(i))) }]), true);
 });

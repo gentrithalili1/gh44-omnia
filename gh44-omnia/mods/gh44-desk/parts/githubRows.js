@@ -11,7 +11,8 @@ import { glyph } from "../ui/glyphs.js";
 import { icon } from "../ui/icons.js";
 import { getStopAt, getStopName } from "../model/githubFocus.js";
 import { asStop, hasRing, trackStop } from "./githubFocus.js";
-import { isNarrowPanel } from "./githubBar.js";
+import { isGithubMenuOpen, toggleGithubMenu, withGithubMenu } from "./githubMenus.js";
+import { avatarDisc } from "./newWorkSelect.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
 /** @typedef {import("../io/github.js").GithubView} GithubView */
@@ -21,19 +22,24 @@ import { isNarrowPanel } from "./githubBar.js";
 /** @typedef {import("./github.js").GithubState} GithubState */
 
 const TITLE_H = 18;
-const LINE_H = 22;
+const LINE_H = 18;
 const LINE_GAP = 3;
-const ICON_GAP = 10;
+// The button under the two lines, with more room over it than between them.
+const ACTION = { height: 24, gap: 8 };
+// The column before the text: the state on top, who opened the PR below, beside the button.
+const GUTTER_W = 18;
+const ICON_GAP = 8;
 const ROW_PAD = { x: 12, y: 10 };
 const ROW_GAP = 4;
 // A skill's name can be long: the reason keeps room beside it.
-const ACTION_MAX_W = 132;
 const GROUP_GAP = 12;
 // Built for the row under the pointer only: the pointer is on the row before it is on the button.
 // The shell's own tooltip cannot be placed and covers the button: this one hangs under it.
 const TIP_DELAY_MS = 500;
+const MORE_LABEL = "More actions";
+const MORE_TIP = `${MORE_LABEL}  m`;
 const SKELETON = [0.8, 0.62, 0.74, 0.55, 0.68];
-const SKELETON_LINE = { height: 9, gap: 11, second: 0.45 };
+const SKELETON_LINE = { height: 9, gap: 11, second: 0.45, button: 140 };
 const SEPARATOR = "·";
 // The states' colors as text on a card.
 /** @type {Record<string, string>} */
@@ -82,44 +88,57 @@ const reasonLine = ({ ui, row, line }) => {
 /** @param {{ id: string, ui: Ui, text: string, trigger: any }} params */
 const withTip = ({ id, ui, text, trigger }) => {
   const { tokens, c } = ui;
-  return HoverCard.new(id).anchor("top_right").open_delay(TIP_DELAY_MS).close_delay(0).trigger(trigger)
+  return HoverCard.new(id).anchor("top_left").open_delay(TIP_DELAY_MS).close_delay(0).trigger(trigger)
     .content(div().mt(tokens.space.s2).px(tokens.space.s4).py(tokens.space.s2).rounded(tokens.radius.md).bg(c.surface).border(1).border_color(c.border).shadow_md()
       .text_size(tokens.type.sm).text_color(c.text).whitespace_nowrap().child(text));
 };
 
-/** @param {{ gh: GithubState | null, ui: Ui, row: GithubRow, isRowLit: boolean }} params */
-const actionButton = ({ gh, ui, row, isRowLit }) => {
+// One button in two parts, a thin line between them: what the row does, and ▾ with all it can do.
+/** @param {{ gh: GithubState | null, ui: Ui, view: GithubView, row: GithubRow, isRowLit: boolean }} params */
+const actionButton = ({ gh, ui, view, row, isRowLit }) => {
   const { tokens, c } = ui;
   const id = `gh-act-${row.id}`;
   const { kind, label, tip } = row.action;
   const isStarting = kind === "starting";
-  // On a narrow panel the news needs the room; the tip names the skill.
-  const isIconOnly = kind === "run" && isNarrowPanel(gh);
-  const isHover = gh?.hoverAct === row.id && !isStarting;
-  const color = isStarting ? c.textSubtle : isHover ? c.onSolid : isRowLit ? c.text : c.textMuted;
-  const el = h_flex().id(id).flex_none().max_w(ACTION_MAX_W).h(LINE_H).px(tokens.space.s3 + 1).gap(tokens.space.s2 + 1).items_center().rounded(tokens.radius.sm)
-    .border(1).border_color(isHover ? c.actionSolid : c.border).bg(isHover ? c.actionSolid : c.island)
-    .role("button").accessibility_label(tip)
-    .font_weight(500).text_color(color)
-    .children([
-      ...(kind === "run" ? [icon({ name: "play", size: tokens.size.iconXs, color })] : []),
-      ...(isIconOnly ? [] : [div().min_w(0).truncate().child(label)]),
-      ...(kind === "open" ? [icon({ name: "external", size: tokens.size.iconXs, color })] : []),
-    ])
-    .on_hover((/** @type {boolean} */ isOn, /** @type {any} */ cx) => {
-      if (!gh) return;
-      gh.hoverAct = isOn ? row.id : gh.hoverAct === row.id ? null : gh.hoverAct;
-      cx.notify();
-    })
-    // The row under it opens the details: neither the press nor the click reaches it.
-    .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => {
-      cx.stop_propagation();
-      if (gh) gh.at = `pr:${row.id}`;
-      runGithubAction({ id: row.id, cx });
-      cx.notify();
-    });
-  if (!isStarting) el.cursor_pointer();
-  return isRowLit ? withTip({ id: `${id}-tip`, ui, text: tip, trigger: el }) : el;
+  const menuRow = { id: row.id, group: row.group };
+  const isOpen = isGithubMenuOpen({ gh, kind: "row", row: menuRow });
+  /** @param {{ partId: string, name: string, isOff?: boolean, onPress: (cx: any) => void }} params */
+  const part = ({ partId, name, isOff = false, onPress }) => {
+    const isHover = gh?.hoverAct === partId && !isOff;
+    const color = isOff ? c.textSubtle : isHover ? c.onSolid : isRowLit ? c.text : c.textMuted;
+    const el = h_flex().id(partId).h(ACTION.height - 2).items_center().role("button").accessibility_label(name).text_color(color)
+      .on_hover((/** @type {boolean} */ isOn, /** @type {any} */ cx) => {
+        if (!gh) return;
+        gh.hoverAct = isOn ? partId : gh.hoverAct === partId ? null : gh.hoverAct;
+        cx.notify();
+      })
+      // The row under it opens the details: neither the press nor the click reaches it.
+      .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => {
+        cx.stop_propagation();
+        if (gh) gh.at = `pr:${row.id}`;
+        onPress(cx);
+        cx.notify();
+      });
+    if (isHover) el.bg(c.actionSolid);
+    if (!isOff) el.cursor_pointer();
+    return { el, color };
+  };
+  const run = part({ partId: id, name: tip, isOff: isStarting, onPress: (cx) => runGithubAction({ id: row.id, cx }) });
+  run.el.min_w(0).px(tokens.space.s4).gap(tokens.space.s3).children([
+    ...(kind === "run" ? [icon({ name: "play", size: tokens.size.iconXs, color: run.color })] : []),
+    div().min_w(0).truncate().child(label),
+    ...(kind === "open" ? [icon({ name: "external", size: tokens.size.iconXs, color: run.color })] : []),
+  ]);
+  const more = part({ partId: `${id}-more`, name: MORE_LABEL, onPress: (cx) => toggleGithubMenu({ gh, kind: "row", row: menuRow, cx }) });
+  more.el.flex_none().w(ACTION.height).justify_center().child(icon({ name: "down", size: tokens.size.iconSm, color: more.color }));
+  const runPart = isRowLit ? withTip({ id: `${id}-tip`, ui, text: tip, trigger: run.el }) : run.el;
+  // The menu's popup is there before it opens, on the lit row only: one made as it opens gets no keyboard.
+  const morePart = isRowLit
+    ? withGithubMenu({ gh, ui, view, kind: "row", row: menuRow, trigger: withTip({ id: `${id}-more-tip`, ui, text: MORE_TIP, trigger: more.el }), isRight: true })
+    : more.el;
+  return h_flex().max_w_full().rounded(tokens.radius.sm).overflow_hidden().border(1).border_color(c.border).bg(c.island).font_weight(500).children([
+    isRowLit ? div().min_w(0).child(runPart) : runPart, div().w(1).h_full().bg(c.border), isRowLit ? div().flex_none().child(morePart) : morePart,
+  ]);
 };
 
 // Its tip, built under the pointer only, is the whole second line: a narrow one may be cut.
@@ -129,25 +148,32 @@ const statusIcon = ({ ui, row, tip }) => {
   return tip === null ? el : div().id(`gh-state-${row.id}`).flex_none().tooltip(tip).child(el);
 };
 
-/** @param {{ gh: GithubState | null, ui: Ui, row: GithubRow, words: string[], isAt: boolean, stop: string | null }} params stop: this row holds its group's Tab stop. */
-const prRow = ({ gh, ui, row, words, isAt, stop }) => {
+// Who opened the PR, their name on hover.
+/** @param {{ ui: Ui, row: GithubRow, isRowLit: boolean }} params */
+const authorDisc = ({ ui, row, isRowLit }) => {
+  const el = avatarDisc({ ui, letter: (row.author[0] ?? "").toUpperCase(), path: row.avatar, size: GUTTER_W }).mb((ACTION.height - GUTTER_W) / 2);
+  return isRowLit ? el.id(`gh-author-${row.id}`).tooltip(`Opened by ${row.author}`) : el;
+};
+
+/** @param {{ gh: GithubState | null, ui: Ui, view: GithubView, row: GithubRow, words: string[], isAt: boolean, stop: string | null }} params stop: this row holds its group's Tab stop. */
+const prRow = ({ gh, ui, view, row, words, isAt, stop }) => {
   const { tokens, c } = ui;
   const id = `gh-pr-${row.id}`;
-  const isRowLit = gh?.hoverRow === row.id || isAt;
+  const isRowLit = gh?.hoverRow === row.id || isAt || isGithubMenuOpen({ gh, kind: "row", row });
   const line = getRowLine({ row, now: Date.now() });
   return div().id(id).relative().flex_none().w_full().mb(ROW_GAP).rounded(tokens.radius.sm).bg(isRowLit ? c.cardHover : c.card).cursor_pointer()
     .role("button").accessibility_label(`#${row.number} ${row.title}. ${line.text}`)
     .children(isAt && gh?.isKeyboard ? [ringLayer({ id: `${id}-ring`, ui, isOn: true, radius: tokens.radius.sm })] : [])
     // On the content, not the row: ↵ on a focused element with a click presses it, and ↵ runs the action.
-    .child((stop === null ? h_flex() : trackStop(h_flex(), { gh, name: stop })).items_start().gap(ICON_GAP).px(ROW_PAD.x).py(ROW_PAD.y)
-      .child(statusIcon({ ui, row, tip: isRowLit ? line.text : null }))
+    .child((stop === null ? h_flex() : trackStop(h_flex(), { gh, name: stop })).items_stretch().gap(ICON_GAP).px(ROW_PAD.x).py(ROW_PAD.y)
+      .child(v_flex().flex_none().w(GUTTER_W).items_center().justify_between()
+        .child(statusIcon({ ui, row, tip: isRowLit ? line.text : null })).child(authorDisc({ ui, row, isRowLit })))
       .child(v_flex().flex_1().min_w(0).gap(LINE_GAP)
         .child(h_flex().h(TITLE_H).items_center().gap(ICON_GAP).text_size(tokens.type.base).font_weight(500).text_color(c.text)
           .child(div().flex_1().min_w(0).child(titleText({ ui, pieces: getTitlePieces({ title: row.title, words }) })))
           .child(div().flex_none().font_family(ui.mono).font_weight(400).text_size(tokens.type.xs).text_color(c.cardMuted).child(`#${row.number}`)))
-        .child(h_flex().h(LINE_H).items_center().gap(tokens.space.s4)
-          .child(reasonLine({ ui, row, line }))
-          .child(actionButton({ gh, ui, row, isRowLit })))))
+        .child(h_flex().h(LINE_H).items_center().child(reasonLine({ ui, row, line })))
+        .child(h_flex().mt(ACTION.gap - LINE_GAP).child(actionButton({ gh, ui, view, row, isRowLit })))))
     .on_hover((/** @type {boolean} */ isOn, /** @type {any} */ cx) => {
       if (!gh) return;
       gh.hoverRow = isOn ? row.id : gh.hoverRow === row.id ? null : gh.hoverRow;
@@ -186,10 +212,10 @@ const groupHead = ({ gh, ui, group, isFirst, isAt, stop }) => {
 /** @param {{ ui: Ui }} params */
 const skeleton = ({ ui }) => {
   const { tokens, c } = ui;
-  const line = (/** @type {number} */ width) => div().h(SKELETON_LINE.height).w(`${width * 100}%`).rounded(tokens.radius.sm).bg(c.surface);
-  return v_flex().id("gh-loading").w_full().accessibility_label("Loading pull requests").children(SKELETON.map((width) => v_flex().w_full().gap(SKELETON_LINE.gap)
-    .pl(ROW_PAD.x + tokens.size.iconLg + ICON_GAP).pr(tokens.space.s4).pt(ICON_GAP).pb(tokens.space.s6 - tokens.space.s1)
-    .child(line(width)).child(line(SKELETON_LINE.second))));
+  const line = (/** @type {number} */ width) => div().h(SKELETON_LINE.height).w(`${width * 100}%`).rounded(tokens.radius.sm).bg(c.cardHover);
+  return v_flex().id("gh-loading").w_full().accessibility_label("Loading pull requests").children(SKELETON.map((width) => v_flex().w_full().mb(ROW_GAP).gap(SKELETON_LINE.gap)
+    .rounded(tokens.radius.sm).bg(c.card).pl(ROW_PAD.x + GUTTER_W + ICON_GAP).pr(ROW_PAD.x).pt(ROW_PAD.y + LINE_GAP).pb(ROW_PAD.y)
+    .child(line(width)).child(line(SKELETON_LINE.second)).child(div().h(ACTION.height).w(SKELETON_LINE.button).rounded(tokens.radius.sm).bg(c.cardHover))));
 };
 
 /** @param {{ gh: GithubState | null, ui: Ui, message: import("../model/githubPanel.js").GithubMessage }} params */
@@ -251,7 +277,7 @@ export const githubList = ({ gh, ui, view, stops, at }) => {
       const name = getStopName(stop);
       return stop.kind === "group"
         ? groupHead({ gh, ui, group: stop.group, isFirst: i === 0, isAt: at === stop.key, stop: name })
-        : prRow({ gh, ui, row: stop.row, words: view.markedWords, isAt: at === stop.key, stop: holders.get(name) === stop.key ? name : null });
+        : prRow({ gh, ui, view, row: stop.row, words: view.markedWords, isAt: at === stop.key, stop: holders.get(name) === stop.key ? name : null });
     }))
     .when(more !== null, (/** @type {any} */ el) => el.child(div().flex_none().w_full().px(tokens.space.s4).pt(tokens.space.s5).pb(tokens.space.s3).text_size(tokens.type.sm).text_color(c.textSubtle).child(more ?? "")));
 };

@@ -20,7 +20,7 @@ import { MENU_KEYS } from "./newWorkSelect.js";
 import { SEARCH_KEYS, githubBar } from "./githubBar.js";
 import { makeSearchBox } from "./githubSearchText.js";
 import { asStop, focusStop, getFocusedStop, hasRing, makeFocusHandles } from "./githubFocus.js";
-import { closeGithubMenu, handleMenuSearch, isGithubMenuOpen, makeGithubMenu, stepMenuFoot, toggleGithubMenu, withGithubMenu } from "./githubMenus.js";
+import { keepMenuFocus, closeGithubMenu, handleMenuSearch, isGithubMenuOpen, makeGithubMenu, stepMenuFoot, toggleGithubMenu, withGithubMenu } from "./githubMenus.js";
 import { countGithubNotes, githubList } from "./githubRows.js";
 import { readGithubScene } from "./githubScenes.js";
 
@@ -271,6 +271,12 @@ const handleKey = ({ gh, e, cx }) => {
     case "enter":
       if (stop) handleStop({ gh, stop, isDetails: e.key === "space", cx });
       return true;
+    case "m":
+      if (stop?.kind === "pr") {
+        gh.at = stop.key;
+        toggleGithubMenu({ gh, kind: "row", row: stop.row, cx });
+      }
+      return true;
     case "o":
       if (stop?.kind === "pr") openGithubUrl({ url: stop.row.url, cx });
       return true;
@@ -350,7 +356,9 @@ export const render = ({ view: copy, ui, tab }) => {
   if (gh) {
     if (scene && scene.at !== gh.scene) {
       gh.scene = scene.at;
-      gh.menu = scene.menu ? makeGithubMenu({ gh, kind: scene.menu, field: scene.field ?? null }) : null;
+      gh.at = scene.stop?.(stops) ?? null;
+      const atStop = stops.find((x) => x.key === gh.at);
+      gh.menu = scene.menu ? makeGithubMenu({ gh, kind: scene.menu, field: scene.field ?? null, row: atStop?.kind === "pr" ? atStop.row : null }) : null;
       if (gh.menu) {
         // As a click leaves it: the keyboard in the menu, or in the set's name.
         gh.menu.isNaming = scene.isNaming === true;
@@ -358,10 +366,9 @@ export const render = ({ view: copy, ui, tab }) => {
         gh.name.set_value("");
         copy.asyncCx.timer.after(0, () => holder.focus());
       }
-      gh.at = scene.stop?.(stops) ?? null;
       gh.hoverRow = scene.hovered === undefined ? null : view.groups.flatMap((g) => g.rows)[scene.hovered]?.id ?? null;
       gh.isKeyboard = gh.at !== null;
-      if (gh.isKeyboard || scene.hasKeyboard) copy.asyncCx.timer.after(0, () => gh.handle.focus());
+      if (!gh.menu && (gh.isKeyboard || scene.hasKeyboard)) copy.asyncCx.timer.after(0, () => gh.handle.focus());
     }
     if (view.activeSet && view.repo) gh.usedSet = { repo: view.repo.repo, id: view.activeSet.id };
     syncText({ view: copy, gh, text: view.text });
@@ -379,6 +386,7 @@ export const render = ({ view: copy, ui, tab }) => {
   if (gh) {
     gh.order = getFocusOrder({ view, stops, hasBar });
     keepFocus({ view: copy, gh });
+    keepMenuFocus({ view: copy, gh });
     // The lit row: with the keyboard on the list, or on the panel after a click.
     const name = getFocusedStop(gh);
     if (name !== null) at = getStopAt({ stops, name, at })?.key ?? null;

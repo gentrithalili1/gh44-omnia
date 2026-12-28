@@ -133,7 +133,7 @@ test("/ goes to the search on any keyboard; typed keys stay text; esc clears, th
   await t.type(t.gh.search, "cart");
   assert.deepEqual(t.rowsShown().sort(), [1279, 1281]);
   await t.act(t.byId("gh-search"), "gh-search-list");
-  assert.equal(state.focus, t.gh.handle);
+  assert.equal(state.focus, t.gh.handles["rows:needs"]);
   assert.match(t.gh.at, /^pr:/);
   await t.act(t.draw(), "gh-escape");
   assert.equal(t.gh.search.value(), "");
@@ -163,7 +163,7 @@ test("Filters: a section opens with its search, boxes stay open, the set is name
   await t.type(t.gh.name, "Cart work");
   await t.act(t.byId("gh-menu-filters"), "nw-menu-pick");
   assert.equal(t.byId("gh-menu-filters"), undefined);
-  assert.equal(state.focus, t.gh.handle);
+  assert.equal(state.focus, t.gh.handles.filters);
   assert.match(t.text(t.byId("gh-scope")), /Cart work/);
   await t.click(t.byId("gh-filters"));
   await t.click(t.byId("gh-menu-filters-do-clear"));
@@ -302,4 +302,85 @@ test("a set of a text alone is saved, fills the search again, and leaves with it
   await t.click(t.byId("gh-filters"));
   await save("Pasted");
   assert.equal(readStore("githubSetsDemo").github.at(-1).filters.text, "is:open author:mara-k");
+});
+
+test("Tab goes through every control in reading order, the list by group, and on past both ends", async () => {
+  const t = await start();
+  writeStore({ name: "githubFilters", value: { "orbit-labs/storefront": { labels: ["cart", "checkout"] } } });
+  await settle();
+  const left = /** @type {string[]} */ ([]);
+  globalThis.window = /** @type {any} */ ({ focus_prev: () => left.push(at()) });
+  const at = () => (state.focus === t.gh.search ? "search" : Object.keys(t.gh.handles).find((n) => t.gh.handles[n] === state.focus) ?? "panel");
+  const tab = async (/** @type {boolean} */ isBack = false) => {
+    if (state.focus === t.gh.search) await t.act(t.byId("gh-search"), isBack ? "gh-search-prev" : "gh-search-next");
+    else await t.act(t.draw(), isBack ? "gh-prev" : "gh-next");
+    return at();
+  };
+  t.draw();
+  const seen = [];
+  while (left.length === 0) seen.push(await tab());
+  const order = seen.slice(0, -1);
+  assert.deepEqual(order.slice(0, 9), ["repo", "refresh", "open", "close", "scope", "search", "filters", "chip:labels", "clear:labels"]);
+  assert.deepEqual(order.slice(9, 13), ["head:needs", "rows:needs", "head:agent", "rows:agent"]);
+  assert.equal(left.pop(), "repo", "leaves by the first stop, to the sidebar before it");
+  t.gh.handles[order.at(-1) ?? ""].focus();
+  const back = [at()];
+  while (left.length === 0) back.push(await tab(true));
+  assert.deepEqual(back.slice(0, -1), [...order].reverse());
+  assert.equal(left.pop(), "repo");
+});
+
+test("Tab into the panel from outside shows the ring", async () => {
+  const t = await start();
+  t.gh.isKeyboard = false;
+  t.gh.handles.repo.focus();
+  t.draw().on.on_key_up({ key: "tab" }, cx);
+  assert.equal(t.gh.isKeyboard, true);
+  assert.ok(t.byId("gh-repo-ring"));
+});
+
+test("a control with the keyboard: enter and space press it, j goes to the list, a cleared chip hands over its place", async () => {
+  const t = await start();
+  writeStore({ name: "githubFilters", value: { "orbit-labs/storefront": { labels: ["cart"], checks: "passing" } } });
+  await settle();
+  const key = async (/** @type {string} */ id, /** @type {string} */ k) => {
+    t.byId(id).on.on_key_down({ key: k, modifiers: {} }, cx);
+    await settle();
+  };
+  t.gh.handles.scope.focus();
+  await key("gh-scope", "enter");
+  assert.ok(t.byId("gh-menu-scope"));
+  await t.act(t.byId("gh-menu-scope"), "nw-menu-close");
+  assert.equal(state.focus, t.gh.handles.scope, "back on what opened it");
+  assert.equal(await t.press("j"), true);
+  assert.equal(state.focus, t.gh.handles["rows:needs"]);
+  t.gh.handles["clear:labels"].focus();
+  t.draw();
+  await key("gh-chip-labels-clear", "space");
+  t.draw();
+  // As in the window: a handle whose element is gone no longer says it is focused.
+  state.focus = null;
+  while (timers.length) timers.shift()(cx);
+  assert.equal(t.byId("gh-chip-labels"), undefined);
+  assert.equal(state.focus, t.gh.handles["clear:checks"]);
+});
+
+test("⌫ deletes the lit saved set, never a scope, on a held key or from a text field", async () => {
+  const t = await start();
+  await t.click(t.byId("gh-scope"));
+  const press = async (/** @type {any} */ e) => {
+    t.byId("gh-menu-scope").on.on_key_down({ key: "backspace", modifiers: {}, ...e }, cx);
+    await settle();
+  };
+  await press({});
+  assert.ok(t.byId("gh-menu-scope-row-5"), "a scope is lit");
+  await t.act(t.byId("gh-menu-scope"), "nw-menu-prev");
+  await press({ is_held: true });
+  t.gh.name.focus();
+  await press({});
+  assert.ok(t.byId("gh-menu-scope-row-5"));
+  t.gh.menuHandle.focus();
+  await press({ key: "delete" });
+  assert.equal(t.byId("gh-menu-scope-row-5"), undefined);
+  assert.equal(t.gh.menu.index, 4);
 });

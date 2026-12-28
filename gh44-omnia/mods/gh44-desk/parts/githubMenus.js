@@ -5,6 +5,8 @@ import { Popup } from "gpui-base";
 import { FILTER_ACTIONS, getChosenValue, getFilterMenu, getFilterOptions, getFirstIndex, getRepoGroups, getScopeGroups, getScopeValue, hasOptionSearch, readScopeValue } from "../model/githubMenus.js";
 import { countPicked } from "../model/githubFilters.js";
 import { clearGithubFilters, pickGithubFilter, pickGithubRepo, pickGithubScope, readGithub, removeGithubSet, saveGithubSet, useGithubSet } from "../io/github.js";
+import { chipStop } from "../model/githubFocus.js";
+import { focusStop } from "./githubFocus.js";
 import { accordionMenu, getMenuChild, getMenuItems, selectMenu } from "./newWorkSelect.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
@@ -49,10 +51,12 @@ const readList = ({ gh, view, menu }) => {
 /** @param {{ gh: GithubState, view: GithubView, menu: GithubMenu }} params */
 const readFilterMenu = ({ gh, view, menu }) => getFilterMenu({ view, open: menu.field, query: gh.menuSearch.value(), isNaming: menu.isNaming });
 
+// The keyboard goes back to what opened it.
 /** @param {{ gh: GithubState, cx: any }} params */
-const closeGithubMenu = ({ gh, cx }) => {
+export const closeGithubMenu = ({ gh, cx }) => {
+  const { menu } = gh;
   gh.menu = null;
-  gh.handle.focus();
+  if (menu) focusStop({ gh, name: menu.kind === "chip" ? chipStop(menu.field ?? "") : menu.kind });
   cx.notify();
 };
 
@@ -253,7 +257,8 @@ const listMenu = ({ gh, ui, view, menu }) => {
     onMouseDownOut: (cx) => handleMouseDownOut({ gh, menu, cx }),
     onRemove: (picked, cx) => {
       removeGithubSet(readScopeValue(picked).id);
-      menu.index = 0;
+      // On the set that took its place, else the row before.
+      menu.index = Math.max(0, Math.min(menu.index, count - 2));
       cx.notify();
     },
   });

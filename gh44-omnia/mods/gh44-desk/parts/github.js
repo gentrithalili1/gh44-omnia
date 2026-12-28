@@ -5,31 +5,36 @@
 import { div } from "gpui-kit";
 import { v_flex, InputState, ScrollHandle } from "gpui-base";
 import { checking, settings } from "herdr";
+import { SEARCH_STOP, getFocusOrder, getStopAt, getStopName, stepFocus } from "../model/githubFocus.js";
 import { getGithubStops, stepGithubStop } from "../model/githubPanel.js";
 import { openGithubUrl, readGithub, refreshGithub, runGithubAction, setGithubText, toggleGithubGroup } from "../io/github.js";
 import { openGithubDetails } from "../io/githubDetailsDialog.js";
-import { hoverLayer, iconButton, isHovered, islandHead, trackHover } from "../ui/kit.js";
+import { hoverLayer, iconButton, isHovered, islandHead, ringLayer, trackHover } from "../ui/kit.js";
 import { icon } from "../ui/icons.js";
+import { closePanel } from "../io/panel.js";
 import { panelClose } from "./panelClose.js";
 import { MENU_KEYS } from "./newWorkSelect.js";
 import { SEARCH_KEYS, githubBar } from "./githubBar.js";
-import { handleMenuSearch, isGithubMenuOpen, makeGithubMenu, toggleGithubMenu, withGithubMenu } from "./githubMenus.js";
+import { asStop, focusStop, getFocusedStop, hasRing, makeFocusHandles } from "./githubFocus.js";
+import { closeGithubMenu, handleMenuSearch, isGithubMenuOpen, makeGithubMenu, toggleGithubMenu, withGithubMenu } from "./githubMenus.js";
 import { countGithubNotes, githubList } from "./githubRows.js";
 import { readGithubScene } from "./githubScenes.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
 /** @typedef {import("../io/github.js").GithubView} GithubView */
 /** @typedef {import("../model/githubPanel.js").GithubStop} GithubStop */
-// handle: the panel's keyboard; at: the stop it is on (model/githubPanel.js); isKeyboard: a key moved
+// handle: the panel's keyboard after a click in it; handles: its Tab stops' (model/githubFocus.js), order: those
+// on screen, tabAt: the place in it that has the keyboard; at: the stop it is on (model/githubPanel.js); isKeyboard: a key moved
 // it last, so its ring shows. hoverRow, hoverAct: the row and the button under the pointer, by row id.
 /**
- * @typedef {{ handle: any, menuHandle: any, search: any, menuSearch: any, name: any, scroll: any, menuScroll: any, isSearchFocused: boolean,
+ * @typedef {{ handle: any, handles: Record<string, any>, order: string[], tabAt: number, menuHandle: any, search: any, menuSearch: any, name: any, scroll: any, menuScroll: any, isSearchFocused: boolean,
  *   isKeyboard: boolean, at: string | null, hoverRow: string | null, hoverAct: string | null, width: number, menu: import("./githubMenus.js").GithubMenu | null,
  *   closedMenu: string | null, closedAt: number, isSyncing: boolean, scene: number }} GithubState
  */
 
 const CONTEXT = "DeskGithub";
-const KEYS = [{ keystroke: "escape", action: "gh-escape", context: CONTEXT }, ...SEARCH_KEYS, ...MENU_KEYS];
+const OPEN_LABEL = "Pull requests on GitHub";
+const KEYS = [{ keystroke: "escape", action: "gh-escape", context: CONTEXT }, { keystroke: "tab", action: "gh-next", context: CONTEXT }, { keystroke: "shift-tab", action: "gh-prev", context: CONTEXT }, ...SEARCH_KEYS, ...MENU_KEYS];
 
 /** @param {any} view @returns {GithubState | null} */
 const stateOf = (view) => view.github ?? null;
@@ -39,7 +44,7 @@ export const init = ({ view, cx }) => {
   if (checking()) return;
   /** @type {GithubState} */
   const gh = {
-    handle: cx.focus_handle(), menuHandle: cx.focus_handle(), search: InputState.new({ value: readGithub().text }), menuSearch: InputState.new({ value: "" }), name: InputState.new({ value: "" }),
+    handle: cx.focus_handle(), handles: makeFocusHandles(cx), order: [], tabAt: 0, menuHandle: cx.focus_handle(), search: InputState.new({ value: readGithub().text }), menuSearch: InputState.new({ value: "" }), name: InputState.new({ value: "" }),
     scroll: ScrollHandle.new(), menuScroll: ScrollHandle.new(), isSearchFocused: false, isKeyboard: false, at: null, hoverRow: null, hoverAct: null, width: 0,
     menu: null, closedMenu: null, closedAt: 0, isSyncing: false, scene: 0,
   };
@@ -86,6 +91,23 @@ const syncText = ({ view, gh, text }) => {
   });
 };
 
+// What had the keyboard went (a cleared chip, a group's last PR): the stop now in its place takes it.
+/** @param {{ view: any, gh: GithubState }} params */
+const keepFocus = ({ view, gh }) => {
+  const name = getFocusedStop(gh);
+  if (name === null) return;
+  const place = gh.order.indexOf(name);
+  if (place >= 0) gh.tabAt = place;
+  else {
+    view.asyncCx.timer.after(0, (/** @type {any} */ cx) => {
+      // Its element gone, the handle may no longer say it is focused; another stop that is wins.
+      if (gh.order.includes(name) || ![null, name].includes(getFocusedStop(gh))) return;
+      focusStop({ gh, name: gh.order[Math.min(gh.tabAt, gh.order.length - 1)] });
+      cx.notify();
+    });
+  }
+};
+
 // ── Keys ──
 
 /** @param {{ gh: GithubState, stop: GithubStop | null }} params */
@@ -94,6 +116,7 @@ const goTo = ({ gh, stop }) => {
   const view = readView();
   gh.at = stop.key;
   gh.isKeyboard = true;
+  focusStop({ gh, name: getStopName(stop) });
   gh.scroll.scroll_to_item(countGithubNotes(view) + getGithubStops(view.groups).findIndex((s) => s.key === stop.key));
 };
 
@@ -103,7 +126,31 @@ const handleToList = ({ gh, cx }) => {
   if (!gh) return;
   const stops = getGithubStops(readView().groups);
   goTo({ gh, stop: stops.find((s) => s.key === gh.at) ?? stepGithubStop({ stops, at: null, step: 1 }) });
-  gh.handle.focus();
+  // No PR to go to.
+  if (stops.length === 0) gh.handle.focus();
+  cx.notify();
+};
+
+// Tab and ⇧Tab. Past either end the sidebar takes the keyboard.
+/** @param {{ gh: GithubState | null, step: 1 | -1, isSearch?: boolean, cx: any }} params */
+const handleStep = ({ gh, step, isSearch = false, cx }) => {
+  if (!gh) return;
+  if (gh.menu) closeGithubMenu({ gh, cx });
+  const stops = getGithubStops(readView().groups);
+  const lit = stops.find((s) => s.key === gh.at);
+  // After a click in the list, from the row it was on.
+  const from = isSearch ? SEARCH_STOP : getFocusedStop(gh) ?? (lit ? getStopName(lit) : null);
+  const name = stepFocus({ order: gh.order, from, step });
+  gh.isKeyboard = true;
+  if (name === null) {
+    // The window's own next stop after the panel is nothing on screen: its order goes round to the sidebar.
+    focusStop({ gh, name: gh.order[0] });
+    window.focus_prev();
+  } else {
+    const stop = getStopAt({ stops, name, at: gh.at });
+    if (stop) goTo({ gh, stop });
+    else focusStop({ gh, name });
+  }
   cx.notify();
 };
 
@@ -128,24 +175,25 @@ const handleStop = ({ stop, isDetails, cx }) => {
 // The old Omnia's list keys. True: the key was the panel's.
 /** @param {{ gh: GithubState, e: any, cx: any }} params */
 const handleKey = ({ gh, e, cx }) => {
-  // Only with the keyboard on the panel itself: a text field or a menu in it has its own keys, and
+  // Only with the keyboard on the panel or a stop of it: a text field or a menu in it has its own keys, and
   // isSearchFocused comes from events a window in the background never gets. A chord is the window's.
-  if (!gh.handle.is_focused() || gh.menu || e.modifiers?.control || e.modifiers?.platform || e.modifiers?.alt) return false;
+  if ((!gh.handle.is_focused() && getFocusedStop(gh) === null) || gh.menu || e.modifiers?.control || e.modifiers?.platform || e.modifiers?.alt) return false;
   // On some keyboards / is on another key.
   if (e.key === "/" || e.key_char === "/") {
     gh.search.focus();
     return true;
   }
   const stops = getGithubStops(readView().groups);
-  const stop = stops.find((s) => s.key === gh.at) ?? null;
+  const name = getFocusedStop(gh);
+  const stop = name === null ? stops.find((s) => s.key === gh.at) ?? null : getStopAt({ stops, name, at: gh.at });
   switch (e.key) {
     case "j":
     case "down":
-      goTo({ gh, stop: stepGithubStop({ stops, at: gh.at, step: 1 }) });
+      goTo({ gh, stop: stepGithubStop({ stops, at: stop?.key ?? gh.at, step: 1 }) });
       return true;
     case "k":
     case "up":
-      goTo({ gh, stop: stepGithubStop({ stops, at: gh.at, step: -1 }) });
+      goTo({ gh, stop: stepGithubStop({ stops, at: stop?.key ?? gh.at, step: -1 }) });
       return true;
     case "space":
     case "enter":
@@ -168,34 +216,38 @@ const repoPicker = ({ gh, ui, view, name }) => {
   if (view.repos.length === 0) return text;
   const id = "gh-repo";
   const isOn = isHovered({ ui, id }) || isGithubMenuOpen({ gh, kind: "repo" });
-  const trigger = trackHover(repoButton({ id, ui, isOn }).child(text).child(icon({ name: "down", size: tokens.size.iconSm, color: c.textSubtle }))
+  const onPress = (/** @type {any} */ cx) => toggleGithubMenu({ gh, kind: "repo", cx });
+  const trigger = asStop(trackHover(repoButton({ id, ui, isOn }).child(text).child(icon({ name: "down", size: tokens.size.iconSm, color: c.textSubtle }))
     .role("button").accessibility_label(`Repo: ${view.repo?.name ?? "none"}. Switch repo`).tooltip("Switch repo")
-    .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => toggleGithubMenu({ gh, kind: "repo", cx })), { ui, id });
+    .child(ringLayer({ id: `${id}-ring`, ui, isOn: hasRing({ gh, name: "repo" }), radius: tokens.radius.sm }))
+    .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => onPress(cx)), { ui, id }), { gh, name: "repo", onPress });
   return withGithubMenu({ gh, ui, view, kind: "repo", trigger });
 };
 
 /** @param {{ id: string, ui: Ui, isOn: boolean }} params */
 const repoButton = ({ id, ui, isOn }) => {
   const { tokens, c } = ui;
-  return div().id(id).flex().flex_row().items_center().min_w(0).max_w_full().h(tokens.size.ctlH).px(tokens.space.s4).gap(tokens.space.s3).rounded(tokens.radius.sm).cursor_pointer()
+  return div().id(id).relative().flex().flex_row().items_center().min_w(0).max_w_full().h(tokens.size.ctlH).px(tokens.space.s4).gap(tokens.space.s3).rounded(tokens.radius.sm).cursor_pointer()
     .when(isOn, (/** @type {any} */ b) => b.bg(c.hover));
 };
 
 // Refresh, an icon button whose icon turns while gh answers.
-/** @param {{ ui: Ui, isBusy: boolean }} params */
-const refreshButton = ({ ui, isBusy }) => {
+/** @param {{ gh: GithubState | null, ui: Ui, isBusy: boolean }} params */
+const refreshButton = ({ gh, ui, isBusy }) => {
   const { tokens, c, motion } = ui;
   const id = "gh-refresh";
   const isHover = isHovered({ ui, id });
   const arrow = icon({ id: `${id}-icon`, name: "sync", size: tokens.size.icon, color: isHover ? c.text : c.textSubtle });
-  return trackHover(div().id(id).relative().flex_none().size(tokens.size.ctlHSm).flex().items_center().justify_center().rounded(tokens.radius.sm).cursor_pointer()
+  const onPress = (/** @type {any} */ cx) => {
+    refreshGithub();
+    cx.notify();
+  };
+  return asStop(trackHover(div().id(id).relative().flex_none().size(tokens.size.ctlHSm).flex().items_center().justify_center().rounded(tokens.radius.sm).cursor_pointer()
     .role("button").accessibility_label(isBusy ? "Refreshing" : "Refresh").tooltip(isBusy ? "Refreshing" : "Refresh")
     .child(hoverLayer({ id: `${id}-hover`, ui, isOn: isHover, color: c.hover, radius: tokens.radius.sm }))
     .child(isBusy && motion.spinMs > 0 ? arrow.spin(motion.spinMs) : arrow)
-    .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => {
-      refreshGithub();
-      cx.notify();
-    }), { ui, id });
+    .child(ringLayer({ id: `${id}-ring`, ui, isOn: hasRing({ gh, name: "refresh" }), radius: tokens.radius.sm }))
+    .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => onPress(cx)), { ui, id }), { gh, name: "refresh", onPress });
 };
 
 /** @param {{ gh: GithubState | null, ui: Ui, view: GithubView, name: string }} params */
@@ -206,10 +258,12 @@ const head = ({ gh, ui, view, name }) => {
     div().flex_1().min_w(0).flex().when(view.repos.length > 0, (/** @type {any} */ el) => el.ml(-ui.tokens.space.s4)).child(repoPicker({ gh, ui, view, name })),
     div().flex_none().flex().flex_row().items_center().gap(ui.tokens.space.s1).children([
       ...(repo ? [
-        refreshButton({ ui, isBusy: view.status === "loading" || view.isRefreshing }),
-        iconButton({ id: "gh-open", ui, iconName: "external", size: "sm", tooltip: "Pull requests on GitHub", ariaLabel: "Pull requests on GitHub", onClick: (cx) => openGithubUrl({ url: repo.pullsUrl, cx }) }),
+        refreshButton({ gh, ui, isBusy: view.status === "loading" || view.isRefreshing }),
+        asStop(iconButton({
+          id: "gh-open", ui, iconName: "external", size: "sm", tooltip: OPEN_LABEL, ariaLabel: OPEN_LABEL, isFocused: hasRing({ gh, name: "open" }), onClick: (cx) => openGithubUrl({ url: repo.pullsUrl, cx }),
+        }), { gh, name: "open", onPress: (cx) => openGithubUrl({ url: repo.pullsUrl, cx }) }),
       ] : []),
-      panelClose({ ui, name }),
+      asStop(panelClose({ ui, name, isFocused: hasRing({ gh, name: "close" }) }), { gh, name: "close", onPress: () => closePanel() }),
     ]),
   ] });
 };
@@ -237,12 +291,20 @@ export const render = ({ view: copy, ui, tab }) => {
     }
     syncText({ view: copy, gh, text: view.text });
   }
-  const hasKeyboard = Boolean(gh?.handle.is_focused()) || Boolean(scene?.stop);
   const hasBar = view.status !== "idle" && view.status !== "notConnected" && view.status !== "error";
+  let at = gh?.at ?? null;
+  if (gh) {
+    gh.order = getFocusOrder({ view, stops, hasBar });
+    keepFocus({ view: copy, gh });
+    // The lit row: with the keyboard on the list, or on the panel after a click.
+    const name = getFocusedStop(gh);
+    if (name !== null) at = getStopAt({ stops, name, at })?.key ?? null;
+    else if (!gh.handle.is_focused()) at = null;
+  }
   let root = v_flex().id("github").size_full().min_w(0)
     .child(head({ gh, ui, view, name: tab.name }))
-    .when(hasBar, (/** @type {any} */ el) => el.child(githubBar({ gh, ui, view, onList: (cx) => handleToList({ gh, cx }), onEscape: (cx) => handleEscape({ gh, cx }) })))
-    .child(githubList({ gh, ui, view, stops, at: hasKeyboard ? gh?.at ?? null : null }));
+    .when(hasBar, (/** @type {any} */ el) => el.child(githubBar({ gh, ui, view, onList: (cx) => handleToList({ gh, cx }), onEscape: (cx) => handleEscape({ gh, cx }), onStep: (step, cx) => handleStep({ gh, step, isSearch: true, cx }) })))
+    .child(githubList({ gh, ui, view, stops, at }));
   if (!gh) return root;
   root = root.key_context(CONTEXT).track_focus(gh.handle)
     .on_size_change((/** @type {{ width: number }} */ { width }, /** @type {any} */ cx) => {
@@ -255,7 +317,15 @@ export const render = ({ view: copy, ui, tab }) => {
     .on_mouse_down("left", () => {
       gh.isKeyboard = false;
     })
+    .on_action("gh-next", (/** @type {any} */ _e, /** @type {any} */ cx) => handleStep({ gh, step: 1, cx }))
+    .on_action("gh-prev", (/** @type {any} */ _e, /** @type {any} */ cx) => handleStep({ gh, step: -1, cx }))
     .on_action("gh-escape", (/** @type {any} */ _e, /** @type {any} */ cx) => handleEscape({ gh, cx }))
+    // Tab came in from outside: nothing else tells the panel it has the keyboard now.
+    .on_key_up((/** @type {any} */ e, /** @type {any} */ cx) => {
+      if (e.key !== "tab" || getFocusedStop(gh) === null) return;
+      gh.isKeyboard = true;
+      cx.notify();
+    })
     .on_key_down((/** @type {any} */ e, /** @type {any} */ cx) => {
       if (!handleKey({ gh, e, cx })) return;
       cx.stop_propagation();

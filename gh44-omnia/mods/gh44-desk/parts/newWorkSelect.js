@@ -36,6 +36,8 @@ const AVATAR = { size: 16, type: 9 };
 // Options an open section of accordionMenu shows before they scroll.
 const SECTION_ROWS = 8;
 
+const REMOVE_KEYS = ["backspace", "delete"];
+
 const MENU_ACTIONS = [
   { keystroke: "up", action: "nw-menu-prev" },
   { keystroke: "down", action: "nw-menu-next" },
@@ -174,7 +176,7 @@ const titleRow = ({ id, ui, item, onFold }) => {
  *   onClose: (cx: any) => void, onMouseDownOut: (cx: any) => void, onPin?: ((repo: string, cx: any) => void) | null, pinCopy?: { pin: string, unpin: string },
  *   onFold?: ((fold: string, cx: any) => void) | null,
  *   onTab?: ((value: string, cx: any) => void) | null, tabAction?: { label: string, isShown: (value: string) => boolean } | null, maxRows?: number, footer?: string,
- *   hasIconColumn?: boolean, onRemove?: ((value: string, cx: any) => void) | null, removeTip?: string }} params hasIconColumn false: a row without an icon keeps no room for one.
+ *   hasIconColumn?: boolean, onRemove?: ((value: string, cx: any) => void) | null, removeTip?: string }} params hasIconColumn false: a row without an icon keeps no room for one. onRemove: the ×, and ⌫ or ⌦ on the lit row.
  */
 export const selectMenu = ({
   id, ui, groups, value, index, search, searchPlaceholder = "", emptyText, focus, scroll, width, onMove, onPick, onClose, onMouseDownOut,
@@ -223,6 +225,13 @@ export const selectMenu = ({
       if (option) onPick(option.value, cx);
       else onClose(cx);
     })
+    // Never while a field in the menu has the keyboard, nor on a key held down.
+    .when(onRemove !== null, (/** @type {any} */ el) => el.on_key_down((/** @type {any} */ e, /** @type {any} */ cx) => {
+      const option = options[lit];
+      if (!REMOVE_KEYS.includes(e.key) || e.is_held || !option?.isRemovable || !focus.is_focused()) return;
+      cx.stop_propagation();
+      onRemove?.(option.value, cx);
+    }))
     .on_action("nw-menu-tab", (/** @type {any} */ _e, /** @type {any} */ cx) => {
       const option = options[lit];
       if (option) (onTab ?? onPick)(option.value, cx);

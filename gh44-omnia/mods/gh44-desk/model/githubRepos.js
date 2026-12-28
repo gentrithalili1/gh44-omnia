@@ -110,6 +110,15 @@ export const getGitFolder = ({ repo, branch }) => {
 /** @param {{ folder: string, path: string }} params */
 const isInside = ({ folder, path }) => folder === path || folder.startsWith(`${path}/`);
 
+// The open space working in a checkout. A worktree may sit inside another checkout: a folder belongs
+// to the deepest one around it.
+/** @param {{ checkouts: { path: string }[], path: string, machine: string | null, spaces: RepoSpace[] }} params @returns {string | null} */
+export const getCheckoutSpace = ({ checkouts, path, machine, spaces }) => {
+  /** @param {string} folder */
+  const getHome = (folder) => checkouts.filter((c) => isInside({ folder, path: c.path })).sort((a, b) => b.path.length - a.path.length)[0]?.path;
+  return spaces.find((s) => s.machine === machine && getHome(s.folder) === path)?.id ?? null;
+};
+
 // The checkout that has the PR's branch, and the open space working in it; null: no checkout has it.
 /**
  * @param {{ checkouts: { path: string, branch: string | null }[], branch: string, main: string, machine: string | null, spaces: RepoSpace[] }} params
@@ -117,18 +126,14 @@ const isInside = ({ folder, path }) => folder === path || folder.startsWith(`${p
  */
 export const getBranchCheckout = ({ checkouts, branch, main, machine, spaces }) => {
   const own = checkouts.find((c) => c.branch === branch);
-  if (!own) return null;
-  // A worktree may sit inside another checkout: a folder belongs to the deepest one around it.
-  /** @param {string} folder */
-  const getHome = (folder) => checkouts.filter((c) => isInside({ folder, path: c.path })).sort((a, b) => b.path.length - a.path.length)[0]?.path;
-  const space = spaces.find((s) => s.machine === machine && getHome(s.folder) === own.path);
-  return { folder: own.path, isMain: own.path === main, space: space?.id ?? null };
+  return own ? { folder: own.path, isMain: own.path === main, space: getCheckoutSpace({ checkouts, path: own.path, machine, spaces }) } : null;
 };
 
-/** @typedef {"open" | "existing" | "made" | "main"} StartPlaceKind */
+/** @typedef {"open" | "existing" | "made" | "main" | "review"} StartPlaceKind */
 // The toast once the agent is on its way.
-/** @param {{ kind: StartPlaceKind, skill: string, number: number, branch: string, unpushed: number }} params */
-export const getStartedText = ({ kind, skill, number, branch, unpushed }) => {
+// fetchProblem: why the latest could not be read.
+/** @param {{ kind: StartPlaceKind, skill: string, number: number, branch: string, unpushed: number, fetchProblem?: string | null }} params */
+export const getStartedText = ({ kind, skill, number, branch, unpushed, fetchProblem = null }) => {
   const head = `Running /${skill} on #${number}`;
   const tail = unpushed > 0 ? `. ${branch} has ${unpushed} ${unpushed === 1 ? "commit" : "commits"} GitHub does not have` : "";
   switch (kind) {
@@ -136,6 +141,7 @@ export const getStartedText = ({ kind, skill, number, branch, unpushed }) => {
     case "existing": return `${head} in its worktree, opened in the background${tail}`;
     case "made": return `${head} in a new worktree, opened in the background${tail}`;
     case "main": return `${head} in the main checkout, which has ${branch} checked out already${tail}`;
+    case "review": return `${head} in the main checkout${fetchProblem ? `. The code may be old, git fetch failed: ${fetchProblem}` : ""}`;
     default: {
       /** @type {never} */
       const unknownKind = kind;

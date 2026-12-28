@@ -1,5 +1,6 @@
 // Starting an agent on a PR from the GitHub panel tab: Claude with `/<skill> <PR url>` in the
-// background, in the PR's worktree, which is opened or made when there is none (io/githubWorktree.js). The
+// background: on my own PR in its worktree, which is opened or made when there is none, and on someone
+// else's in the repo's main checkout, as it only reads (io/githubWorktree.js). The
 // agent gets the link.pr label (model/githubList.js PR_LABEL), which puts its PR under Agents on it, and
 // a Desk tab that does not take the stage. Demo mode adds an agent to the demo world only. Thin.
 import { run, agents, terminals } from "herdr";
@@ -12,7 +13,7 @@ import { NAME_LABEL, getDemoStartTerminal, getStartNonce } from "../model/newWor
 import { getMember } from "../model/world.js";
 import { openTeam } from "../model/tabs.js";
 import { bumpGithub, getGithubCx } from "./githubLoad.js";
-import { preparePrFolder } from "./githubWorktree.js";
+import { preparePrFolder, prepareReviewFolder } from "./githubWorktree.js";
 import { setLabels } from "./hc.js";
 import { readStore, writeStore } from "./shared.js";
 import { readWorld, isDemo } from "./live.js";
@@ -40,13 +41,13 @@ const addBackgroundTab = (id) => {
   writeStore({ name: "tabs", value: openTeam({ tabs: readStore("tabs"), active, root: id }).tabs });
 };
 
-/** @typedef {{ pr: GithubPr, skill: string, name: string, repos: import("../model/githubRepos.js").GithubRepo[], activeSpace: string | null, cx: any }} PrStart */
+/** @typedef {{ pr: GithubPr, skill: string, isReview: boolean, name: string, repos: import("../model/githubRepos.js").GithubRepo[], activeSpace: string | null, cx: any }} PrStart */
 
 /** @param {PrStart} params */
-const startLive = async ({ pr, skill, name, repos, cx }) => {
+const startLive = async ({ pr, skill, isReview, name, repos, cx }) => {
   const repo = findRepo({ repos, repo: getPullRequestRepo(pr.url) });
   if (!repo) throw new Error(`open a space in ${getPullRequestRepo(pr.url) ?? "its repo"} first`);
-  const { space, folder, machine, kind, unpushed, undo } = await preparePrFolder({ pr, repo });
+  const { space, folder, machine, kind, unpushed, fetchProblem, undo } = await (isReview ? prepareReviewFolder({ pr, repo, cx }) : preparePrFolder({ pr, repo }));
   const known = new Set(/** @type {any[]} */ (terminals() ?? []).map((t) => t.address));
   const start = { folder, argv: ["claude"], task: `/${skill} ${pr.url}`, focus: false };
   try {
@@ -56,7 +57,7 @@ const startLive = async ({ pr, skill, name, repos, cx }) => {
     await undo();
     throw error;
   }
-  showToast({ text: getStartedText({ kind, skill, number: pr.number, branch: pr.branch, unpushed }) });
+  showToast({ text: getStartedText({ kind, skill, number: pr.number, branch: pr.branch, unpushed, fetchProblem }) });
   const until = Date.now() + FIND_MS;
   while (Date.now() < until) {
     await cx.sleep(FIND_EVERY_MS);

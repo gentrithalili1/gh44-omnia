@@ -56,6 +56,10 @@ export const getGithubType = (id) => {
   return type;
 };
 
+// Someone else's PR: its agent only reads, so it needs no worktree.
+/** @param {GithubTypeId} id */
+export const isReviewType = (id) => id === "othersReadyToApprove" || id === "othersReplied" || id === "othersPullRequest";
+
 /** @param {GithubTypeId} id */
 export const getGithubTypeRank = (id) => GITHUB_TYPES.findIndex((t) => t.id === id);
 

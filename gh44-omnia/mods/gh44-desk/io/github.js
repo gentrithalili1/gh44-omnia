@@ -22,7 +22,7 @@ import {
   isNarrowed, pickFilter, pickScope, toSetFilters,
 } from "../model/githubFilters.js";
 import { getGithubGroups, getGithubRow, getPrAgent } from "../model/githubList.js";
-import { GITHUB_TYPES, getChoiceOptions, getTypeChoice, setTypeChoice } from "../model/githubTypes.js";
+import { GITHUB_TYPES, getChoiceOptions, getTypeChoice, isReviewType, setTypeChoice } from "../model/githubTypes.js";
 import { getAgentDetails, getStatusDetails } from "../model/githubDetails.js";
 import { getRepoOptions, getShownRepo, toShownRepo } from "../model/githubRepos.js";
 import { withThreads } from "../model/githubQuery.js";
@@ -31,7 +31,7 @@ import { isPanelTabOn } from "../model/panelTabs.js";
 import { getShellTerm, getStageMember } from "../model/tabs.js";
 import { getMember } from "../model/world.js";
 import {
-  forgetFresh, getGithubLogin, getListEntry, getNeedsEntry, getPlace, getRepoMeta, getSkills, getTeams, lookNow, markTyped, readFolderOf, readFolderOfSpace, readFolderRepos, requestSkills, startGithubLoads,
+  forgetFresh, getGithubLogin, getListEntry, getNeedsEntry, getPlace, getRepoMeta, getSkills, getTeams, getWorktreeOf, lookNow, markTyped, readFolderOf, readFolderOfSpace, readFolderRepos, requestSkills, startGithubLoads,
 } from "./githubLoad.js";
 import { isStarting, startPrAgent } from "./githubRun.js";
 import { readOpenPanelTab } from "./panel.js";
@@ -113,17 +113,16 @@ const readSkillList = (repo) => (isDemo() ? DEMO_SKILLS : getSkills(repo));
 
 /** @param {{ prs: GithubPr[], repo: GithubRepo }} params @returns {GithubRow[]} */
 const toRows = ({ prs, repo }) => {
-  const { members } = readWorld();
+  const members = readWorld().members.map((m) => ({ ...m, worktreeOf: isDemo() ? null : getWorktreeOf(m.id) }));
   const teams = (isDemo() ? DEMO_TEAMS : getTeams(repo.repo)).filter((t) => t.isMine).map((t) => t.value);
   const login = isDemo() ? DEMO_LOGIN : getGithubLogin();
   const savedSkills = readStore(choicesStore());
   // Another machine's repo may have skills of its own this list lacks.
   const skills = repo.machine ? null : readSkillList(repo)?.map((s) => s.name) ?? null;
-  const repoSpaces = repo.spaces.map((s) => s.id);
   const now = Date.now();
   return prs.map((pr) => {
     const demoAgent = isDemo() ? members.find((m) => m.id === /** @type {Record<number, string>} */ (DEMO_PR_AGENTS)[pr.number]) : undefined;
-    const agent = getPrAgent({ pr, repoSpaces, members: demoAgent ? [{ ...demoAgent, labels: { "link.pr": pr.url } }] : members });
+    const agent = getPrAgent({ pr, repo: repo.repo, members: demoAgent ? [{ ...demoAgent, labels: { "link.pr": pr.url } }] : members });
     return getGithubRow({ pr, login, teams, agent, savedSkills, skills, isStarting: isStarting(pr.url), now });
   });
 };
@@ -338,7 +337,7 @@ export const runGithubAction = ({ id, cx }) => {
       openGithubUrl({ url: action.url, cx });
       return;
     case "run":
-      if (action.skill) startPrAgent({ pr, skill: action.skill, repos: readRepos().repos, activeSpace: readRepos().active.space, cx });
+      if (action.skill) startPrAgent({ pr, skill: action.skill, isReview: isReviewType(found.row.typeId), repos: readRepos().repos, activeSpace: readRepos().active.space, cx });
       return;
     case "starting":
       return;

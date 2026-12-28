@@ -183,19 +183,21 @@ export const PR_LABEL = "link.pr";
 // Most urgent first, as the old GitHub tab picks one of several.
 const AGENT_RANK = ["needs", "blocked", "done", "working", "quiet", "idle"];
 
-// The agent on a PR: labelled with it, or on its branch in a space of the PR's own repo.
+// The agent on a PR: labelled with it, or on its branch in a worktree of the PR's repo. One in the main
+// checkout works on whatever it was asked, so its branch says nothing. worktreeOf: the repo its folder is
+// a linked worktree of, else null.
 /**
- * @param {{ pr: Pick<GithubPr, "url" | "branch">, repoSpaces: string[],
- *   members: { id: string, name: string, state: string, since: number | null, space: string | null, branch: string | null, labels: Record<string, string> }[] }} params
+ * @param {{ pr: Pick<GithubPr, "url" | "branch">, repo: string,
+ *   members: { id: string, name: string, state: string, since: number | null, space: string | null, branch: string | null, worktreeOf: string | null, labels: Record<string, string> }[] }} params
  * @returns {GithubAgent | null}
  */
-export const getPrAgent = ({ pr, repoSpaces, members }) => {
+export const getPrAgent = ({ pr, repo, members }) => {
   /** @param {(typeof members)[number]} m */
   const isOnPr = (m) => {
     const linked = m.labels[PR_LABEL];
     // An agent linked to another PR works on that one, whatever branch its folder is on.
     if (linked && linked !== "none") return linked.replace(/\/+$/, "").toLowerCase() === pr.url.toLowerCase();
-    return Boolean(pr.branch) && m.branch === pr.branch && m.space !== null && repoSpaces.includes(m.space);
+    return Boolean(pr.branch) && m.branch === pr.branch && m.worktreeOf === repo;
   };
   const [first] = members.filter(isOnPr).sort((a, b) => AGENT_RANK.indexOf(a.state) - AGENT_RANK.indexOf(b.state));
   return first ? { id: first.id, name: first.name, state: first.state, since: first.since, space: first.space } : null;

@@ -64,7 +64,7 @@ test("a copy closed in the middle of a load does not block the next copy's load;
 
 test("a start cut off with its copy does not leave the PR's button on Starting", () => {
   const pr = { number: 7, url: "https://github.com/o/shop/pull/7", branch: "feat/x" };
-  const start = () => startPrAgent({ pr, skill: "review-pr", repos: [], activeSpace: null, cx: null });
+  const start = () => startPrAgent({ pr, skill: "review-pr", isReview: false, repos: [], activeSpace: null, cx: null });
   // A copy whose tasks never run on.
   const openStopped = () => github.startGithubWatch({ cx: { spawn: () => {}, sleep: () => new Promise(() => {}) } });
   openStopped();

@@ -1,17 +1,19 @@
-// The folder a PR's agent works in: the checkout that has the PR's branch, else a new worktree on it, in
+// The folder a PR's agent works in. Someone else's PR, which it only reads: the main checkout, with the
+// latest fetched. My own: the checkout that has the PR's branch, else a new worktree on it, in
 // the folder New work would pick (lib/omnia/worktree-path.js). The branch tracks the PR's head, a fork's
 // too, so a plain `git push` lands on the PR. Nothing local is reset, overwritten or forced, the main
-// checkout is never touched, and a step that fails takes back what the ones before it made. Thin.
+// checkout keeps its branch and its changes, and a step that fails takes back what the ones before it made. Thin.
 import { exec } from "herdr";
 import { getWorktreePath } from "../lib/omnia/worktree-path.js";
-import { getBranchCheckout, getBranchProblem, getForkUrl, getGitFolder, isRemoteOf } from "../model/githubRepos.js";
+import { toMessage } from "../lib/omnia/guards.js";
+import { getBranchCheckout, getBranchProblem, getCheckoutSpace, getForkUrl, getGitFolder, isRemoteOf } from "../model/githubRepos.js";
 import { loadLists, loadRepo, readRoot } from "./worktrees.js";
 
 /** @typedef {import("../model/githubTypes.js").GithubPr} GithubPr */
 /** @typedef {import("./worktrees.js").WtRepo} WtRepo */
 /** @typedef {{ branch: string, repo: string, oid: string, isFork: boolean }} PrHead repo: where the branch lives, "owner/name" */
-// space: the open one in the folder, null: open one. unpushed: commits GitHub does not have. undo: takes back what was made.
-/** @typedef {{ folder: string, machine: string | null, space: string | null, kind: import("../model/githubRepos.js").StartPlaceKind, unpushed: number, undo: () => Promise<void> }} PrFolder */
+// space: the open one in the folder, null: open one. unpushed: commits GitHub does not have. fetchProblem: why the latest is missing. undo: takes back what was made.
+/** @typedef {{ folder: string, machine: string | null, space: string | null, kind: import("../model/githubRepos.js").StartPlaceKind, unpushed: number, fetchProblem: string | null, undo: () => Promise<void> }} PrFolder */
 
 // A fetch, or a big repo's checkout, can take minutes.
 const SLOW_MS = 600_000;
@@ -22,9 +24,9 @@ const HEAD_FIELDS = "headRefName,headRefOid,headRepository,headRepositoryOwner,i
 const CLAIM_FOLDER = 'mkdir -p "$1" || exit 2; shift; for p; do mkdir "$p" 2>/dev/null && { printf %s "$p"; exit 0; }; done; echo "no free folder for it in Herdr\'s worktrees folder" >&2; exit 1';
 const NO_COMMIT = "0".repeat(40);
 
-/** @param {{ repo: WtRepo, args: string[], cwd?: string }} params No remote asks for a password: there is nowhere to type it. */
-const git = async ({ repo, args, cwd = repo.main }) => {
-  const r = await exec("env", ["GIT_TERMINAL_PROMPT=0", "LC_ALL=C", "git", ...args], { cwd, on: repo.on, timeout: SLOW_MS });
+/** @param {{ repo: WtRepo, args: string[], cwd?: string, timeout?: number }} params No remote asks for a password: there is nowhere to type it. */
+const git = async ({ repo, args, cwd = repo.main, timeout = SLOW_MS }) => {
+  const r = await exec("env", ["GIT_TERMINAL_PROMPT=0", "LC_ALL=C", "git", ...args], { cwd, on: repo.on, timeout });
   return { code: Number(r.code), out: String(r.stdout ?? "").trim(), err: String(r.stderr ?? "").trim() };
 };
 
@@ -173,8 +175,68 @@ export const preparePrFolder = async ({ pr, repo: known }) => {
   if (!repo) throw new Error(`open a space in ${name} first`);
   const { checkouts } = await loadLists(repo);
   const found = getBranchCheckout({ checkouts, branch: head.branch, main: repo.main, machine: repo.on, spaces });
-  if (!found) return { ...await makeWorktree({ repo, head }), machine: repo.on, space: null, kind: "made" };
+  if (!found) return { ...await makeWorktree({ repo, head }), machine: repo.on, space: null, kind: "made", fetchProblem: null };
   await checkTracking({ repo, head });
   const kind = found.isMain ? "main" : found.space ? "open" : "existing";
-  return { folder: found.folder, machine: repo.on, space: found.space, kind, unpushed: 0, undo: async () => {} };
+  return { folder: found.folder, machine: repo.on, space: found.space, kind, unpushed: 0, fetchProblem: null, undo: async () => {} };
+};
+
+// ── Reviews ──
+
+// A review only waits for the latest code this long.
+const REVIEW_FETCH_MS = 120_000;
+// Another git at work in the repo (a second review's fetch): wait for it.
+const LOCKED = /\.lock'?: File exists|cannot lock ref|unable to update local ref|another git process/i;
+const LOCK_TRIES = 40;
+const LOCK_WAIT_MS = 500;
+
+/** @param {Parameters<typeof git>[0] & { cx: any }} params tried again while another git holds the repo's lock */
+const gitWhenFree = async ({ cx, ...params }) => {
+  for (let tries = 1; ; tries += 1) {
+    const r = await git(params);
+    if (r.code === 0 || tries >= LOCK_TRIES || !LOCKED.test(r.err)) return r;
+    await cx.sleep(LOCK_WAIT_MS);
+  }
+};
+
+/** @param {WtRepo} repo origin's default branch; null when neither git nor origin says */
+const readDefaultBranch = async (repo) => {
+  const known = await git({ repo, args: ["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"] });
+  if (known.code === 0) return known.out.replace("refs/remotes/origin/", "");
+  const asked = await git({ repo, args: ["ls-remote", "--symref", "origin", "HEAD"] });
+  return /^ref: refs\/heads\/(\S+)\s+HEAD$/m.exec(asked.out)?.[1] ?? null;
+};
+
+// The latest of origin and the PR's head, with no local branch for it. Then the checkout's files, only
+// on the default branch with nothing changed in it; git refuses a branch that split from origin's.
+/** @param {{ repo: WtRepo, folder: string, number: number, cx: any }} params @returns {Promise<string | null>} why the fetch failed */
+const fetchLatest = async ({ repo, folder, number, cx }) => {
+  try {
+    for (const what of [[], [`refs/pull/${number}/head`]]) {
+      const r = await gitWhenFree({ repo, cx, args: ["fetch", "--quiet", "origin", ...what], timeout: REVIEW_FETCH_MS });
+      if (r.code !== 0) return getReason(r.err);
+    }
+  } catch (error) {
+    return toMessage(error);
+  }
+  const branch = await readDefaultBranch(repo);
+  const on = await git({ repo, cwd: folder, args: ["symbolic-ref", "--quiet", "HEAD"] });
+  if (!branch || on.out !== `refs/heads/${branch}`) return null;
+  const status = await git({ repo, cwd: folder, args: ["--no-optional-locks", "status", "--porcelain"] });
+  if (status.code !== 0 || status.out !== "") return null;
+  await gitWhenFree({ repo, cwd: folder, cx, args: ["-c", "merge.autoStash=false", "merge", "--quiet", "--ff-only", `refs/remotes/origin/${branch}`] });
+  return null;
+};
+
+/** @param {{ pr: GithubPr, repo: import("../model/githubRepos.js").GithubRepo, cx: any }} params @returns {Promise<PrFolder>} */
+export const prepareReviewFolder = async ({ pr, repo: known, cx }) => {
+  const at = getGitFolder({ repo: known, branch: null });
+  const repo = at ? await loadRepo({ folder: at.folder, on: at.machine }) : null;
+  if (!repo) throw new Error(`open a space in ${known.repo} first`);
+  const { checkouts } = await loadLists(repo);
+  const main = checkouts.find((c) => c.path === repo.main);
+  if (!main) throw new Error(`${known.name} has no main checkout`);
+  const fetchProblem = await fetchLatest({ repo, folder: main.path, number: pr.number, cx });
+  const space = getCheckoutSpace({ checkouts, path: main.path, machine: repo.on, spaces: known.spaces });
+  return { folder: main.path, machine: repo.on, space, kind: "review", unpushed: 0, fetchProblem, undo: async () => {} };
 };

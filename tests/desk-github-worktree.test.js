@@ -29,7 +29,7 @@ const NAMES = "agents appHome checking closeOverlay focused hc home keys layout 
 const OWN = { home: "() => globalThis.__wt.home", appHome: '() => "/app"', checking: "() => false", readTextFile: "async () => null" };
 const HERDR = `export const exec = (...a) => globalThis.__wt.exec(...a);${NAMES.map((n) => `export const ${n} = ${OWN[n] ?? "() => null"};`).join("")}`;
 registerHooks({ resolve: (s, c, next) => (s === "herdr" ? { url: `data:text/javascript,${encodeURIComponent(HERDR)}`, shortCircuit: true } : next(s, c)) });
-const { preparePrFolder } = await import("../gh44-omnia/mods/gh44-desk/io/githubWorktree.js");
+const { preparePrFolder, prepareReviewFolder } = await import("../gh44-omnia/mods/gh44-desk/io/githubWorktree.js");
 
 let made = 0;
 // origin o/shop with main and feat/x, a fork ann/shop with fix/y, and the person's clone of origin on main.
@@ -72,7 +72,14 @@ const setUp = () => {
     trees: git(main, "worktree", "list"), config: git(main, "config", "--local", "--list"),
     folders: existsSync(join(state.home, ".herdr/worktrees/shop")) ? readdirSync(join(state.home, ".herdr/worktrees/shop")) : [],
   });
-  return { origin, fork, dev, main, x, y, commit, prepare, look };
+  // Someone else's PR 7 from feat/x: the agent only reads.
+  git(origin, "update-ref", "refs/pull/7/head", x);
+  const cx = { sleep: () => new Promise((r) => setTimeout(r, 5)) };
+  const review = ({ number = 7, spaces = [{ id: "s1", folder: main, machine: null, branch: "main", isLinked: false }] } = {}) => (
+    prepareReviewFolder({ pr: { number, url: `https://github.com/o/shop/pull/${number}` }, repo: { repo: "o/shop", name: "shop", at: { folder: main, machine: null }, spaces }, cx }));
+  // The default branch moves on at origin.
+  const moveOn = () => { git(dev, "checkout", "-q", "-B", "tmp", "origin/main"); return commit("main", `new-${made}`); };
+  return { origin, fork, dev, main, x, y, commit, prepare, look, review, moveOn };
 };
 const pushFrom = (folder) => {
   writeFileSync(join(folder, "agent"), "agent");
@@ -219,4 +226,62 @@ test("a branch name is an argument of its own, never part of a shell script; one
   state.calls = [];
   await assert.rejects(c.prepare({ branch: "--force" }), /can't take its branch name/);
   assert.deepEqual(state.calls.map(([cmd]) => cmd), ["gh"]);
+});
+
+test("a review runs in the main checkout with the latest: no worktree, no branch, the PR's head at hand", async () => {
+  const c = setUp();
+  const latest = c.moveOn();
+  const before = c.look();
+  const place = await c.review();
+  assert.deepEqual([place.kind, place.folder, place.space, place.fetchProblem], ["review", c.main, "s1", null]);
+  assert.equal(git(c.main, "rev-parse", "HEAD"), latest);
+  assert.equal(git(c.main, "cat-file", "-t", c.x), "commit");
+  const after = c.look();
+  assert.deepEqual([after.head, after.status, after.folders, after.config], [before.head, "", [], before.config]);
+  assert.equal(after.refs, `refs/heads/main ${latest}`);
+  assert.equal((await c.review({ spaces: [] })).space, null, "no space on it: one opens");
+});
+
+test("a review leaves a main checkout alone that has changes, another branch or its own commits", async () => {
+  for (const change of [
+    (m) => writeFileSync(join(m, "a"), "changed"),
+    (m) => writeFileSync(join(m, "untracked"), "mine"),
+    (m) => git(m, "checkout", "-q", "-b", "other"),
+    (m) => git(m, "checkout", "-q", "--detach"),
+    (m) => git(m, "commit", "-q", "--allow-empty", "-m", "mine"),
+  ]) {
+    const c = setUp();
+    c.moveOn();
+    change(c.main);
+    const before = c.look();
+    const place = await c.review();
+    assert.equal(place.fetchProblem, null);
+    assert.deepEqual(c.look(), before);
+    assert.equal(git(c.main, "rev-parse", "origin/main"), git(c.origin, "rev-parse", "main"), "fetched all the same");
+  }
+});
+
+test("a review whose fetch fails starts anyway and says why", async () => {
+  const c = setUp();
+  state.fail = (a) => a.includes("fetch");
+  const place = await c.review();
+  state.fail = null;
+  assert.deepEqual([place.folder, place.fetchProblem], [c.main, "disk full"]);
+});
+
+test("reviews at once in one repo all get the latest; a held lock is waited for", async () => {
+  const c = setUp();
+  const latest = c.moveOn();
+  for (const n of [8, 9, 10]) git(c.origin, "update-ref", `refs/pull/${n}/head`, c.x);
+  const all = await Promise.all([7, 8, 9, 10].map((number) => c.review({ number })));
+  assert.deepEqual(all.map((p) => p.fetchProblem), [null, null, null, null]);
+  assert.equal(git(c.main, "rev-parse", "HEAD"), latest);
+  assert.equal(c.look().status, "");
+
+  const next = c.commit("main", "later");
+  const lock = join(c.main, ".git/refs/remotes/origin/main.lock");
+  writeFileSync(lock, "");
+  setTimeout(() => rmSync(lock), 150);
+  assert.equal((await c.review()).fetchProblem, null);
+  assert.equal(git(c.main, "rev-parse", "HEAD"), next);
 });

@@ -116,6 +116,14 @@ const readAgentFolders = () => keepForRun("githubAgentFolders", () => new Map(re
 
 export const readFolderRepos = () => getGithubRepos({ spaces: readSpaceFolders(), folders: [...readAgentFolders().values()].filter((f) => f !== null), places });
 
+// The GitHub repo an agent's folder is a linked worktree of; null in a main checkout, or outside one.
+/** @param {string} id @returns {string | null} */
+export const getWorktreeOf = (id) => {
+  const at = readAgentFolders().get(id);
+  const place = at ? getPlace(at) : null;
+  return place?.isLinked ? place.repo : null;
+};
+
 // What git said about a folder; undefined: not asked yet.
 /** @param {import("../model/githubRepos.js").FolderAt} at @returns {import("../model/githubRepos.js").RepoPlace | undefined} */
 export const getPlace = (at) => places[getPlaceKey(at)];

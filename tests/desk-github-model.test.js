@@ -87,12 +87,14 @@ test("the button goes to the agent, runs the skill or opens the page", () => {
   assert.equal(row(byNumber(1279)).action.kind, "open");
 });
 
-test("an agent is on a PR by its label, else by its branch in the PR's repo", () => {
+test("an agent is on a PR by its label, else by its branch in a worktree of the PR's repo", () => {
   const pr = byNumber(1284);
-  const member = { id: "t1", name: "a", state: "working", since: null, space: "s1", branch: pr.branch, labels: {} };
-  const find = (members) => getPrAgent({ pr, repoSpaces: ["s1"], members })?.id ?? null;
+  const member = { id: "t1", name: "a", state: "working", since: null, space: "s1", branch: pr.branch, worktreeOf: REPO, labels: {} };
+  const find = (members) => getPrAgent({ pr, repo: REPO, members })?.id ?? null;
   assert.equal(find([member]), "t1");
-  assert.equal(find([{ ...member, space: "s2" }]), null);
+  assert.equal(find([{ ...member, worktreeOf: "o/other" }]), null);
+  assert.equal(find([{ ...member, worktreeOf: null }]), null, "in the main checkout");
+  assert.equal(find([{ ...member, worktreeOf: null, labels: { "link.pr": pr.url } }]), "t1");
   assert.equal(find([{ ...member, labels: { "link.pr": byNumber(1277).url } }]), null);
   assert.equal(find([{ ...member, space: "s2", branch: null, labels: { "link.pr": `${pr.url}/` } }]), "t1");
   assert.equal(find([{ ...member, labels: { "link.pr": "none" } }]), "t1");
@@ -271,6 +273,8 @@ test("the toast says where the agent runs, and names the main checkout", () => {
   const text = (kind, unpushed = 0) => getStartedText({ kind, skill: "s", number: 7, branch: "b", unpushed });
   assert.match(text("main"), /main checkout, which has b checked out/);
   assert.match(text("made"), /new worktree/);
+  assert.doesNotMatch(text("review"), /old/);
+  assert.match(getStartedText({ kind: "review", skill: "s", number: 7, branch: "b", unpushed: 0, fetchProblem: "no network" }), /main checkout\. The code may be old.*no network/);
   assert.match(text("made", 2), /b has 2 commits GitHub does not have/);
 });
 

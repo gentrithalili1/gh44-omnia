@@ -21,12 +21,12 @@ const make = () => { const el = { kids: [], calls: {}, on: {} };
     if (k in t || typeof k === "symbol" || k === "then") return t[k];
     return (...a) => {
       if (k === "when") { if (a[0]) return a[1](self) ?? self; return self; }
-      if (k === "child" || k === "content") t.kids.push(a[0]); else if (k === "children") t.kids.push(...a[0]);
+      if (k === "child" || k === "content" || k === "trigger") t.kids.push(a[0]); else if (k === "children") t.kids.push(...a[0]);
       else if (k === "on_action") t.on["action:" + a[0]] = a[1]; else if (k === "on_mouse_down") t.on.on_mouse_down = a[1];
       else if (k.startsWith("on_")) t.on[k] = a[0]; else t.calls[k] = a;
       return self; }; } }); return self; };
 export const div = make; export const svg = make; export const image = make; export const v_flex = make; export const h_flex = make; export class View {}
-export const Input = { new: (s) => make().input(s) }; export const Textarea = Input; export const Popup = { new: (id, trigger) => make().id(id).child(trigger) };
+export const Input = { new: (s) => make().input(s) }; export const Textarea = Input; export const HoverCard = { new: () => make() }; export const Popup = { new: (id, trigger) => make().id(id).child(trigger) };
 export const InputState = { new: ({ value = "" } = {}) => { const on = {}; let v = value; const s = { value: () => v, on: (e, f) => { on[e] = f; }, fire: (e) => on[e]?.({}, h.cx),
   set_value: (n) => { v = n; }, focus: () => { const old = h.focus; h.focus = s; if (old !== s) { old?.fire?.("blur"); s.fire("focus"); } }, blur: () => {}, set_selected_range: (r) => { s.range = r; } }; return s; } };
 export const TextareaState = InputState; export const ScrollHandle = { new: () => ({ at: null, scroll_to_item(i) { this.at = i; } }) };

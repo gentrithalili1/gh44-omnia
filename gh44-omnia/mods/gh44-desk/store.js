@@ -128,6 +128,22 @@ export const STORE = {
   // Slice 7.2: macOS Reduce motion as the last copy read it, so a copy (an overlay) starts with it
   // before its own read answers: boolean
   reducedMotion: { key: "omnia.desk.reducedMotion", initial: false },
+  // The GitHub panel tab (io/github.js). Its saved sets are gh44-omnia's (omnia.savedFilters).
+  // The repo picked in its head and the active space then; another active space drops it: { repo, space } | null
+  githubRepo: { key: "omnia.desk.githubRepo", initial: /** @type {unknown} */ (null) },
+  // Scope and filters by repo ("owner/name"): model/githubFilters.js GithubFilters
+  githubFilters: { key: "omnia.desk.githubFilters", initial: /** @type {Record<string, unknown>} */ ({}) },
+  // The search bar's text and the repo it was typed for
+  githubText: { key: "omnia.desk.githubText", initial: { repo: "", text: "" } },
+  // Folded groups by id (model/githubList.js GITHUB_GROUPS)
+  githubFold: { key: "omnia.desk.githubFold", initial: /** @type {Record<string, boolean>} */ ({ wait: true, draft: true }) },
+  // What each PR type runs, changed ones only: { [type id]: a skill | "open" }; demo mode's apart
+  githubSkills: { key: "omnia.desk.githubSkills", initial: /** @type {Record<string, string>} */ ({}) },
+  githubSkillsDemo: { key: "omnia.desk.githubSkillsDemo", initial: /** @type {Record<string, string>} */ ({}) },
+  // Demo mode's saved sets, null for the comp's
+  githubSetsDemo: { key: "omnia.desk.githubSetsDemo", initial: /** @type {Record<string, unknown> | null} */ (null) },
+  // Bumped when gh answered or a start moved on (io/githubLoad.js keeps the data), so every copy draws again
+  githubRev: { key: "omnia.desk.githubRev", initial: 0 },
 };
 
 export const STORE_NAMES = Object.keys(STORE);

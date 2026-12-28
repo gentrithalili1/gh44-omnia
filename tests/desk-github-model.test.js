@@ -1,0 +1,216 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { GITHUB_SITUATIONS, getGithubSituation } from "../gh44-omnia/mods/gh44-omnia/settings.js";
+import { ROLES } from "../gh44-omnia/mods/gh44-desk/model/tokens.js";
+import {
+  GITHUB_TYPES, OPEN_CHOICE, getChoiceOptions, getGithubTypeId, getTypeChoice, setTypeChoice,
+} from "../gh44-omnia/mods/gh44-desk/model/githubTypes.js";
+import { GITHUB_GROUPS, formatElapsed, getGithubGroups, getGithubRow, getPrAgent } from "../gh44-omnia/mods/gh44-desk/model/githubList.js";
+import {
+  DESK_GITHUB_DEFAULTS, clearFilters, getGithubChips, getGithubFilterDefs, getGithubListQuery, getGithubSets, getMarkedWords, getRepoFilters, getShownPrs, isGithubQuery,
+  isNarrowed, isTextMatch, pickFilter, pickScope, toGithubFilters,
+} from "../gh44-omnia/mods/gh44-desk/model/githubFilters.js";
+import { getAgentDetails, getStatusDetails } from "../gh44-omnia/mods/gh44-desk/model/githubDetails.js";
+import { getGithubRepos, getPlaceKey, getRepoOptions, getRepoPick, getRunPlace, getShownRepo } from "../gh44-omnia/mods/gh44-desk/model/githubRepos.js";
+import { getGithubFailure, getNeedsQuery, getRetryMs, getSearchDocument, withThreads } from "../gh44-omnia/mods/gh44-desk/model/githubQuery.js";
+import { DEMO_LOGIN, DEMO_SAVED_SETS, DEMO_TEAMS, getDemoPrs, searchDemoPrs } from "../gh44-omnia/mods/gh44-desk/model/githubDemo.js";
+
+const NOW = Date.parse("2026-12-28T10:00:00Z");
+const REPO = "orbit-labs/storefront";
+const TEAMS = DEMO_TEAMS.filter((t) => t.isMine).map((t) => t.value);
+const PRS = getDemoPrs({ repo: REPO, now: NOW });
+const byNumber = (n) => PRS.find((p) => p.number === n);
+const BUSY = { id: "t71", name: "promo fix", state: "working", since: NOW - 12 * 60_000, space: "s1" };
+const row = (pr, rest = {}) => getGithubRow({ pr, login: DEMO_LOGIN, teams: TEAMS, agent: null, savedSkills: {}, skills: null, isStarting: false, now: NOW, ...rest });
+const words = (r) => r.reason.map((p) => p.text).join(" · ");
+const rows = () => PRS.map((pr) => row(pr, pr.number === 1284 ? { agent: BUSY } : {}));
+
+test("the ten types are gh44-omnia's, with icons and color roles that exist", () => {
+  assert.deepEqual(GITHUB_TYPES.map((t) => t.id), GITHUB_SITUATIONS.map((s) => s.id));
+  for (const t of GITHUB_TYPES) {
+    assert.ok(existsSync(new URL(`../gh44-omnia/mods/gh44-desk/ui/icons/${t.icon}.svg`, import.meta.url)), t.icon);
+    assert.ok(t.tone in ROLES, t.tone);
+  }
+});
+
+test("every PR gets the type gh44-omnia gives it", () => {
+  const base = byNumber(1276);
+  const variants = [
+    ...PRS, { ...base, isDraft: true, hasConflicts: true }, { ...base, decision: "APPROVED" }, { ...base, decision: "CHANGES_REQUESTED", ci: "failing" }, { ...base, threads: byNumber(1281).threads },
+    { ...byNumber(1283), threads: [] }, { ...byNumber(1283), threads: [], headCommittedAt: new Date(NOW).toISOString() },
+  ];
+  for (const pr of variants) for (const login of [DEMO_LOGIN, "theo-r", null]) assert.equal(getGithubTypeId({ pr, login }), getGithubSituation({ pr, login }), `#${pr.number} ${login}`);
+});
+
+test("a type runs its stored choice, else its default; the default is not stored", () => {
+  assert.equal(getTypeChoice({ saved: null, typeId: "myConflicts" }), "gh44-resolve-conflicts");
+  for (const typeId of ["myApproved", "myDraft", "myPullRequest", "othersReadyToApprove", "othersReplied"]) assert.equal(getTypeChoice({ saved: {}, typeId }), OPEN_CHOICE);
+  const saved = setTypeChoice({ saved: {}, typeId: "myConflicts", choice: OPEN_CHOICE });
+  assert.deepEqual(saved, { myConflicts: OPEN_CHOICE });
+  assert.deepEqual(setTypeChoice({ saved, typeId: "myConflicts", choice: "gh44-resolve-conflicts" }), {});
+  assert.deepEqual(getChoiceOptions({ skills: [{ name: "a" }], choice: "gone" }).map((o) => o.value), [OPEN_CHOICE, "gone", "a"]);
+});
+
+test("the sample PRs fall into the comp's groups, in its order", () => {
+  const groups = getGithubGroups({ rows: rows(), sort: "newest", fold: { wait: true }, isNarrowed: false });
+  assert.deepEqual(groups.map((g) => g.id), GITHUB_GROUPS.map((g) => g.id));
+  const numbers = Object.fromEntries(groups.map((g) => [g.id, g.rows.map((r) => r.number)]));
+  assert.deepEqual(numbers.needs, [1277, 1281, 1279, 1287, 1283, 1291, 1288]);
+  assert.deepEqual([numbers.agent, numbers.draft], [[1284], [1269]]);
+  assert.deepEqual([...numbers.team].sort(), [1272, 1286]);
+  assert.equal(groups.find((g) => g.id === "wait").isFolded, true);
+  assert.equal(getGithubGroups({ rows: rows(), sort: "newest", fold: { wait: true }, isNarrowed: true }).some((g) => g.isFolded), false);
+});
+
+test("a row says why in one line", () => {
+  assert.equal(words(row(byNumber(1277))), "Conflicts · 4d");
+  assert.equal(words(row(byNumber(1279))), "Ready to merge · 1d");
+  assert.equal(words(row(byNumber(1283))), "theo-r replied · 2d");
+  assert.equal(words(row(byNumber(1276))), "Waiting for theo-r · 4d");
+  assert.equal(words(row(byNumber(1284), { agent: BUSY })), "promo fix · working 12m");
+  assert.equal(row({ ...byNumber(1279), ci: "pending" }).group, "wait");
+  assert.equal(formatElapsed(0), "1m");
+});
+
+test("the button goes to the agent, runs the skill or opens the page", () => {
+  const pr = byNumber(1277);
+  assert.equal(row(pr).action.kind, "run");
+  assert.equal(row(pr).action.skill, "gh44-resolve-conflicts");
+  assert.equal(row(pr, { isStarting: true }).action.kind, "starting");
+  assert.equal(row(pr, { skills: ["other"] }).action.kind, "open");
+  assert.equal(row(pr, { agent: BUSY }).action.kind, "agent");
+  assert.equal(row(pr, { agent: { ...BUSY, state: "done" } }).action.kind, "run");
+  assert.equal(row(byNumber(1279)).action.kind, "open");
+});
+
+test("an agent is on a PR by its label, else by its branch in the PR's repo", () => {
+  const pr = byNumber(1284);
+  const member = { id: "t1", name: "a", state: "working", since: null, space: "s1", branch: pr.branch, labels: {} };
+  const find = (members) => getPrAgent({ pr, repoSpaces: ["s1"], members })?.id ?? null;
+  assert.equal(find([member]), "t1");
+  assert.equal(find([{ ...member, space: "s2" }]), null);
+  assert.equal(find([{ ...member, labels: { "link.pr": byNumber(1277).url } }]), null);
+  assert.equal(find([{ ...member, space: "s2", branch: null, labels: { "link.pr": `${pr.url}/` } }]), "t1");
+  assert.equal(find([{ ...member, labels: { "link.pr": "none" } }]), "t1");
+  assert.equal(find([{ ...member, state: "idle" }, { ...member, id: "t2", state: "needs" }]), "t2");
+});
+
+test("filters start at Pull requests, are kept per repo and survive junk", () => {
+  assert.equal(DESK_GITHUB_DEFAULTS.scope, "all");
+  assert.deepEqual(toGithubFilters({ scope: "x", authors: "y", sort: 3 }), DESK_GITHUB_DEFAULTS);
+  assert.deepEqual(getRepoFilters({ stored: { [REPO]: { scope: "mine" } }, repo: "other/repo" }), DESK_GITHUB_DEFAULTS);
+  let f = pickFilter({ filters: DESK_GITHUB_DEFAULTS, field: "authors", value: "theo-r" });
+  assert.equal(isNarrowed({ filters: f, text: "" }), true);
+  f = pickFilter({ filters: { ...f, scope: "mine" }, field: "checks", value: "failing" });
+  assert.deepEqual(clearFilters(f), { ...DESK_GITHUB_DEFAULTS, scope: "mine" });
+  assert.equal(isNarrowed({ filters: clearFilters(f), text: " " }), false);
+  assert.deepEqual(pickFilter({ filters: f, field: "authors", value: "theo-r" }).authors, []);
+});
+
+test("chips name the picked values, any of n for many", () => {
+  const filters = { ...DESK_GITHUB_DEFAULTS, authors: ["theo-r"], labels: ["cart", "bug", "search"] };
+  const defs = getGithubFilterDefs({ prs: PRS, filters, users: [], labels: [], teams: DEMO_TEAMS });
+  const chips = getGithubChips({ defs, filters });
+  assert.deepEqual(chips.map((c) => c.field), ["authors", "labels"]);
+  assert.match(JSON.stringify(chips[0]), /theo-r/);
+  assert.match(JSON.stringify(chips[1]), /any of 3/);
+});
+
+test("a saved set is found when its filters are on, and a scope leaves it", () => {
+  const [set] = getGithubSets({ saved: DEMO_SAVED_SETS, filters: DESK_GITHUB_DEFAULTS }).sets;
+  assert.equal(getGithubSets({ saved: DEMO_SAVED_SETS, filters: set.filters }).active?.id, set.id);
+  assert.deepEqual(pickScope({ filters: set.filters, scope: "mine", hasActiveSet: true }), { ...DESK_GITHUB_DEFAULTS, scope: "mine" });
+  assert.equal(pickScope({ filters: set.filters, scope: "mine", hasActiveSet: false }).labels.length, 1);
+});
+
+test("search reads titles and numbers; a pasted query goes to GitHub as it is", () => {
+  const found = (text) => PRS.filter((pr) => isTextMatch({ pr, text })).map((p) => p.number).sort();
+  assert.deepEqual(found("#1284"), [1284]);
+  assert.deepEqual(found("CART drawer"), [1279]);
+  assert.deepEqual(found("#cart"), []);
+  assert.equal(isGithubQuery("is:pr author:theo-r"), true);
+  assert.deepEqual(getMarkedWords("is:pr author:theo-r"), []);
+  const params = { repo: REPO, filters: DESK_GITHUB_DEFAULTS };
+  assert.doesNotMatch(getGithubListQuery({ ...params, text: "cart", isComplete: true }), /cart/);
+  assert.match(getGithubListQuery({ ...params, text: "cart", isComplete: false }), /cart/);
+  assert.match(getGithubListQuery({ ...params, text: "is:pr author:theo-r", isComplete: true }), /author:theo-r/);
+});
+
+test("Smallest sorts by changed lines", () => {
+  const shown = getShownPrs({ prs: PRS, filters: { ...DESK_GITHUB_DEFAULTS, sort: "small" }, text: "", isTextInQuery: false });
+  assert.equal(shown[0].number, 1290);
+});
+
+test("demo filters answer as GitHub's search would", () => {
+  const search = (change) => searchDemoPrs({ repo: REPO, filters: { ...DESK_GITHUB_DEFAULTS, ...change }, text: "", now: NOW }).map((p) => p.number).sort();
+  assert.equal(search({}).length, PRS.length);
+  assert.deepEqual(search({ checks: "failing", scope: "mine" }), [1284]);
+  assert.deepEqual(search({ scope: "review", teams: [TEAMS[0]], labels: ["ready-for-review"] }), [1272, 1286]);
+  assert.deepEqual(searchDemoPrs({ repo: "orbit-labs/payments-api", filters: DESK_GITHUB_DEFAULTS, text: "", now: NOW }), []);
+});
+
+test("the details list what the data gives and leave out the rest", () => {
+  const status = (pr) => Object.fromEntries(getStatusDetails({ pr, now: NOW }).map((d) => [d.label, d.parts.map((p) => p.text).join(" ")]));
+  const failing = status(byNumber(1284));
+  assert.equal(failing.Checks, "failing · e2e / checkout");
+  assert.equal(failing.Size, "+44 −6");
+  assert.equal("Threads" in failing, false);
+  assert.equal(status(byNumber(1281)).Threads, "3 open");
+  assert.equal(status(byNumber(1277)).Merge, "conflicts");
+  assert.deepEqual(getAgentDetails({ agent: null, worktree: null, now: NOW }), []);
+  assert.deepEqual(getAgentDetails({ agent: BUSY, worktree: "/w", now: NOW }).map((d) => d.label), ["Status", "Tab", "Worktree"]);
+});
+
+const SPACES = [
+  { id: "s1", folder: "/code/shop", machine: null, branch: "main" },
+  { id: "s2", folder: "/wt/promo", machine: null, branch: "fix/promo" },
+  { id: "s3", folder: "/code/notes", machine: null, branch: null },
+  { id: "s4", folder: "/code/api", machine: null, branch: "main" },
+];
+const PLACES = {
+  [getPlaceKey(SPACES[0])]: { repo: "o/shop", common: "/code/shop/.git", isLinked: false },
+  [getPlaceKey(SPACES[1])]: { repo: "o/shop", common: "/code/shop/.git", isLinked: true },
+  [getPlaceKey(SPACES[2])]: { repo: null, common: null, isLinked: false },
+  [getPlaceKey(SPACES[3])]: { repo: "o/api", common: "/code/api/.git", isLinked: false },
+};
+const REPOS = getGithubRepos({ spaces: SPACES, places: PLACES });
+
+test("the panel shows the active space's repo; a pick holds until the space changes", () => {
+  assert.deepEqual(REPOS.map((r) => r.repo), ["o/shop", "o/api"]);
+  const shown = (pick, activeSpace) => getShownRepo({ repos: REPOS, pick, activeSpace })?.repo ?? null;
+  assert.equal(shown(null, "s2"), "o/shop");
+  assert.equal(shown(null, "s3"), null);
+  assert.equal(shown({ repo: "o/api", space: "s1" }, "s1"), "o/api");
+  assert.equal(shown({ repo: "o/api", space: "s1" }, "s2"), "o/shop");
+  assert.equal(getRepoPick({ pick: "junk", activeSpace: "s1" }), null);
+  assert.deepEqual(getRepoOptions({ repos: REPOS, shown: REPOS[0], activeSpace: "s4" }).map((o) => [o.value, o.isActiveSpace, o.isShown]), [["o/api", true, false], ["o/shop", false, true]]);
+});
+
+test("a PR's agent starts in its own worktree, else in the main checkout", () => {
+  const place = (branch, spaces = REPOS[0].spaces) => getRunPlace({ repo: { ...REPOS[0], spaces }, branch, activeSpace: "s2" });
+  assert.deepEqual(place("fix/promo"), { space: "s2", folder: "/wt/promo", machine: null, isOwnWorktree: true });
+  assert.equal(place("other").space, "s1");
+  assert.deepEqual(place("other", [REPOS[0].spaces[1]]), { space: "s2", folder: "/code/shop", machine: null, isOwnWorktree: false });
+  assert.equal(place("other", []), null);
+});
+
+test("gh failures get a reason, and wait longer each time", () => {
+  const reason = (text, isThrown) => getGithubFailure({ text, isThrown }).reason;
+  assert.equal(reason("API rate limit exceeded"), "rateLimit");
+  assert.equal(reason("To get started with GitHub CLI, please run:  gh auth login"), "auth");
+  assert.equal(reason("No such file or directory", true), "missing");
+  assert.equal(reason("HTTP 502"), "failed");
+  assert.deepEqual([1, 2, 9].map((failures) => getRetryMs({ reason: "failed", failures })), [5_000, 10_000, 120_000]);
+  assert.ok(getRetryMs({ reason: "rateLimit", failures: 1 }) > 120_000);
+});
+
+test("the list query leaves comments out; the second query's threads join it", () => {
+  assert.doesNotMatch(getSearchDocument({ hasComments: false }), /comments/);
+  assert.match(getSearchDocument({ hasComments: true }), /recent: comments/);
+  assert.match(getNeedsQuery("o/r"), /^repo:o\/r is:pr is:open \(author:@me OR/);
+  const bare = PRS.map((pr) => ({ ...pr, threads: [] }));
+  const merged = withThreads({ prs: bare, detailed: [byNumber(1281)] });
+  assert.equal(merged.find((p) => p.number === 1281).threads.length, 3);
+  assert.equal(merged.find((p) => p.number === 1283).threads.length, 0);
+});

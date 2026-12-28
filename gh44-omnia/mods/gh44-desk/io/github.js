@@ -1,0 +1,346 @@
+// The GitHub panel tab: what its views read and call (docs/redesign/comps/github-tab.html). Loads
+// are io/githubLoad.js, starts io/githubRun.js, rules model/github*.js. Thin.
+//
+// Start it once, in the always-shown tab row: startGithubWatch({ cx }).
+// Read (in render; cheap, kept for the run):
+//   readGithub()                the panel: GithubView below
+//   readGithubDetails(id)       one PR's dialog: { row, repo, typeLabel, status, agent, choice, options } | null (id: a row's id)
+//   readGithubTypes()           Settings: each PR type with its choice and the picker's options
+//   readNeedsCount()            the number on the icon (the watch writes it to panelCounts.github)
+// Act:
+//   refreshGithub()  pickGithubRepo(repo)  setGithubText(text)  toggleGithubGroup(id)
+//   pickGithubScope(scope)  pickGithubFilter({ field, value })  clearGithubFilter(field)  clearGithubFilters()
+//   saveGithubSet(name)  useGithubSet(id)  removeGithubSet(id)
+//   setGithubChoice({ typeId, choice })  requestGithubSkills()
+//   runGithubAction({ id, cx })  openGithubUrl({ url, cx })
+import { shared, setShared, spaces } from "herdr";
+import { SAVED_FILTERS_STORE, removeFilterSet, saveFilterSet } from "../lib/omnia/saved-filters.js";
+import { GITHUB_URL } from "../lib/omnia/github.js";
+import { toRecord } from "../lib/omnia/guards.js";
+import {
+  GITHUB_SCOPES, clearFilter, clearFilters, countAllPicked, getGithubChips, getGithubFilterDefs, getGithubSets, getMarkedWords, getRepoFilters, getShownPrs, isGithubQuery,
+  isNarrowed, pickFilter, pickScope,
+} from "../model/githubFilters.js";
+import { getGithubGroups, getGithubRow, getPrAgent } from "../model/githubList.js";
+import { GITHUB_TYPES, getChoiceOptions, getTypeChoice, setTypeChoice } from "../model/githubTypes.js";
+import { getAgentDetails, getStatusDetails } from "../model/githubDetails.js";
+import { getRepoOptions, getRepoPick, getShownRepo } from "../model/githubRepos.js";
+import { withThreads } from "../model/githubQuery.js";
+import { DEMO_GITHUB_REPOS, DEMO_LOGIN, DEMO_PR_AGENTS, DEMO_SAVED_SETS, DEMO_SKILLS, DEMO_TEAMS, getDemoPrs, searchDemoPrs } from "../model/githubDemo.js";
+import { isPanelTabOn } from "../model/panelTabs.js";
+import { getActiveTab, getTabSpace } from "../model/tabs.js";
+import {
+  forgetFresh, getGithubLogin, getListEntry, getNeedsEntry, getRepoMeta, getSkills, getTeams, isSpaceKnown, lookNow, markTyped, readSpaceRepos, requestSkills, startGithubLoads,
+} from "./githubLoad.js";
+import { isStarting, startPrAgent } from "./githubRun.js";
+import { readOpenPanelTab } from "./panel.js";
+import { readStore, writeStore } from "./shared.js";
+import { keepForRun } from "./runCache.js";
+import { putOnStage } from "./stage.js";
+import { readWorld, isDemo } from "./live.js";
+import { showToast } from "./toasts.js";
+
+/** @typedef {import("../model/githubTypes.js").GithubPr} GithubPr */
+/** @typedef {import("../model/githubTypes.js").GithubTypeId} GithubTypeId */
+/** @typedef {import("../model/githubList.js").GithubRow} GithubRow */
+/** @typedef {import("../model/githubRepos.js").GithubRepo} GithubRepo */
+// idle: nothing to load, reason "off" (its switch) or "noRepo" (no GitHub repo in the active space).
+// empty: the repo has no open PR. ready with no groups: nothing matches (isNarrowed), or none in the scope.
+// notConnected: reason "auth" (gh auth login) or "missing" (gh is not installed).
+// error: reason "rateLimit" or "failed", with gh's words. refreshError: the list stays, its refresh failed.
+/** @typedef {"idle" | "loading" | "ready" | "empty" | "notConnected" | "error"} GithubStatus */
+/**
+ * @typedef {{
+ *   status: GithubStatus, reason: string | null, message: string, isRefreshing: boolean, refreshError: { reason: string, message: string } | null,
+ *   repo: { repo: string, name: string, url: string, pullsUrl: string } | null, repos: ReturnType<typeof getRepoOptions>,
+ *   text: string, isPasted: boolean, markedWords: string[], isNarrowed: boolean,
+ *   scope: string, scopeLabel: string, scopes: { value: string, label: string }[], sets: { id: string, name: string, isActive: boolean }[], activeSet: { id: string, name: string } | null,
+ *   filters: import("../model/githubFilters.js").GithubFilters, filterDefs: import("../model/githubFilters.js").GithubFilterDef[], pickedCount: number,
+ *   chips: ReturnType<typeof getGithubChips>, groups: import("../model/githubList.js").GithubGroup[], shownCount: number, total: number, hasMore: boolean,
+ * }} GithubView
+ */
+
+const TAB = "github";
+
+// ── What is on screen ──
+
+// The space the person works in: the shown tab's, as the tab row counts it, else Herdr's.
+const readActiveSpace = () => {
+  if (!isDemo()) return /** @type {any[]} */ (spaces() ?? []).find((s) => s.active)?.id ?? null;
+  const tab = getActiveTab({ tabs: readStore("tabs"), active: readStore("active") });
+  return tab ? getTabSpace({ tab, members: readWorld().members, terminals: [] }) : null;
+};
+
+/** @returns {{ repos: GithubRepo[], shown: GithubRepo | null, activeSpace: string | null }} */
+const readRepos = () => keepForRun("githubRepos", () => {
+  const activeSpace = readActiveSpace();
+  // The comp's storefront is the active space's repo in demo mode.
+  const repos = isDemo()
+    ? DEMO_GITHUB_REPOS.map((r, i) => (i === 0 && activeSpace ? { ...r, spaces: [{ id: activeSpace, folder: r.main, machine: null, branch: null, isLinked: false }] } : r))
+    : readSpaceRepos();
+  const shown = getShownRepo({ repos, pick: readStore("githubRepo"), activeSpace });
+  return { repos, activeSpace, shown: shown ?? (isDemo() ? repos[0] : null) };
+});
+
+const isOn = () => isPanelTabOn({ settings: readStore("settings"), tab: TAB });
+
+/** @param {string} repo */
+const readFilters = (repo) => getRepoFilters({ stored: readStore("githubFilters"), repo });
+/** @param {string} repo */
+const readText = (repo) => {
+  const saved = toRecord(readStore("githubText"));
+  return saved.repo === repo && typeof saved.text === "string" ? saved.text : "";
+};
+const readSavedSets = () => (isDemo() ? readStore("githubSetsDemo") ?? DEMO_SAVED_SETS : shared(SAVED_FILTERS_STORE));
+/** @param {Record<string, unknown>} value */
+const writeSavedSets = (value) => (isDemo() ? writeStore({ name: "githubSetsDemo", value }) : setShared(SAVED_FILTERS_STORE, value));
+const choicesStore = () => (isDemo() ? "githubSkillsDemo" : "githubSkills");
+/** @param {GithubRepo | null} repo */
+const readSkillList = (repo) => (isDemo() ? DEMO_SKILLS : getSkills(repo));
+
+// ── Rows ──
+
+/** @param {{ prs: GithubPr[], repo: GithubRepo }} params @returns {GithubRow[]} */
+const toRows = ({ prs, repo }) => {
+  const { members } = readWorld();
+  const teams = (isDemo() ? DEMO_TEAMS : getTeams(repo.repo)).filter((t) => t.isMine).map((t) => t.value);
+  const login = isDemo() ? DEMO_LOGIN : getGithubLogin();
+  const savedSkills = readStore(choicesStore());
+  // Another machine's repo may have skills of its own this list lacks.
+  const skills = repo.machine ? null : readSkillList(repo)?.map((s) => s.name) ?? null;
+  const repoSpaces = repo.spaces.map((s) => s.id);
+  const now = Date.now();
+  return prs.map((pr) => {
+    const demoAgent = isDemo() ? members.find((m) => m.id === /** @type {Record<number, string>} */ (DEMO_PR_AGENTS)[pr.number]) : undefined;
+    const agent = getPrAgent({ pr, repoSpaces, members: demoAgent ? [{ ...demoAgent, labels: { "link.pr": pr.url } }] : members });
+    return getGithubRow({ pr, login, teams, agent, savedSkills, skills, isStarting: isStarting(pr.url), now });
+  });
+};
+
+// The PRs that may need me, whatever the filters; null while they are not loaded.
+/** @param {GithubRepo} repo */
+const readNeedsPrs = (repo) => (isDemo() ? getDemoPrs({ repo: repo.repo, now: Date.now() }) : getNeedsEntry(repo.repo)?.prs ?? null);
+
+export const readNeedsCount = () => {
+  const { shown } = readRepos();
+  const prs = shown && isOn() ? readNeedsPrs(shown) : null;
+  return shown && prs ? toRows({ prs, repo: shown }).filter((r) => r.group === "needs").length : 0;
+};
+
+/** @param {GithubRepo | null} repo */
+const readList = (repo) => {
+  /** @type {{ status: GithubStatus, reason: string | null, message: string, isRefreshing: boolean, refreshError: GithubView["refreshError"], prs: GithubPr[], total: number, hasMore: boolean, isTextInQuery: boolean }} */
+  const none = { status: "loading", reason: null, message: "", isRefreshing: false, refreshError: null, prs: [], total: 0, hasMore: false, isTextInQuery: false };
+  if (!isOn()) return { ...none, status: /** @type {const} */ ("idle"), reason: "off" };
+  if (!repo) return isSpaceKnown(readActiveSpace()) ? { ...none, status: /** @type {const} */ ("idle"), reason: "noRepo" } : none;
+  const search = { filters: readFilters(repo.repo), text: readText(repo.repo) };
+  if (isDemo()) {
+    const prs = searchDemoPrs({ repo: repo.repo, ...search, now: Date.now() });
+    return { ...none, status: /** @type {const} */ ("ready"), prs, total: prs.length, isTextInQuery: true };
+  }
+  const { entry, isTextInQuery, isLoading } = getListEntry({ repo: repo.repo, ...search });
+  const needs = getNeedsEntry(repo.repo);
+  const error = entry?.error ?? null;
+  if (error && !entry?.prs) {
+    const isDisconnected = error.reason === "auth" || error.reason === "missing";
+    return { ...none, ...error, status: isDisconnected ? /** @type {const} */ ("notConnected") : /** @type {const} */ ("error"), isRefreshing: isLoading };
+  }
+  // The first list waits for the second query, or a comment to answer would show a moment late.
+  if (!entry?.prs || !needs || (!needs.prs && !needs.error)) return none;
+  return {
+    ...none, status: /** @type {const} */ ("ready"), isRefreshing: isLoading, refreshError: error ?? needs.error,
+    prs: withThreads({ prs: entry.prs, detailed: needs.prs ?? [] }), total: entry.total, hasMore: entry.hasMore, isTextInQuery,
+  };
+};
+
+/** @returns {GithubView} */
+export const readGithub = () => keepForRun("github", () => {
+  const { repos, shown, activeSpace } = readRepos();
+  const name = shown?.repo ?? "";
+  const filters = readFilters(name);
+  const text = readText(name);
+  const { prs, isTextInQuery, ...list } = readList(shown);
+  const narrowed = isNarrowed({ filters, text });
+  const shownPrs = getShownPrs({ prs, filters, text, isTextInQuery });
+  const { sets, active } = getGithubSets({ saved: readSavedSets(), filters });
+  const meta = isDemo() ? { users: [], labels: [] } : getRepoMeta(name);
+  // The options come from every PR known here, so picking one author leaves the others to pick.
+  const known = shown ? [...prs, ...(readNeedsPrs(shown) ?? [])] : [];
+  const filterDefs = getGithubFilterDefs({ prs: known, filters, ...meta, teams: isDemo() ? DEMO_TEAMS : getTeams(name) });
+  const isEmpty = list.status === "ready" && prs.length === 0 && !narrowed && filters.scope === "all";
+  return {
+    ...list, status: isEmpty ? "empty" : list.status,
+    repo: shown ? { repo: name, name: shown.name, url: `${GITHUB_URL}/${name}`, pullsUrl: `${GITHUB_URL}/${name}/pulls` } : null,
+    repos: getRepoOptions({ repos, shown, activeSpace }),
+    text, isPasted: isGithubQuery(text), markedWords: getMarkedWords(text), isNarrowed: narrowed,
+    scope: filters.scope, scopeLabel: GITHUB_SCOPES.find((s) => s.value === filters.scope)?.label ?? "", scopes: GITHUB_SCOPES,
+    sets: sets.map((s) => ({ id: s.id, name: s.name, isActive: s.id === active?.id })), activeSet: active ? { id: active.id, name: active.name } : null,
+    filters, filterDefs, pickedCount: countAllPicked(filters), chips: getGithubChips({ defs: filterDefs, filters }),
+    groups: shown ? getGithubGroups({ rows: toRows({ prs: shownPrs, repo: shown }), sort: filters.sort, fold: toRecord(readStore("githubFold")), isNarrowed: narrowed }) : [],
+    shownCount: shownPrs.length,
+  };
+});
+
+// A PR's row by its id, folded, filtered out or not.
+/** @param {string} id */
+const findRow = (id) => {
+  const { shown } = readRepos();
+  if (!shown) return null;
+  const pr = [...readList(shown).prs, ...(readNeedsPrs(shown) ?? [])].find((p) => p.id === id);
+  return pr ? { row: toRows({ prs: [pr], repo: shown })[0], repo: shown } : null;
+};
+
+/** @param {{ typeId: GithubTypeId, repo: GithubRepo | null }} params */
+const readChoice = ({ typeId, repo }) => {
+  const choice = getTypeChoice({ saved: readStore(choicesStore()), typeId });
+  return { choice, options: getChoiceOptions({ skills: readSkillList(repo), choice }) };
+};
+
+/** @param {string} id */
+export const readGithubDetails = (id) => {
+  const found = findRow(id);
+  if (!found) return null;
+  const { row, repo } = found;
+  const now = Date.now();
+  const worktree = repo.spaces.find((s) => s.isLinked && s.branch === row.pr.branch)?.folder ?? null;
+  return {
+    row, repo: repo.name, typeLabel: row.typeLabel, status: getStatusDetails({ pr: row.pr, now }), agent: getAgentDetails({ agent: row.agent, worktree, now }),
+    ...readChoice({ typeId: row.typeId, repo }),
+  };
+};
+
+export const readGithubTypes = () => {
+  const { shown } = readRepos();
+  return GITHUB_TYPES.map((type) => ({ id: type.id, label: type.label, icon: type.icon, tone: type.tone, ...readChoice({ typeId: type.id, repo: shown }) }));
+};
+
+// ── Acts ──
+
+const readShownName = () => readRepos().shown?.repo ?? null;
+
+/** @param {(filters: import("../model/githubFilters.js").GithubFilters) => import("../model/githubFilters.js").GithubFilters} change */
+const changeFilters = (change) => {
+  const repo = readShownName();
+  if (!repo) return;
+  writeStore({ name: "githubFilters", value: { ...toRecord(readStore("githubFilters")), [repo]: change(readFilters(repo)) } });
+  lookNow();
+};
+
+// The refresh button and Try again.
+export const refreshGithub = () => {
+  const repo = readShownName();
+  if (repo && !isDemo()) forgetFresh({ repo });
+};
+
+// Shows another repo until the active space changes; the active space's own is no pick.
+/** @param {string} repo */
+export const pickGithubRepo = (repo) => {
+  const { repos, activeSpace } = readRepos();
+  const isActiveSpace = repos.find((r) => r.repo === repo)?.spaces.some((s) => s.id === activeSpace);
+  writeStore({ name: "githubRepo", value: isActiveSpace ? null : { repo, space: activeSpace } });
+  lookNow();
+};
+
+/** @param {string} text */
+export const setGithubText = (text) => {
+  const repo = readShownName();
+  if (!repo) return;
+  markTyped();
+  writeStore({ name: "githubText", value: { repo, text } });
+};
+
+/** @param {string} scope */
+export const pickGithubScope = (scope) => changeFilters((filters) => pickScope({ filters, scope, hasActiveSet: getGithubSets({ saved: readSavedSets(), filters }).active !== null }));
+/** @param {{ field: import("../model/githubFilters.js").GithubField, value: string }} params */
+export const pickGithubFilter = ({ field, value }) => changeFilters((filters) => pickFilter({ filters, field, value }));
+/** @param {import("../model/githubFilters.js").GithubField} field */
+export const clearGithubFilter = (field) => changeFilters((filters) => clearFilter({ filters, field }));
+// Every filter and the typed text, the scope kept.
+export const clearGithubFilters = () => {
+  setGithubText("");
+  changeFilters(clearFilters);
+};
+
+// The scope and filters under a name; the same name (any case) is replaced. false: no name given.
+/** @param {string} name */
+export const saveGithubSet = (name) => {
+  const repo = readShownName();
+  if (!repo || !name.trim()) return false;
+  writeSavedSets(saveFilterSet({ saved: readSavedSets(), tab: TAB, name, filters: readFilters(repo), id: `${Date.now()}` }));
+  return true;
+};
+/** @param {string} id */
+export const useGithubSet = (id) => changeFilters((filters) => getGithubSets({ saved: readSavedSets(), filters }).sets.find((s) => s.id === id)?.filters ?? filters);
+/** @param {string} id */
+export const removeGithubSet = (id) => writeSavedSets(removeFilterSet({ saved: readSavedSets(), tab: TAB, id }));
+
+/** @param {import("../model/githubList.js").GithubGroupId} id */
+export const toggleGithubGroup = (id) => {
+  const fold = toRecord(readStore("githubFold"));
+  writeStore({ name: "githubFold", value: { ...fold, [id]: fold[id] !== true } });
+};
+
+/** @param {{ typeId: GithubTypeId, choice: string }} params choice: a skill's name, or "open". */
+export const setGithubChoice = ({ typeId, choice }) => writeStore({ name: choicesStore(), value: setTypeChoice({ saved: readStore(choicesStore()), typeId, choice }) });
+
+// Lists the skills again when they are old; the details dialog and Settings call it as they open.
+export const requestGithubSkills = () => requestSkills({ repo: readRepos().shown });
+
+/** @param {{ url: string, cx: any }} params */
+export const openGithubUrl = ({ url, cx }) => {
+  // The demo's PRs are invented: their pages do not exist.
+  if (isDemo()) showToast({ text: `Demo: opens ${url.replace(`${GITHUB_URL}/`, "")} on GitHub` });
+  else cx.open_url(url);
+};
+
+// A row's button, and the details dialog's: go to the agent, run the type's skill, or open the page.
+/** @param {{ id: string, cx: any }} params */
+export const runGithubAction = ({ id, cx }) => {
+  const found = findRow(id);
+  if (!found) return;
+  const { action, agent, pr } = found.row;
+  switch (action.kind) {
+    case "agent":
+      if (agent && putOnStage({ id: agent.id }).status === "unknown") showToast({ text: `${agent.name} is gone` });
+      return;
+    case "open":
+      openGithubUrl({ url: action.url, cx });
+      return;
+    case "run":
+      if (action.skill) startPrAgent({ pr, skill: action.skill, repos: readRepos().repos, activeSpace: readActiveSpace(), cx });
+      return;
+    case "starting":
+      return;
+    default: {
+      /** @type {never} */
+      const unknownKind = action.kind;
+      throw new Error(`unknown PR action: ${unknownKind}`);
+    }
+  }
+};
+
+// ── The watch ──
+
+/** @param {number} count */
+const writeCount = (count) => {
+  const counts = toRecord(readStore("panelCounts"));
+  if ((counts[TAB] ?? 0) !== count) writeStore({ name: "panelCounts", value: { ...counts, [TAB]: count } });
+};
+
+// Run once by the tab row: loads what is on screen, writes the icon's count, and drops a picked repo
+// once another space is active.
+/** @param {{ cx: any }} params */
+export const startGithubWatch = ({ cx }) => startGithubLoads({
+  cx,
+  readWanted: () => {
+    const { shown } = readRepos();
+    const repo = shown?.repo ?? "";
+    return { isOn: isOn(), isOpen: readOpenPanelTab()?.id === TAB, repo: shown, search: { filters: readFilters(repo), text: readText(repo) } };
+  },
+  onLook: () => {
+    const activeSpace = readActiveSpace();
+    const pick = readStore("githubRepo");
+    if (pick && activeSpace && !getRepoPick({ pick, activeSpace })) writeStore({ name: "githubRepo", value: null });
+    writeCount(readNeedsCount());
+  },
+});

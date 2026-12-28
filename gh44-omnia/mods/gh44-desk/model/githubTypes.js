@@ -1,0 +1,90 @@
+// Pure, so tests/ can load it.
+// The GitHub panel tab's ten kinds of PR and the one skill each runs from its button, or "open" for
+// the PR's page. Same kinds and order as gh44-omnia's settings.js GITHUB_SITUATIONS, whose file
+// brings every tab's skill settings along, so the rules are written again here (tests compare them).
+import { getUnresolvedThreads, isReadyToApprove, isRepliedTo } from "../lib/omnia/filters.js";
+import { toRecord } from "../lib/omnia/guards.js";
+
+/** @typedef {"myConflicts" | "myChecksFailing" | "myChangesRequested" | "myUnresolvedComments" | "myApproved" | "myDraft" | "myPullRequest" | "othersReadyToApprove" | "othersReplied" | "othersPullRequest"} GithubTypeId */
+// A PR as lib/omnia/github.js toPullRequest reads it.
+/**
+ * @typedef {{ id: string, number: number, title: string, url: string, author: string, authorAvatarUrl?: string | null, assignees: string[],
+ *   branch: string, isDraft: boolean, hasConflicts: boolean, labels: string[], labelColors: Record<string, string>,
+ *   ci: "passing" | "failing" | "pending" | "none", failingChecks: string[], requestedUsers: string[], requestedTeams: { value: string, label: string }[],
+ *   reviewers: string[], reviews: import("../lib/omnia/filters.js").Review[], headCommittedAt: string | null, decision: string | null,
+ *   additions: number, deletions: number, createdAt: string, threads: import("../lib/omnia/filters.js").ReviewThread[] }} GithubPr
+ */
+// icon: a file in ui/icons; tone: a color role of model/tokens.js.
+/** @typedef {{ id: GithubTypeId, label: string, icon: string, tone: string, defaultSkill: string }} GithubType */
+
+// A type's stored choice that opens the PR's page. No skill has this name.
+export const OPEN_CHOICE = "open";
+export const OPEN_LABEL = "Open on GitHub";
+
+/** @type {GithubType[]} */
+export const GITHUB_TYPES = [
+  { id: "myConflicts", label: "My PR with conflicts", icon: "pr-fix", tone: "blockedText", defaultSkill: "gh44-resolve-conflicts" },
+  { id: "myChecksFailing", label: "My PR, checks failing", icon: "pr-fix", tone: "blockedText", defaultSkill: "gh44-address-review" },
+  { id: "myChangesRequested", label: "My PR, changes requested", icon: "pr-fix", tone: "blockedText", defaultSkill: "gh44-address-review" },
+  { id: "myUnresolvedComments", label: "My PR, unresolved comments", icon: "pr-reply", tone: "blockedText", defaultSkill: "gh44-address-review" },
+  { id: "myApproved", label: "My PR, approved", icon: "pr-merge", tone: "done", defaultSkill: OPEN_CHOICE },
+  { id: "myDraft", label: "My draft PR", icon: "pr-draft", tone: "textSubtle", defaultSkill: OPEN_CHOICE },
+  { id: "myPullRequest", label: "My PR", icon: "pr-clock", tone: "textSubtle", defaultSkill: OPEN_CHOICE },
+  { id: "othersReadyToApprove", label: "Someone else's PR, ready to approve", icon: "pr-merge", tone: "done", defaultSkill: OPEN_CHOICE },
+  { id: "othersReplied", label: "Someone else's PR, replied to you", icon: "pr-reply", tone: "needsText", defaultSkill: OPEN_CHOICE },
+  { id: "othersPullRequest", label: "Someone else's PR", icon: "pr-eye", tone: "needsText", defaultSkill: "gh44-code-review" },
+];
+
+// A PR's kind: the first that fits (gh44-omnia's getGithubSituation).
+/** @param {{ pr: GithubPr, login: string | null }} params @returns {GithubTypeId} */
+export const getGithubTypeId = ({ pr, login }) => {
+  if (isReadyToApprove({ pr, login })) return "othersReadyToApprove";
+  if (isRepliedTo({ pr, login })) return "othersReplied";
+  if (!login || pr.author !== login) return "othersPullRequest";
+  if (pr.hasConflicts) return "myConflicts";
+  if (pr.ci === "failing") return "myChecksFailing";
+  if (pr.decision === "CHANGES_REQUESTED") return "myChangesRequested";
+  if (getUnresolvedThreads({ pr, login }).length > 0) return "myUnresolvedComments";
+  if (pr.decision === "APPROVED") return "myApproved";
+  return pr.isDraft ? "myDraft" : "myPullRequest";
+};
+
+/** @param {GithubTypeId} id @returns {GithubType} */
+export const getGithubType = (id) => {
+  const type = GITHUB_TYPES.find((t) => t.id === id);
+  if (!type) throw new Error(`unknown PR type: ${id}`);
+  return type;
+};
+
+/** @param {GithubTypeId} id */
+export const getGithubTypeRank = (id) => GITHUB_TYPES.findIndex((t) => t.id === id);
+
+// "code-review" for gh44-code-review; the open choice in words.
+/** @param {string} choice */
+export const getChoiceLabel = (choice) => (choice === OPEN_CHOICE ? OPEN_LABEL : choice.replace(/^gh44-/, ""));
+
+// What a type runs: the stored choice, else its default.
+/** @param {{ saved: unknown, typeId: GithubTypeId }} params @returns {string} */
+export const getTypeChoice = ({ saved, typeId }) => {
+  const choice = toRecord(saved)[typeId];
+  return typeof choice === "string" && choice.trim() ? choice : getGithubType(typeId).defaultSkill;
+};
+
+// The stored choices after one changed; a type back on its default is not stored.
+/** @param {{ saved: unknown, typeId: GithubTypeId, choice: string }} params @returns {Record<string, string>} */
+export const setTypeChoice = ({ saved, typeId, choice }) => {
+  const { [typeId]: _old, ...rest } = toRecord(saved);
+  return choice === getGithubType(typeId).defaultSkill ? rest : { ...rest, [typeId]: choice };
+};
+
+// The skill picker's options: Open on GitHub, then the skills; a chosen skill that is gone stays, so
+// the picker can show it. skills null: not listed yet.
+/** @param {{ skills: { name: string, description?: string }[] | null, choice: string }} params @returns {{ value: string, label: string, description: string }[]} */
+export const getChoiceOptions = ({ skills, choice }) => {
+  const list = skills ?? [];
+  const lost = choice !== OPEN_CHOICE && !list.some((s) => s.name === choice) ? [{ name: choice, description: skills ? "Not installed" : "" }] : [];
+  return [
+    { value: OPEN_CHOICE, label: OPEN_LABEL, description: "" },
+    ...[...lost, ...list].map((s) => ({ value: s.name, label: getChoiceLabel(s.name), description: s.description ?? "" })),
+  ];
+};

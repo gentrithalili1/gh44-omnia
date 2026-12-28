@@ -30,6 +30,8 @@ export const DESK_COPIES = [
   ["gh44-omnia/repos-folder.js", "gh44-desk/lib/omnia/repos-folder.js"],
   ["gh44-omnia/time.js", "gh44-desk/lib/omnia/time.js"],
   ["gh44-omnia/worktree-path.js", "gh44-desk/lib/omnia/worktree-path.js"],
+  // The GitHub panel tab: the old GitHub tab's filters, saved sets and gh reads.
+  ...["filters", "saved-filters", "github"].map((name) => [`gh44-omnia/${name}.js`, `gh44-desk/lib/omnia/${name}.js`]),
 ];
 
 // The mods that carry a copy of file, master left out.

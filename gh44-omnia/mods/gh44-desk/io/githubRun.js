@@ -1,0 +1,102 @@
+// Starting an agent on a PR from the GitHub panel tab: Claude with `/<skill> <PR url>` in a background
+// tab, in the PR's own worktree when a space is open on it, else in its repo's main checkout. The
+// agent gets the link.pr label (model/githubList.js PR_LABEL), which puts its PR under Agents on it, and
+// a Desk tab that does not take the stage. Demo mode adds an agent to the demo world only. Thin.
+import { run, agents, terminals } from "herdr";
+import { getPullRequestRepo } from "../lib/omnia/github.js";
+import { toMessage } from "../lib/omnia/guards.js";
+import { PR_LABEL } from "../model/githubList.js";
+import { getChoiceLabel } from "../model/githubTypes.js";
+import { findRepo, getRunPlace } from "../model/githubRepos.js";
+import { NAME_LABEL, getDemoStartTerminal, getStartNonce } from "../model/newWork.js";
+import { getMember } from "../model/world.js";
+import { openTeam } from "../model/tabs.js";
+import { bumpGithub, getGithubCx } from "./githubLoad.js";
+import { setLabels } from "./hc.js";
+import { readStore, writeStore } from "./shared.js";
+import { readWorld, isDemo } from "./live.js";
+import { showToast } from "./toasts.js";
+
+/** @typedef {import("../model/githubTypes.js").GithubPr} GithubPr */
+
+const FIND_EVERY_MS = 400;
+// A first Claude in a folder may take long to report.
+const FIND_MS = 120_000;
+// As io/newWork.js numbers the agents it adds to the demo world.
+const DEMO_ADDRESS_PREFIX = "t9";
+
+// PRs whose agent is on its way, by url: their button says so, and a second click starts nothing.
+/** @type {Set<string>} */
+const starting = new Set();
+/** @param {string} url */
+export const isStarting = (url) => starting.has(url);
+
+// A Desk tab for the new agent beside the shown one.
+/** @param {string} id */
+const addBackgroundTab = (id) => {
+  const active = readStore("active");
+  writeStore({ name: "tabs", value: openTeam({ tabs: readStore("tabs"), active, root: id }).tabs });
+};
+
+/** @typedef {{ pr: GithubPr, skill: string, name: string, repos: import("../model/githubRepos.js").GithubRepo[], activeSpace: string | null, cx: any }} PrStart */
+
+/** @param {PrStart} params */
+const startLive = async ({ pr, skill, name, repos, activeSpace, cx }) => {
+  const repo = findRepo({ repos, repo: getPullRequestRepo(pr.url) });
+  const place = repo ? getRunPlace({ repo, branch: pr.branch, activeSpace }) : null;
+  if (!place) throw new Error(`open a space in ${getPullRequestRepo(pr.url) ?? "its repo"} first`);
+  const known = new Set(/** @type {any[]} */ (terminals() ?? []).map((t) => t.address));
+  run("tab.new", { space: place.space, folder: place.folder, name, argv: ["claude"], task: `/${skill} ${pr.url}`, focus: false });
+  showToast({ text: `Running /${skill} on #${pr.number} in a background tab` });
+  const until = Date.now() + FIND_MS;
+  while (Date.now() < until) {
+    await cx.sleep(FIND_EVERY_MS);
+    // By its tab's name, so two starts in one space do not take each other's agent.
+    const agent = /** @type {any[]} */ (agents() ?? []).find((a) => !known.has(a.address) && a.space === place.space && a.tab_name === name);
+    if (!agent) continue;
+    await setLabels({ terminal: agent.address, labels: { [PR_LABEL]: pr.url, [NAME_LABEL]: name } });
+    addBackgroundTab(agent.address);
+    return;
+  }
+  throw new Error("Claude did not report. Look at its tab");
+};
+
+/** @param {PrStart} params */
+const startDemo = ({ pr, skill, name, activeSpace }) => {
+  const started = /** @type {any[]} */ (readStore("nwDemo") ?? []);
+  const address = `${DEMO_ADDRESS_PREFIX}${started.length}`;
+  const now = Date.now();
+  const space = activeSpace ?? readWorld().spaces[0]?.id ?? "";
+  const terminal = getDemoStartTerminal({
+    address, nonce: getStartNonce({ now, salt: pr.number }), name, space, lead: null, now,
+    plan: { kind: "tab", space, name, task: `/${skill} ${pr.url}`, labels: { [PR_LABEL]: pr.url, [NAME_LABEL]: name } },
+  });
+  writeStore({ name: "nwDemo", value: [...started, terminal] });
+  if (getMember({ world: readWorld(), id: address })) addBackgroundTab(address);
+  showToast({ text: `Demo: runs /${skill} on #${pr.number} in a background tab` });
+};
+
+// One start per PR at a time; a failure shows as a toast.
+/** @param {Omit<PrStart, "name">} params */
+export const startPrAgent = (params) => {
+  const { pr, skill, cx } = params;
+  if (starting.has(pr.url)) return;
+  const name = `#${pr.number} ${getChoiceLabel(skill)}`;
+  if (isDemo()) {
+    startDemo({ ...params, name });
+    return;
+  }
+  starting.add(pr.url);
+  bumpGithub();
+  // The owner's context: the details dialog that asked for the start closes now.
+  getGithubCx(cx).spawn(async (/** @type {any} */ cx) => {
+    try {
+      await startLive({ ...params, name, cx });
+    } catch (error) {
+      showToast({ text: `Could not run /${skill} on #${pr.number}: ${toMessage(error)}` });
+    } finally {
+      starting.delete(pr.url);
+      bumpGithub();
+    }
+  });
+};

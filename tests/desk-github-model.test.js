@@ -363,7 +363,7 @@ test("a row, its news and the people in the filters carry a picture's path, or n
   assert.equal(defs.find((d) => d.field === "authors")?.options.find((o) => o.value === "theo-r")?.avatarUrl, "data/hub/avatars/theo-r.png");
 });
 
-test("a review run: gh44-omnia's own review skills on someone else's PR, nothing else", async () => {
+test("a review run: gh44-omnia's own review skills and the known reading ones on someone else's PR, nothing else", async () => {
   const { getReviewSkills, isReviewRun } = await import("../gh44-omnia/mods/gh44-desk/model/githubTypes.js");
   const old = await import("../gh44-omnia/mods/gh44-omnia/settings.js");
   const list = [{ name: "team-review", key: null }, { name: "gh44-code-review", key: null }, { name: "ask", key: null }];
@@ -374,7 +374,10 @@ test("a review run: gh44-omnia's own review skills on someone else's PR, nothing
     assert.deepEqual(getReviewSkills(settings), [...new Set(others)], JSON.stringify(settings));
   }
   const reviewSkills = getReviewSkills(undefined);
-  assert.equal(isReviewRun({ typeId: "othersPullRequest", skill: "gh44-code-review", reviewSkills }), true);
-  assert.equal(isReviewRun({ typeId: "othersPullRequest", skill: "fix-it", reviewSkills }), false);
+  const isRun = (skill) => isReviewRun({ typeId: "othersPullRequest", skill, reviewSkills });
+  assert.deepEqual(["gh44-code-review", "review-pr", "code-review", "security-review"].map(isRun), [true, true, true, true]);
+  assert.deepEqual(["gh44-address-review", "gh44-resolve-conflicts", "resolve-pr-review", "fix-it"].map(isRun), [false, false, false, false]);
+  assert.equal(isReviewRun({ typeId: "othersPullRequest", skill: "team-review", reviewSkills: getReviewSkills(saved(["team-review"])) }), true);
+  assert.equal(isReviewRun({ typeId: "myPullRequest", skill: "review-pr", reviewSkills }), false);
   assert.equal(isReviewRun({ typeId: "myPullRequest", skill: "gh44-code-review", reviewSkills }), false);
 });

@@ -174,7 +174,7 @@ test("live: on someone else's PR a review runs in the main checkout, any other s
     if (line.includes("pr view")) return ok(JSON.stringify({ headRefName: "b3", headRefOid: "c3", isCrossRepository: false }));
     if (line.includes("--git-common-dir")) return ok("/code/shop/.git\n");
     if (line.includes("worktree list")) return ok("worktree /code/shop\nHEAD c1\nbranch refs/heads/main\n\nworktree /wt/b3\nHEAD c3\nbranch refs/heads/b3\n");
-    if (cmd === "sh") return ok("/h/.claude/skills/gh44-code-review/\tReviews\n/h/.claude/skills/fix-it/\tFixes\n");
+    if (cmd === "sh") return ok("/h/.claude/skills/gh44-code-review/\tReviews\n/h/.claude/skills/fix-it/\tFixes\n/h/.claude/skills/review-pr/\tReviews\n");
     return ok("");
   };
   github.refreshGithub();
@@ -197,6 +197,9 @@ test("live: on someone else's PR a review runs in the main checkout, any other s
   writeStore({ name: "githubSkills", value: { othersPullRequest: "fix-it" } });
   await settle();
   assert.deepEqual(await getFolder(press), ["/wt/b3", "/fix-it"], "picked in Settings, still no review skill");
+  writeStore({ name: "githubSkills", value: { othersPullRequest: "review-pr" } });
+  await settle();
+  assert.deepEqual(await getFolder(press), ["/code/shop", "/review-pr"]);
   writeStore({ name: "githubSkills", value: choices });
   Object.assign(state, before);
   prs = [rawPr(1, { mergeable: "CONFLICTING" }), rawPr(2)];

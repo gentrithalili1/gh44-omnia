@@ -72,6 +72,7 @@ const storedRead = new Set();
 const storedTexts = new Map();
 /** @type {Set<string>} */
 const unsaved = new Set();
+let isStoredDirReady = false;
 /** @type {any} */
 let owner = null;
 
@@ -307,6 +308,15 @@ const toKeptOptions = ({ repo, field }) => {
   return list?.items ? { items: list.items, at: list.at } : null;
 };
 
+// Only the person's own account may read it: it holds private repos' PR titles.
+const makeStoredDir = async () => {
+  if (isStoredDirReady) return;
+  const dir = `${appHome()}/${STORED_DIR}`;
+  await exec("mkdir", ["-p", dir]);
+  await exec("chmod", ["700", dir]);
+  isStoredDirReady = true;
+};
+
 /** @param {string} repo */
 const writeStored = async (repo) => {
   const key = savedKeys.get(repo);
@@ -317,7 +327,7 @@ const writeStored = async (repo) => {
   if (text === null) return;
   const path = getStoredPath(repo);
   const before = storedTexts.get(repo) ?? null;
-  if (before === null) await exec("mkdir", ["-p", `${appHome()}/${STORED_DIR}`]);
+  await makeStoredDir();
   try {
     await writeTextFile(path, text, before);
   } catch {

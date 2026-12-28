@@ -115,3 +115,7 @@ test("many open repos load once each, not again and again as they push each othe
   for (let i = 0; i < 80; i++) await copy.tick();
   assert.equal(searches().length - before, 40);
 });
+
+test("only the person's own account may read the folder of the stored lists", () => {
+  assert.ok(state.calls.some(([cmd, args]) => cmd === "chmod" && args.join(" ") === "700 /app/data/gh44-desk/github"));
+});

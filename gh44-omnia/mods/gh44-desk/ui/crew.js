@@ -7,8 +7,8 @@
 import { div, svg } from "gpui-kit";
 import { theme } from "herdr";
 import { getCrewIcon, getCrewColors, getLayerFile, getFamilyIcon, getFamilyTones, getFamilyColors } from "../lib/agents/crew.js";
-import { getCrewState, isAstronauts } from "../model/settings.js";
-import { readStore } from "../io/shared.js";
+import { getCrewState } from "../model/settings.js";
+import { isAstronautsOn } from "../io/agentIcons.js";
 import { ICON_DIR } from "./icons.js";
 
 /** @typedef {import("../lib/agents/crew.js").CrewLayer} CrewLayer */
@@ -68,7 +68,7 @@ const drawLayer = ({ id, layer: l, px, color, isStill }) => {
 };
 
 /** @returns {import("../lib/agents/crew.js").CrewStyle} */
-const getStyle = () => (isAstronauts(readStore("settings")) ? "astronaut" : "minimal");
+const getStyle = () => (isAstronautsOn() ? "astronaut" : "minimal");
 
 // One agent at `size` px in the picked style: a ring, or a Pilot. state: crew.js's (model/settings.js
 // getCrewState maps Desk's); role: "lead" wears the crown (and the Pilot's gold suit), "child" only

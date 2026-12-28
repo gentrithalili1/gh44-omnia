@@ -347,10 +347,12 @@ export const withDropTarget = (el, { drag, held, row, ui }) => {
 
 // desk.css .drop-ok on a row: the lavender wash and the 2px focus ring inside it (A11, 120ms).
 /** @param {{ ui: Ui, id: string, isLit: boolean, radius: number }} params */
-export const dropLayers = ({ ui, id, isLit, radius }) => [
-  hoverLayer({ id: `${id}-drop`, ui, isOn: isLit, color: ui.c.actionSubtle, radius }),
-  ringLayer({ id: `${id}-dropring`, ui, isOn: isLit, radius, color: ui.c.focus }),
-];
+export const dropLayers = ({ ui, id, isLit, radius }) => (isLit
+  ? [
+    hoverLayer({ id: `${id}-drop`, ui, isOn: true, color: ui.c.actionSubtle, radius }),
+    ringLayer({ id: `${id}-dropring`, ui, isOn: true, radius, color: ui.c.focus }),
+  ]
+  : []);
 
 // Whether a row is lit as the drop target (a reorder shows its line instead), or dimmed as the
 // dragged agent.

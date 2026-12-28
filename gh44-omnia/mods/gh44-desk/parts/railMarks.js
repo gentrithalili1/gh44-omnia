@@ -6,8 +6,7 @@ import { glyph } from "../ui/glyphs.js";
 import { icon, hueColor } from "../ui/icons.js";
 import { dot } from "../ui/kit.js";
 import { logoMark } from "../ui/logos.js";
-import { isLogos } from "../model/settings.js";
-import { readStore } from "../io/shared.js";
+import { isLogosOn } from "../io/agentIcons.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
 
@@ -33,7 +32,7 @@ export const railMark = ({ id, ui, mark, state = null }) => {
       return glyph({ id, state: mark.state, tokens, motion: ui.motion, size: MARK_PX });
     case "agent":
       // With no state to show (a peek's head, a team at rest) the icon stands alone.
-      return state === null && isLogos(readStore("settings"))
+      return state === null && isLogosOn()
         ? logoMark({ id, logo: mark.logo, tokens, isLead: true })
         : glyph({ id, state: state ?? "idle", logo: mark.logo, role: "lead", isBare: state === null, tokens, motion: ui.motion });
     case "icon":

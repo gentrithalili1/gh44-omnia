@@ -5,8 +5,8 @@
 // two stacked SVGs, the working arc turning once every 1.1s (svg().spin), still under reduced motion.
 import { div, svg } from "gpui-kit";
 import { getGlyphLayers, getGlyphLabel } from "../model/glyphs.js";
-import { getCrewState, isLogos } from "../model/settings.js";
-import { readStore } from "../io/shared.js";
+import { getCrewState } from "../model/settings.js";
+import { isLogosOn } from "../io/agentIcons.js";
 import { icon, iconPath } from "./icons.js";
 import { logoMark, stateMark, withStateMark } from "./logos.js";
 import { crewMark } from "./crew.js";
@@ -22,7 +22,7 @@ import { crewMark } from "./crew.js";
  */
 export const glyph = ({ id, state, tokens, motion, size = tokens.size.glyph, isLabelled = false, isAgent = true, role = "agent", isBare = false, logo = null }) => {
   const crewState = isAgent ? getCrewState(state) : null;
-  if (crewState && isLogos(readStore("settings"))) {
+  if (crewState && isLogosOn()) {
     // A lead with no logo is the Lead filter in a menu: a kind of agent, not one.
     if (!logo && role === "lead") return icon({ name: "crown", size, color: tokens.color.crown });
     const box = logo

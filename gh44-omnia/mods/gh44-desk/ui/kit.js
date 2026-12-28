@@ -67,6 +67,13 @@ export const ringLayer = ({ id, ui, isOn, radius, color = ui.c.focus, width = ui
   ? div().id(id).absolute().top(0).left(0).size_full().rounded(radius).border(width).border_color(color)
   : offLayer());
 
+// Only the layers that are on, for .children(): a part's busiest rows build no empty box per off layer.
+// Same looks as hoverLayer and ringLayer. A fill has a color; a ring is `isRing`.
+/** @param {{ ui: Ui, radius: number, layers: { id: string, isOn: boolean, color?: string, isRing?: boolean }[] }} params */
+export const litLayers = ({ ui, radius, layers }) => layers.filter((l) => l.isOn).map(({ id, color, isRing = false }) => (isRing
+  ? ringLayer({ id, ui, isOn: true, radius, color })
+  : hoverLayer({ id, ui, isOn: true, color: color ?? "", radius })));
+
 // The state layers of a list item or control that are on, bottom to top: selected, multi-selected, hover, ring.
 /** @param {{ id: string, ui: Ui, radius: number, isHover: boolean, isSelected?: boolean, isMulti?: boolean, isFocused?: boolean, hoverColor?: string }} params */
 const stateLayers = ({ id, ui, radius, isHover, isSelected = false, isMulti = false, isFocused = false, hoverColor = ui.c.hover }) => [
@@ -169,9 +176,11 @@ export const iconButton = ({ id, ui, iconName, size = "md", isPressed = false, i
   const hasCount = badge?.kind === "count" && badge.n > 0;
   const el = div().id(id).relative().flex_none().h(box).rounded(radius)
     .when(!hasCount, (b) => b.w(box))
-    .child(hoverLayer({ id: `${id}-pressed`, ui, isOn: isPressed && !isDisabled, color: c.selected, radius }))
-    .child(hoverLayer({ id: `${id}-hover`, ui, isOn: isHover && !isPressed, color: c.hover, radius }))
-    .child(ringLayer({ id: `${id}-ring`, ui, isOn: isFocused, radius }))
+    .children(litLayers({ ui, radius, layers: [
+      { id: `${id}-pressed`, isOn: isPressed && !isDisabled, color: c.selected },
+      { id: `${id}-hover`, isOn: isHover && !isPressed, color: c.hover },
+      { id: `${id}-ring`, isOn: isFocused, isRing: true },
+    ] }))
     .child(h_flex().relative().h_full().items_center().justify_center().gap(tokens.space.s2)
       .when(hasCount, (b) => b.pl(tokens.space.s3).pr(tokens.space.s3))
       .child(icon({ name: iconName, size: iconSize ?? (isSmall ? tokens.size.icon : tokens.size.iconLg), color }))

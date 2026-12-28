@@ -24,8 +24,8 @@ import { icon, hueColor } from "../ui/icons.js";
 import { glyph } from "../ui/glyphs.js";
 import { crewMark, spaceMark, familyMark } from "../ui/crew.js";
 import { PRIMARY_HOVER_OPACITY } from "../ui/kit.js";
-import { kbd, row, button, iconButton, hoverLayer, ringLayer, trackHover, isHovered, chevron, badge, tag, dot, getFieldLine } from "../ui/kit.js";
-import { isAstronauts, isLogos } from "../model/settings.js";
+import { kbd, row, button, iconButton, hoverLayer, litLayers, trackHover, isHovered, chevron, badge, tag, dot, getFieldLine } from "../ui/kit.js";
+import { isAstronautsOn, isLogosOn } from "../io/agentIcons.js";
 import { CLOSED_LOGO, LOGO_SIZE } from "../model/logos.js";
 import { logoMark, stateMark, withStateMark } from "../ui/logos.js";
 import { getSidebarTree, getDeskTerminals, getShownCount, getTreeBoxKey, getTreePanes, getPaneSpot, getPaneBoxes, getPaneAt, getPaneHeights, PANE_KEYS } from "../model/sidebar.js";
@@ -72,7 +72,7 @@ import {
 /** @typedef {{ ports: Record<string, number[]>, git: Record<string, import("../model/sidebar.js").SpaceGit>, gitRead: string[], closed: import("../model/sidebar.js").ClosedRow[],
  *   closedModel: any, roots: Map<string, number>, records: Map<string, any>, rename: RenameState, tree: TreeState, search: SearchUi,
  *   newBox: { left: number, top: number, width: number, height: number } | null, viewBox: { left: number, top: number, width: number, height: number } | null, moveBox: { left: number, top: number, width: number, height: number } | null,
- *   drag: import("./sidebarDrag.js").DragData, viewName: ViewNameState }} SideData */
+ *   drag: import("./sidebarDrag.js").DragData, viewName: ViewNameState, checkRows: SidebarRow[] | null }} SideData */
 /** @typedef {{ input: any, isFocused: boolean, ask: number, filterBox: { left: number, top: number, width: number, height: number } | null }} SearchUi */
 /** @typedef {{ input: any, id: string | null, at: number }} RenameState */
 /** @typedef {{ input: any, id: string | null, at: number }} ViewNameState */
@@ -149,7 +149,7 @@ const emptyData = () => ({ ports: {}, git: {}, gitRead: [], closed: [], closedMo
   tree: { handle: null, scrolls: null, paneH: {}, height: 0, stop: null, isKeyboard: false, buffer: "", bufferGen: 0, heights: {}, origin: null, topH: 0, width: 0,
     ask: 0, reveal: 0, pointerMenuAt: 0, rows: [], split: null, keepPress: null },
   search: { input: null, isFocused: false, ask: 0, filterBox: null }, viewBox: null, newBox: null, moveBox: null, drag: emptyDrag(),
-  viewName: { input: null, id: null, at: 0 } });
+  viewName: { input: null, id: null, at: 0 }, checkRows: null });
 
 /** @param {any} view @returns {SideData} */
 const dataOf = (view) => {
@@ -189,7 +189,10 @@ const poll = ({ view, cx, every, read, isDue = null }) => {
 /** @param {{ view: any, cx: any }} params */
 export const init = ({ view, cx }) => {
   const data = dataOf(view);
-  if (checking()) return;
+  if (checking()) {
+    data.checkRows = readCheckRows(data);
+    return;
+  }
   cx.bind_keys([...RENAME_KEYS, ...TREE_KEYS, ...SEARCH_KEYS, ...VIEW_NAME_KEYS]);
   data.tree.handle = cx.focus_handle();
   data.tree.scrolls = Object.fromEntries(PANE_KEYS.map((key) => [key, ScrollHandle.new()]));
@@ -307,12 +310,9 @@ const rowEndOf = (ui) => ui.tokens.space.s4 + ui.tokens.space.s3;
 /** @param {{ ui: Ui, guide: import("../model/treeGuides.js").TreeGuide | undefined, depth: number }} params */
 const insetOf = ({ ui, guide, depth }) => guide?.inset ?? depth * ui.tokens.size.indent;
 
-// Agent icons on Logos: a row's state is a mark after its icon (ui/logos.js).
-const isLogosOn = () => isLogos(readStore("settings"));
-
 // A ring on its row's middle; a Pilot's art fills its box already, and a logo and its mark sit centred.
 /** @param {any} mark */
-const lifted = (mark) => (isAstronauts(readStore("settings")) || isLogosOn() ? mark : mark.top(-RING_LIFT));
+const lifted = (mark) => (isAstronautsOn() || isLogosOn() ? mark : mark.top(-RING_LIFT));
 
 // An agent's icon; a lead's wears gh44-omnia's crown (ring-crown, or the Pilot's). Folded, it shows
 // its team's most urgent state (round 8, r.mark).
@@ -344,11 +344,13 @@ const itemRow = ({ ctx, id, guide, depth, lead, name, tail = [], sub = null, isC
       if (dragId !== null) pressRow({ drag, id: dragId, e });
     }))
     .when(dragId !== null, (el) => el.opacity(isDragged({ held: ctx.held, id: String(dragId) }) ? DRAG_DIM : 1))
-    .child(hoverLayer({ id: `${id}-rest`, ui, isOn: !isHot && !isCurrent && !isSel, color: c.rowRest, radius }))
-    .child(hoverLayer({ id: `${id}-cur`, ui, isOn: isCurrent, color: c.rowCurrent, radius }))
-    .child(hoverLayer({ id: `${id}-multi`, ui, isOn: isSel, color: c.multiSelected, radius }))
-    .child(hoverLayer({ id: `${id}-hover`, ui, isOn: isHot && !isCurrent && !isSel, color: c.hover, radius }))
-    .child(ringLayer({ id: `${id}-ring`, ui, isOn: ctx.keyRow === id, radius }))
+    .children(litLayers({ ui, radius, layers: [
+      { id: `${id}-rest`, isOn: !isHot && !isCurrent && !isSel, color: c.rowRest },
+      { id: `${id}-cur`, isOn: isCurrent, color: c.rowCurrent },
+      { id: `${id}-multi`, isOn: isSel, color: c.multiSelected },
+      { id: `${id}-hover`, isOn: isHot && !isCurrent && !isSel, color: c.hover },
+      { id: `${id}-ring`, isOn: ctx.keyRow === id, isRing: true },
+    ] }))
     .when(ctx.held !== null, (el) => el.children(dropLayers({ ui, id, isLit: isDropLit({ held: ctx.held, key: id }), radius })))
     .when(dragId !== null && drag.settle?.id === dragId, (el) => el.child(settleLayer({ ui, id, settle: drag.settle, radius })))
     .role("tree_item").aria_selected(isSel)
@@ -1601,6 +1603,10 @@ const CHECK_HELD = { isScene: true, id: "t46", over: "ag-t41", x: 60, y: 80 };
 /** @type {import("../model/rules.js").Rule} */
 const CHECK_CLOSED = { field: "status", op: "is", value: "closed" };
 
+// Under check, a search with a chip and text, so check builds the field's chips and the results too.
+/** @type {import("../model/search.js").SearchState} */
+const CHECK_SEARCH = { query: "clean", tokens: [{ field: "status", op: "not", value: "done" }] };
+
 // The sidebar's extras: polled ones live, the comp's in demo mode.
 /** @param {SideData} data */
 const readExtras = (data) => {
@@ -1610,6 +1616,33 @@ const readExtras = (data) => {
   // Demo closes from the row menu head Recently closed (slice 2.5).
   const demo = getDemoSidebar({ started: readStore("nwDemo") });
   return { ...demo, closed: withoutHidden({ rows: withDemoClosed({ menu: readStore("menuDemo"), rows: demo.closed }), hidden }) };
+};
+
+// The rows of one tree: the sidebar's own view and saved views, unless given.
+/** @param {{ extras: ReturnType<typeof readExtras>, search: import("../model/search.js").SearchState | null, views: import("../model/views.js").DeskView[], lens?: string }} params */
+const readRows = ({ extras, search, views, lens = String(readStore("lens")) }) => getSidebarTree({
+  side: String(readStore("side")), world: readWorld(), terminals: getDeskTerminals(readInput()), ports: extras.ports, closed: extras.closed, git: extras.git,
+  fold: /** @type {Record<string, boolean>} */ (readStore("fold")), tab: getActiveTab({ tabs: readStore("tabs"), active: readStore("active") }),
+  machineNames: isDemo() ? null : shared(MACHINE_KEY), lens, search, views, order: readOrder(),
+});
+
+// What check draws: the tree and the search rows under it (their keys differ), so it builds both; no
+// result, the closed rows, the comp's custom view (slice 2.8), whose section rows have their own keys, and
+// a quick view of the first team for its Keep / Discard bar (slice 2.10). Six trees, made in init: check
+// stops a render after 50 ms.
+/** @param {SideData} data @returns {SidebarRow[]} */
+const readCheckRows = (data) => {
+  const world = readWorld();
+  const base = { extras: readExtras(data), search: null, views: readViewList() };
+  const quick = getQuickView({ scope: "team", id: world.members[0]?.root ?? "", world, viewId: "check-quick", sectionId: "check-qs" });
+  return [
+    ...readRows(base),
+    ...readRows({ ...base, search: CHECK_SEARCH }),
+    ...readRows({ ...base, search: { query: "zz is:nope", tokens: [] } }),
+    ...readRows({ ...base, search: { query: "", tokens: [CHECK_CLOSED] } }).filter((r) => r.kind === "closed" || r.key === "res-closed"),
+    ...readRows({ ...base, lens: base.views[0]?.id ?? "" }).filter((r) => r.key.startsWith("sc-")),
+    ...(quick ? readRows({ ...base, lens: quick.id, views: [quick] }).filter((r) => r.kind === "quickBar") : []),
+  ];
 };
 
 // The values the tree's own handlers change (the keyboard's row, a drag in progress), read again
@@ -1741,24 +1774,10 @@ export const render = ({ view, ui }) => {
   syncRename({ view, data });
   syncViewName({ view, data });
   const side = String(readStore("side"));
-  // Under check, a search with a chip and text, so check builds the field's chips and the results too.
-  const search = checking() ? { query: "clean", tokens: [{ field: /** @type {const} */ ("status"), op: /** @type {const} */ ("not"), value: "done" }] } : readSearchState();
+  const search = checking() ? CHECK_SEARCH : readSearchState();
   syncSearch({ view, data, search });
   const views = readViewList();
-  /** @param {import("../model/search.js").SearchState | null} s @param {string} [lens] @param {import("../model/views.js").DeskView[]} [list] */
-  const treeFor = (s, lens = String(readStore("lens")), list = views) => getSidebarTree({
-    side, world, terminals: getDeskTerminals(input), ports: extras.ports, closed: extras.closed, git: extras.git, fold,
-    tab: getActiveTab({ tabs: readStore("tabs"), active: readStore("active") }),
-    machineNames: isDemo() ? null : shared(MACHINE_KEY), lens, search: s, views: list, order: readOrder(),
-  });
-  // Under check, a quick view of the first team, so check builds its Keep / Discard bar (slice 2.10).
-  const checkQuick = checking() ? getQuickView({ scope: "team", id: world.members[0]?.root ?? "", world, viewId: "check-quick", sectionId: "check-qs" }) : null;
-  // Check draws the tree and the search rows under it (their keys differ), so it builds both.
-  // Check also draws the comp's custom view (slice 2.8), whose section rows have their own keys.
-  const rows = checking()
-    ? [...treeFor(null), ...treeFor(search), ...treeFor({ query: "zz is:nope", tokens: [] }), ...treeFor({ query: "", tokens: [CHECK_CLOSED] }).filter((r) => r.kind === "closed" || r.key === "res-closed"), ...treeFor(null, views[0]?.id ?? "").filter((r) => r.key.startsWith("sc-")),
-      ...(checkQuick ? treeFor(null, checkQuick.id, [checkQuick]).filter((r) => r.kind === "quickBar") : [])]
-    : treeFor(search);
+  const rows = data.checkRows ?? readRows({ extras, search, views });
   const tree = data.tree;
   tree.rows = rows;
   // A scene's pointer (round 4, demo only): the row it names draws as hovered.

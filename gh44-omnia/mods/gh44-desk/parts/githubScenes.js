@@ -50,7 +50,7 @@ const withManyRows = (view) => {
   };
 };
 
-/** @param {(tools: SceneTools) => void} base the comp's three tabs @returns {Record<string, (tools: SceneTools) => void>} */
+/** @param {(tools: SceneTools) => void} base the demo's three Desk tabs @returns {Record<string, (tools: SceneTools) => void>} */
 export const getGithubScenes = (base) => {
   /** @param {SceneAsk & { stores?: Record<string, unknown> }} [ask] @returns {(tools: SceneTools) => void} */
   const open = ({ stores = {}, ...ask } = {}) => (tools) => {

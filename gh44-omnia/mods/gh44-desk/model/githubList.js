@@ -1,6 +1,6 @@
 // Pure, so tests/ can load it.
 // The GitHub panel tab's list: whose move each PR is (six groups), a row's one-line reason, and
-// what its button does. The spec is docs/redesign/comps/github-tab.html.
+// what its button does. Needs you comes first; the default sort puts a group's most pressing type on top.
 import { getMyReviewState, getReplies, getUnresolvedThreads } from "../lib/omnia/filters.js";
 import { DAY_MS, HOUR_MS, MINUTE_MS } from "../lib/omnia/time.js";
 import { plural } from "../lib/omnia/guards.js";

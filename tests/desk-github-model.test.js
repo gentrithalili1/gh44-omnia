@@ -55,7 +55,7 @@ test("a type runs its stored choice, else its default; the default is not stored
   assert.deepEqual(getChoiceOptions({ skills: [{ name: "a" }], choice: "gone" }).map((o) => o.value), [OPEN_CHOICE, "gone", "a"]);
 });
 
-test("the sample PRs fall into the comp's groups, in its order", () => {
+test("the sample PRs fall into the six groups, needs you first and the most pressing type on top", () => {
   const groups = getGithubGroups({ rows: rows(), sort: "newest", fold: { wait: true }, isNarrowed: false });
   assert.deepEqual(groups.map((g) => g.id), GITHUB_GROUPS.map((g) => g.id));
   const numbers = Object.fromEntries(groups.map((g) => [g.id, g.rows.map((r) => r.number)]));

@@ -1,4 +1,4 @@
-// A PR's details dialog (docs/redesign/comps/github-tab.html), opened with io/githubDetailsDialog.js
+// A PR's details dialog, opened with io/githubDetailsDialog.js
 // openGithubDetails ({ part: "githubDetails", pr }): its number, repo, title and type, the agent on it,
 // every status row, the skill its type runs, and the footer's Open on GitHub and main action. It draws
 // live data (io/github.js readGithubDetails); a PR that left the list keeps its last rows. The rows

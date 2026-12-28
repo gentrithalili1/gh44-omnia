@@ -140,7 +140,7 @@ export const STORE = {
   // What each PR type runs, changed ones only: { [type id]: a skill | "open" }; demo mode's apart
   githubSkills: { key: "omnia.desk.githubSkills", initial: /** @type {Record<string, string>} */ ({}) },
   githubSkillsDemo: { key: "omnia.desk.githubSkillsDemo", initial: /** @type {Record<string, string>} */ ({}) },
-  // Demo mode's saved sets, null for the comp's
+  // Demo mode's saved sets, null for its sample one (model/githubDemo.js)
   githubSetsDemo: { key: "omnia.desk.githubSetsDemo", initial: /** @type {Record<string, unknown> | null} */ (null) },
   // Bumped when gh answered or a start moved on (io/githubLoad.js keeps the data), so every copy draws again
   githubRev: { key: "omnia.desk.githubRev", initial: 0 },

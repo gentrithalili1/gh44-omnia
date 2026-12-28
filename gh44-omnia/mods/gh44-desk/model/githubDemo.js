@@ -1,5 +1,5 @@
 // Pure, so tests/ can load it.
-// Demo mode's GitHub: the comp's sample PRs (docs/redesign/comps/github-tab.html), in the shape
+// Demo mode's GitHub: sample PRs for every group, in the shape
 // lib/omnia/github.js reads. People, repos and PRs are invented. The filters GitHub's search runs on
 // the real list run here instead.
 import { HOUR_MS } from "../lib/omnia/time.js";

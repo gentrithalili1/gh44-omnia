@@ -1,4 +1,4 @@
-// The GitHub tab of the right panel (docs/redesign/comps/github-tab.html): the pull requests of the
+// The GitHub tab of the right panel: the pull requests of the
 // active agent's repo, by who has to act. This file holds the head, the state and the keys; the
 // search bar is githubBar.js, the menus githubMenus.js, the list githubRows.js, the data io/github.js.
 // The keys work only while the panel has the keyboard (a click in it, or Herdr's pane.go).

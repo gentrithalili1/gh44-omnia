@@ -1,4 +1,4 @@
-// The GitHub panel tab: what its views read and call (docs/redesign/comps/github-tab.html). Loads
+// The GitHub panel tab: what its views read and call. Loads
 // are io/githubLoad.js, starts io/githubRun.js, rules model/github*.js. Thin.
 //
 // Start it once, in the always-shown tab row: startGithubWatch({ cx }).

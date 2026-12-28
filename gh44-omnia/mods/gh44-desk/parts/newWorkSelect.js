@@ -43,9 +43,11 @@ const MENU_ACTIONS = [
   { keystroke: "tab", action: "nw-menu-tab" },
   { keystroke: "escape", action: "nw-menu-close" },
 ];
-// The menu's keys: on the list (space picks too), and in its search field, where space types.
+// The menu's keys: on the list (space picks too), and in its text fields, where space types. A context
+// also holds inside the fields under it, so space has to leave them out by name.
 export const MENU_KEYS = [
-  ...[...MENU_ACTIONS, { keystroke: "space", action: "nw-menu-pick" }].map((k) => ({ ...k, context: MENU_CONTEXT })),
+  ...MENU_ACTIONS.map((k) => ({ ...k, context: MENU_CONTEXT })),
+  { keystroke: "space", action: "nw-menu-pick", context: `${MENU_CONTEXT} && !Input` },
   ...MENU_ACTIONS.map((k) => ({ ...k, context: `${MENU_CONTEXT} > Input` })),
   ...[
     ...MENU_ACTIONS, { keystroke: "space", action: "nw-menu-pick" },

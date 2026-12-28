@@ -45,7 +45,7 @@ const makeHandle = () => {
   return handle;
 };
 const timers = /** @type {any[]} */ ([]);
-state.cx = { focus_handle: makeHandle, bind_keys: () => {}, notify: () => {}, stop_propagation: () => { state.stopped = true; }, open_url: (/** @type {string} */ u) => state.opened.push(u), spawn: () => {}, timer: { after: (/** @type {number} */ _ms, /** @type {any} */ f) => timers.push(f) } };
+state.cx = { focus_handle: makeHandle, bind_keys: (/** @type {any[]} */ keys) => { state.keys = keys; }, notify: () => {}, stop_propagation: () => { state.stopped = true; }, open_url: (/** @type {string} */ u) => state.opened.push(u), spawn: () => {}, timer: { after: (/** @type {number} */ _ms, /** @type {any} */ f) => timers.push(f) } };
 const { cx } = state;
 const settle = () => new Promise((r) => setImmediate(r));
 
@@ -84,6 +84,7 @@ const start = async () => {
     input.fire("change");
     await settle();
   };
+  view.github.handle.focus();
   const rowsShown = () => all().filter((el) => /^gh-pr-[^]*\/pull\/\d+$/.test(el.calls?.id?.[0] ?? "")).map((el) => Number(el.calls.id[0].split("/").pop()));
   return { gh: view.github, all, byId, text, click, press, act, type, draw, rowsShown };
 };
@@ -138,6 +139,9 @@ test("/ goes to the search on any keyboard; typed keys stay text; esc clears, th
   assert.equal(t.gh.search.value(), "");
   assert.ok(t.rowsShown().length > 2);
   t.gh.search.focus();
+  // A window in the background gets no focus events.
+  t.gh.isSearchFocused = false;
+  assert.equal(await t.press("space"), false, "a space in the search is text, a row lit or not");
   await t.act(t.byId("gh-search"), "gh-search-escape");
   assert.equal(state.focus, t.gh.handle);
 });
@@ -212,4 +216,38 @@ test("another repo: its own list, the search emptied; no match offers Clear filt
   while (timers.length) timers.shift()(cx);
   assert.equal(t.gh.search.value(), "");
   assert.match(t.text(t.byId("gh-message")), /No open pull requests/);
+});
+
+// Does a key binding's context hold for the focused element? stack: the key contexts around it, outside in.
+/** @param {{ context: string, stack: string[] }} params */
+const isBound = ({ context, stack }) => context.split(" && ").every((term) => {
+  if (term.startsWith("!")) return !stack.includes(term.slice(1));
+  const names = term.split(" > ");
+  return stack.some((_, i) => names.every((name, n) => stack[i + n] === name));
+});
+
+test("a text field of the tab, or of any select menu, takes every typed key; space still picks on a list", async () => {
+  await start();
+  const FIELDS = [["DeskGithub", "DeskNwMenu", "Input"], ["DeskGithub", "DeskGithubSearch", "Input"], ["DeskNw", "DeskNwMenu", "Input"]];
+  const actionsOf = (/** @type {string} */ key, /** @type {string[]} */ stack) => state.keys.filter((/** @type {any} */ k) => k.keystroke === key && isBound({ context: k.context, stack })).map((/** @type {any} */ k) => k.action);
+  for (const stack of FIELDS) for (const key of ["space", "j", "k", "o", "/", "cmd-v"]) assert.deepEqual(actionsOf(key, stack), [], `${key} in ${stack.join(" > ")}`);
+  assert.deepEqual(actionsOf("space", ["DeskGithub", "DeskNwMenu"]), ["nw-menu-pick"]);
+  assert.ok(actionsOf("enter", FIELDS[0]).includes("nw-menu-pick"));
+});
+
+test("naming a set: a redraw keeps the typed name, esc drops the naming and saves nothing", async () => {
+  const t = await start();
+  await t.click(t.byId("gh-filters"));
+  await t.click(t.byId("gh-menu-filters-checks"));
+  await t.click(t.byId("gh-menu-filters-checks-2"));
+  await t.click(t.byId("gh-menu-filters-do-name"));
+  await t.type(t.gh.name, "my failing");
+  writeStore({ name: "perfPoke", value: 1 });
+  await settle();
+  t.draw();
+  assert.equal(t.gh.name.value(), "my failing");
+  assert.equal(await t.press("j"), false);
+  await t.act(t.byId("gh-menu-filters"), "nw-menu-close");
+  assert.ok(t.byId("gh-menu-filters-do-name"), "back to the buttons");
+  assert.doesNotMatch(t.text(t.byId("gh-scope")), /my failing/);
 });

@@ -114,7 +114,7 @@ const handleEscape = ({ gh, cx }) => {
   if (gh.search.value() !== "") {
     gh.search.set_value("");
     setGithubText("");
-  } else if (gh.isSearchFocused) gh.handle.focus();
+  } else gh.handle.focus();
   cx.notify();
 };
 
@@ -128,8 +128,9 @@ const handleStop = ({ stop, isDetails, cx }) => {
 // The old Omnia's list keys. True: the key was the panel's.
 /** @param {{ gh: GithubState, e: any, cx: any }} params */
 const handleKey = ({ gh, e, cx }) => {
-  // Typing, or a menu of its own keys; a chord is the window's.
-  if (gh.isSearchFocused || gh.menu || e.modifiers?.control || e.modifiers?.platform || e.modifiers?.alt) return false;
+  // Only with the keyboard on the panel itself: a text field or a menu in it has its own keys, and
+  // isSearchFocused comes from events a window in the background never gets. A chord is the window's.
+  if (!gh.handle.is_focused() || gh.menu || e.modifiers?.control || e.modifiers?.platform || e.modifiers?.alt) return false;
   // On some keyboards / is on another key.
   if (e.key === "/" || e.key_char === "/") {
     gh.search.focus();
@@ -223,8 +224,16 @@ export const render = ({ view: copy, ui, tab }) => {
     if (scene && scene.at !== gh.scene) {
       gh.scene = scene.at;
       gh.menu = scene.menu ? makeGithubMenu({ gh, kind: scene.menu, field: scene.field ?? null }) : null;
+      if (gh.menu) {
+        // As a click leaves it: the keyboard in the menu, or in the set's name.
+        gh.menu.isNaming = scene.isNaming === true;
+        const holder = gh.menu.isNaming ? gh.name : gh.menuHandle;
+        gh.name.set_value("");
+        copy.asyncCx.timer.after(0, () => holder.focus());
+      }
       gh.at = scene.stop?.(stops) ?? null;
       gh.isKeyboard = gh.at !== null;
+      if (gh.isKeyboard) copy.asyncCx.timer.after(0, () => gh.handle.focus());
     }
     syncText({ view: copy, gh, text: view.text });
   }

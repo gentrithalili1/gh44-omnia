@@ -8,8 +8,8 @@ import { isDemo } from "../io/live.js";
 /** @typedef {import("./scenes.js").SceneTools} SceneTools */
 /** @typedef {import("../io/github.js").GithubView} GithubView */
 /** @typedef {import("../model/githubFilters.js").GithubField} GithubField */
-// menu, field: open this one. stop: the row with the keyboard's ring. change: the view to draw.
-/** @typedef {{ menu?: "repo" | "scope" | "filters" | "chip", field?: GithubField, stop?: (stops: import("../model/githubPanel.js").GithubStop[]) => string | null, change?: (view: GithubView) => GithubView }} SceneAsk */
+// menu, field: open this one. isNaming: its set's name field, with the keyboard. stop: the row with the keyboard's ring. change: the view to draw.
+/** @typedef {{ menu?: "repo" | "scope" | "filters" | "chip", field?: GithubField, isNaming?: boolean, stop?: (stops: import("../model/githubPanel.js").GithubStop[]) => string | null, change?: (view: GithubView) => GithubView }} SceneAsk */
 
 const [STOREFRONT] = DEMO_GITHUB_REPOS.map((r) => r.repo);
 const PANEL_PX = 360;
@@ -65,6 +65,7 @@ export const getGithubScenes = (base) => {
   const scenes = {
     "github-list": open({ stop: (stops) => stops[2]?.key ?? null }),
     "github-filters": open({ menu: "filters", field: "labels", stores: filtered({ labels: ["cart", "checkout"], checks: "failing" }) }),
+    "github-naming": open({ menu: "filters", isNaming: true, stores: filtered({ labels: ["cart"] }) }),
     "github-scope": open({ menu: "scope", stores: team }),
     "github-repo": open({ menu: "repo" }),
     "github-chip": open({ menu: "chip", field: "checks", stores: filtered({ checks: "passing", authors: ["mara-k", "theo-r"] }) }),

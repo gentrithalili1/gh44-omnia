@@ -127,7 +127,9 @@ test("the layout is the §3.2 frame at comp sizes, every mod block a known part"
   assert.deepEqual(Object.keys(LAYOUT.options), ["pane_gaps"]);
   assert.deepEqual(byId.sidefoot.content, { mod: "sheet-side", props: { part: "foot" } });
   assert.deepEqual(byId.railfoot.content, { mod: "gh44-desk", props: { part: "railfoot" } });
-  assert.equal(byId.right, undefined);
+  // The right panel: beside the canvas, closed until a tab opens.
+  assert.deepEqual(byId.desk.children.map((c) => c.id), ["canvas", "right"]);
+  assert.deepEqual([byId.right.size, byId.right.hidden, byId.right.content.props], [{ px: 360 }, true, { part: "right" }]);
   // Toasts are gh44-omnia's notifications: the same mod, in the same corner.
   const omnia = JSON.parse(readFileSync(new URL("../gh44-omnia/layouts/gh44-omnia.json", import.meta.url), "utf8"));
   assert.deepEqual([LAYOUT.toast, LAYOUT.floating], [omnia.toast, omnia.floating]);

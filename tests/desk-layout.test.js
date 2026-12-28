@@ -5,6 +5,7 @@ import {
   getCanvasTree, getCanvasShape, getShapeKey, replaceCanvas, findNode,
   getStackSelections, getNestingDepth, HOST_ARG_MAX_DEPTH,
   NODE, getStageFocus, isAgentOnStage, getStageTerminal, TAB_CONTENT, canDeskWriteLayout, DESK_LAYOUT,
+  getRightNode, isRightShown, withRight,
 } from "../gh44-omnia/mods/gh44-desk/model/deskLayout.js";
 import { getTokens } from "../gh44-omnia/mods/gh44-desk/model/tokens.js";
 
@@ -144,8 +145,37 @@ test("replacing the canvas keeps the rest of the layout", () => {
   assert.deepEqual(findNode(next, "sidebar"), findNode(LAYOUT, "sidebar"));
   assert.deepEqual(next.floating, LAYOUT.floating);
   assert.equal(next.toast, "gh44-toasts");
-  assert.equal(findNode(next, "right"), null);
+  assert.deepEqual(findNode(next, "right"), findNode(LAYOUT, "right"));
   assert.equal(replaceCanvas({ layout: { id: "root", type: "row", children: [] }, canvas }), null);
+});
+
+test("the right panel opens and closes in the tree, keeping its width, the canvas and the side", () => {
+  assert.deepEqual(findNode(LAYOUT, "right"), getRightNode({ isOpen: false }), "the file's block is the one the conductor adds");
+  assert.equal(isRightShown(LAYOUT), false);
+  const dragged = structuredClone(LAYOUT);
+  findNode(dragged, "right").size = { px: 420 };
+  const open = withRight({ layout: dragged, isOpen: true });
+  assert.equal(isRightShown(open), true);
+  assert.equal(isRightShown(dragged), false, "the layout passed in is not changed");
+  assert.deepEqual(findNode(open, "right").size, { px: 420 });
+  assert.deepEqual(findNode(open, "canvas"), findNode(LAYOUT, "canvas"));
+  assert.deepEqual(findNode(open, "side"), findNode(LAYOUT, "side"));
+  assert.deepEqual(withRight({ layout: open, isOpen: false }), dragged);
+  const boxes = getRegionBoxes({ layout: open, width: 1440, height: 922 });
+  assert.equal(boxes.right.width, 420);
+  assert.equal(boxes.canvas.width, 1167 - 16 - 420 - 9);
+});
+
+test("a layout from before the right panel gets its block, last in the desk row", () => {
+  const old = structuredClone(LAYOUT);
+  const desk = findNode(old, "desk");
+  desk.children = desk.children.filter((c) => c.id !== "right");
+  assert.equal(isRightShown(old), false);
+  const next = withRight({ layout: old, isOpen: true });
+  assert.deepEqual(findNode(next, "desk").children.map((c) => c.id), ["canvas", "right"]);
+  assert.deepEqual(findNode(next, "right"), getRightNode({ isOpen: true }));
+  assert.ok(getNestingDepth({ layout: next }) <= HOST_ARG_MAX_DEPTH);
+  assert.deepEqual(withRight({ layout: old, isOpen: false }), LAYOUT);
 });
 
 test("the layout file's canvas holds the nodes the conductor writes", () => {
@@ -207,7 +237,7 @@ test("region boxes lay the Desk layout out over the window: side, tab row, canva
   assert.deepEqual(boxes.status, { x: 273, y: 890, width: 1167, height: 32 });
   assert.deepEqual(boxes.desk, { x: 273, y: 40, width: 1167, height: 850 });
   assert.equal(boxes.canvas.x, 281);
-  // No right island: the canvas takes the desk row inside its 8px padding.
+  // The right panel is closed: the canvas takes the desk row inside its 8px padding.
   assert.equal(boxes.right, undefined);
   assert.equal(boxes.canvas.width, 1167 - 16);
   // Round 6: the team's panes take the whole canvas; no head above them, no tiles, no empty desk.

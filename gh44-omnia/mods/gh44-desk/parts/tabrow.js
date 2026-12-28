@@ -1,12 +1,13 @@
 // The tab row (40px, chrome, window_drag; desk.js renderTabs): one tab per team of the
-// shown space, as stock Herdr (worst glyph, lead name, member count, × with Undo), then + New tab; on the right Settings. The tab row is always
+// shown space, as stock Herdr (worst glyph, lead name, member count, × with Undo), then + New tab; on the right an
+// icon per tab of the right panel (model/panelTabs.js), then Settings. The tab row is always
 // shown, so it owns most commands (commands.js), keeps the canvas in step with the store, and, from
 // slice 3.1, runs the conductor. Slice 2.9: tabs reorder by drag, and an agent dragged from the sidebar onto
 // the row opens or shows its team's tab (parts/tabDrag.js).
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { run, checking } from "herdr";
-import { iconButton, hoverLayer, trackHover, isHovered } from "../ui/kit.js";
+import { iconButton, vline, hoverLayer, trackHover, isHovered } from "../ui/kit.js";
 import { icon } from "../ui/icons.js";
 import { glyph } from "../ui/glyphs.js";
 import { fadeIn } from "../ui/motion.js";
@@ -25,6 +26,8 @@ import { getDeskTerminals } from "../model/sidebar.js";
 import { syncCanvas } from "../io/canvas.js";
 import { toggleSidebar, syncSide } from "../io/side.js";
 import { focusSearch } from "../io/search.js";
+import { readOpenPanelTab, togglePanel } from "../io/panel.js";
+import { getShownPanelTabs, getPanelCount, getPanelTabLabel } from "../model/panelTabs.js";
 import { openSettings, runOpenAtStart } from "../io/settings.js";
 import { SCENES, resetScene } from "./scenes.js";
 import { followStore } from "./conductor.js";
@@ -116,6 +119,27 @@ const tabButton = ({ ui, tab, index, isActive, world, terminals, drag, held, hol
     }), { ui, id });
 };
 
+// One icon per switched-on panel tab, pressed while open, its count beside it, then a thin line
+// before Settings.
+/** @param {{ ui: Ui }} params */
+const panelIcons = ({ ui }) => {
+  const shown = getShownPanelTabs({ settings: readStore("settings") });
+  if (shown.length === 0) return [];
+  const open = readOpenPanelTab();
+  const counts = readStore("panelCounts");
+  return [
+    ...shown.map((tab) => {
+      const count = getPanelCount({ counts, tab: tab.id });
+      const label = getPanelTabLabel({ tab, count });
+      return iconButton({
+        id: `panel-tab-${tab.id}`, ui, iconName: tab.icon, isPressed: open?.id === tab.id, badge: { kind: "count", n: count },
+        tooltip: label, ariaLabel: label, onClick: () => togglePanel({ tab: tab.id }),
+      });
+    }),
+    vline({ ui }),
+  ];
+};
+
 /** @param {{ view: any, ui: Ui }} params */
 export const render = ({ view, ui }) => {
   const { tokens, c } = ui;
@@ -140,6 +164,7 @@ export const render = ({ view, ui }) => {
     .child(iconButton({ id: "tab-new", ui, iconName: "plus", iconSize: tokens.size.icon, tooltip: "New tab  ⌘T", onClick: () => openNewTab() }))
     .child(div().flex_1().min_w(tokens.space.s4))
     .child(h_flex().flex_none().items_center().gap(tokens.space.s1)
+      .children(panelIcons({ ui }))
       .child(iconButton({ id: "settings", ui, iconName: "sliders", tooltip: "Desk settings  ⌘⌥,", onClick: () => openSettings() })))
     .when(held.agent !== null, (el) => el.child(tabRowHint({ ui, agent: /** @type {any} */ (held.agent) })));
 };
@@ -252,6 +277,10 @@ export const handleCommand = ({ name, value, cx }) => {
     // Slice 2.7: ⌘K expands the sidebar and puts the keyboard in its search, text selected.
     case "search":
       focusSearch({ isSelect: true });
+      return;
+    // The right panel's tabs (io/panel.js): panel:github.
+    case "panel":
+      togglePanel({ tab: value });
       return;
     case "settings":
       openSettings();

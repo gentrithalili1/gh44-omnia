@@ -8,14 +8,15 @@
 //   canvas before any agent.focus (io/stage.js), and in demo mode, where Desk sends no agent.focus,
 //   the agent the stage showed before it hid is put back (a real address the window showed).
 // - The no-tab shape keeps the stage island in the tree, hidden, with the empty desk shown.
-// - The tree is the live layout() with only #canvas replaced, so the sidebar, its size and other
-//   clicks stay as they are.
+// - The tree is the live layout() with only #canvas replaced and the right panel opened or closed as
+//   the store says, so the sidebar, sizes and other clicks stay as they are.
 import { run, checking, layout, focused, settings, terminals, panes, shared } from "herdr";
 import {
   getCanvasTree, getShapeKey, getStackSelections, replaceCanvas, findNode,
-  isAgentOnStage, getStageTerminal, getStageFocus, NODE, canDeskWriteLayout,
+  isAgentOnStage, getStageTerminal, getStageFocus, NODE, canDeskWriteLayout, isRightShown, withRight,
 } from "../model/deskLayout.js";
 import { getLiveTabs, getActiveTab } from "../model/tabs.js";
+import { getOpenPanelTab } from "../model/panelTabs.js";
 import { getAppearance } from "../model/tokens.js";
 import { withSideWish } from "../model/sidebar.js";
 import { readStore, writeStore } from "./shared.js";
@@ -31,7 +32,7 @@ let lastWrite = null;
 
 /**
  * @typedef {{ tab: import("../model/tabs.js").DeskTab | null, team: import("../model/world.js").DeskMember[],
- *   appearance: string, isDemo: boolean, isStageInTab: boolean }} CanvasWish
+ *   appearance: string, isDemo: boolean, isStageInTab: boolean, isPanelOpen: boolean }} CanvasWish
  */
 
 // What the canvas should show now, from the store and the world (io/tabs.js readTabs' rule: tabs
@@ -49,6 +50,7 @@ export const readCanvasWish = () => {
     appearance: getAppearance(settings()),
     isDemo: isDemo(),
     isStageInTab: readStageInTab({ tab, team }),
+    isPanelOpen: getOpenPanelTab({ panel: readStore("panel"), settings: readStore("settings") }) !== null,
   };
 };
 
@@ -68,7 +70,7 @@ const readStageInTab = ({ tab, team }) => {
 /** @param {CanvasWish} wish */
 export const getWishKey = (wish) => {
   const canvas = getCanvasTree(wish);
-  return `${getShapeKey(canvas)}|${JSON.stringify(getStackSelections(canvas))}`;
+  return `${getShapeKey(canvas)}|${JSON.stringify(getStackSelections(canvas))}|${wish.isPanelOpen}`;
 };
 
 // The stage shows its agent again (the empty desk or a shell tab → its terminal): put the tab's stage member back on it. Live it is an agent.focus (a paned agent also takes the keyboard through its
@@ -97,7 +99,18 @@ const writeLayout = ({ next }) => {
   run("layout.set", { layout: next });
 };
 
-// Bring the canvas in line with the store. Callers that change tabs or the stage body call it at
+// The right panel's block open or closed at once: a saved click, its width and the canvas untouched.
+// Nothing while the layout has no such block (syncCanvas adds it).
+/** @param {{ isOpen: boolean }} params */
+export const syncRight = ({ isOpen }) => {
+  if (checking()) return;
+  const current = layout();
+  if (!canDeskWriteLayout({ name: shared("layout"), layout: current }) || !findNode(current, NODE.right)) return;
+  countCall(isOpen ? "layout.show" : "layout.hide");
+  run(isOpen ? "layout.show" : "layout.hide", { id: NODE.right });
+};
+
+// Bring the canvas and the right panel in line with the store. Callers that change tabs or the stage body call it at
 // once; the tab row follows the store as a fallback. Sends nothing when the
 // layout already matches. Its old argument ({ hasTab }) is ignored: the store says it all.
 export const syncCanvas = () => {
@@ -108,9 +121,12 @@ export const syncCanvas = () => {
   const wish = readCanvasWish();
   const canvas = getCanvasTree(wish);
   const key = getShapeKey(canvas);
-  if (key !== getShapeKey(canvasNow)) {
+  // A layout from before the right panel gets its block the first time a tab opens.
+  const isBlockMissing = wish.isPanelOpen && !findNode(current, NODE.right);
+  if (key !== getShapeKey(canvasNow) || isBlockMissing) {
     const now = Date.now();
-    if (lastWrite?.key === key && now - lastWrite.at < PENDING_WRITE_MS) return;
+    const writeKey = `${key}|${wish.isPanelOpen}`;
+    if (lastWrite?.key === writeKey && now - lastWrite.at < PENDING_WRITE_MS) return;
     // The stage's agent block goes (hidden island, or a shell tab's terminal in its place, slice
     // 3.6). Saved only while it is drawn (06 change 103).
     const isAgentShownNow = isAgentOnStage(canvasNow);
@@ -123,13 +139,14 @@ export const syncCanvas = () => {
     const replaced = replaceCanvas({ layout: current, canvas });
     if (!replaced) return;
     // The side stack as omnia.desk.collapsed wishes it (slice 2.4): layout() may lag a ⌘B just sent.
-    const next = withSideWish({ layout: replaced, isCollapsed: readStore("collapsed") === true, sidebarPx: Number(readStore("sidePx")) });
-    lastWrite = { key, at: now };
+    const next = withSideWish({ layout: withRight({ layout: replaced, isOpen: wish.isPanelOpen }), isCollapsed: readStore("collapsed") === true, sidebarPx: Number(readStore("sidePx")) });
+    lastWrite = { key: writeKey, at: now };
     writeLayout({ next });
     if (!isAgentShownNow && isAgentShown) refocusStage({ wish });
     if (isNewShell && !isDemo()) run("pane.focus", { terminal: shellTerm });
     return;
   }
+  if (isRightShown(current) !== wish.isPanelOpen) syncRight({ isOpen: wish.isPanelOpen });
   // Same shape: only the stage body's stack moves.
   for (const { stack, child } of getStackSelections(canvas)) {
     const node = findNode(current, stack);
@@ -153,7 +170,7 @@ export const isCanvasBehind = (wish) => {
   const canvasNow = findNode(current, NODE.canvas);
   if (!canvasNow) return false;
   const canvas = getCanvasTree(wish);
-  if (getShapeKey(canvas) !== getShapeKey(canvasNow)) return true;
+  if (getShapeKey(canvas) !== getShapeKey(canvasNow) || isRightShown(current) !== wish.isPanelOpen) return true;
   return getStackSelections(canvas).some(({ stack, child }) => {
     const node = findNode(current, stack);
     return (node?.active ?? node?.children?.[0]?.id ?? null) !== child;

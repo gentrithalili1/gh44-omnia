@@ -14,6 +14,8 @@ import { iconButton, button, hoverLayer, ringLayer, field, kbd, switchControl, t
 import { icon } from "../ui/icons.js";
 import { pop, enter, isEntered } from "../ui/motion.js";
 import { readStore, writeStore } from "../io/shared.js";
+import { setPanelTabOn } from "../io/panel.js";
+import { PANEL_TABS, getPanelSettingKey } from "../model/panelTabs.js";
 import { readSettings, readAppearance, writeSetting, forgetSettings, SETTINGS_BOX } from "../io/settings.js";
 import { loadReposFolder, writeReposFolder } from "../io/newWork.js";
 import { NEW_WORK_COPY } from "../model/newWork.js";
@@ -29,8 +31,8 @@ const NAV_W = 180;
 const MENU_MIN_W = 160;
 // A press outside an open menu closes it; its click on the same select must not reopen it.
 const REOPEN_GUARD_MS = 400;
-// Controls in one section, at most (New work has four).
-const MAX_CONTROLS = 4;
+// Controls in one section, at most: each needs a focus handle.
+const MAX_CONTROLS = Math.max(...Object.values(SETTINGS_SECTIONS).map((s) => s.rows.filter((r) => r.control.kind !== "kbd").length));
 // The repos folder's path: at most this wide before it truncates.
 const FOLDER_W = 220;
 const STAGE_KEY = "panel";
@@ -137,7 +139,9 @@ const handleFocusStep = ({ view, step, cx }) => {
 
 /** @param {{ view: any, key: string, value: unknown, cx: any }} params */
 const handleChange = ({ view, key, value, cx }) => {
-  writeSetting({ key, value });
+  const panelTab = PANEL_TABS.find((t) => getPanelSettingKey(t.id) === key);
+  if (panelTab) setPanelTabOn({ tab: panelTab.id, isOn: value === true });
+  else writeSetting({ key, value });
   const set = stateOf(view);
   if (set) set.menu = null;
   cx.notify();
@@ -349,6 +353,7 @@ const settingRow = ({ view, ui, row, stop }) => {
     }
   };
   return h_flex().id(`set-row-${row.key}`).w_full().items_center().gap(tokens.space.s5).py(tokens.space.s4).border_b(1).border_color(c.hairline)
+    .when(Boolean(row.icon), (/** @type {any} */ el) => el.child(icon({ name: row.icon ?? "", size: tokens.size.iconLg, color: c.textSubtle })))
     .child(v_flex().flex_1().min_w(0)
       .child(div().text_size(tokens.type.base).text_color(c.text).child(row.label))
       .when(Boolean(row.description), (/** @type {any} */ el) => el.child(div().mt(2).text_size(tokens.type.xs).text_color(c.textMuted).child(row.description))))

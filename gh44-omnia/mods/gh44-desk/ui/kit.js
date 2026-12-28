@@ -315,3 +315,7 @@ export const chevron = ({ id, ui, isOpen, color = ui.c.textSubtle, size = ui.tok
 /** @param {{ id: string, ui: Ui, children: any[] }} params */
 export const islandHead = ({ id, ui, children }) => h_flex().id(id).flex_none().h(ui.tokens.size.headH).w_full().items_center()
   .gap(ui.tokens.space.s4).pl(ui.tokens.space.s6).pr(ui.tokens.space.s4).border_b(1).border_color(ui.c.hairline).children(children);
+
+// A thin upright line between groups of buttons in a row (the tab row's, before Settings).
+/** @param {{ ui: Ui }} params */
+export const vline = ({ ui }) => div().flex_none().w(1).h(ui.tokens.size.iconLg).mx(ui.tokens.space.s2).bg(ui.c.border);

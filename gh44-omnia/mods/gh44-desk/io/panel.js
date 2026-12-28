@@ -2,13 +2,15 @@
 import { getNextPanel, getOpenPanelTab, getPanelSettingKey } from "../model/panelTabs.js";
 import { setSetting } from "../model/settings.js";
 import { readStore, writeStore } from "./shared.js";
-import { syncCanvas } from "./canvas.js";
+import { syncCanvas, syncRight } from "./canvas.js";
 
 export const readOpenPanelTab = () => getOpenPanelTab({ panel: readStore("panel"), settings: readStore("settings") });
 
 /** @param {string | null} value */
 const setPanel = (value) => {
   writeStore({ name: "panel", value });
+  // Sent even when layout() looks right: it can lag a click just before.
+  syncRight({ isOpen: readOpenPanelTab() !== null });
   syncCanvas();
 };
 

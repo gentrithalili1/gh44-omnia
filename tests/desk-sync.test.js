@@ -34,13 +34,13 @@ const findNode = ({ node, id }) => {
   return null;
 };
 
-/** The shipped Desk frame as the conductor leaves it: a grid canvas with real terminals, the rail shown, a dragged sidebar, and a right island an older Desk left. */
+/** The shipped Desk frame as the conductor leaves it: a grid canvas with real terminals, the rail shown, a dragged sidebar, and the right panel open at a dragged width. */
 const makeLiveDesk = () => {
   const live = structuredClone(SHIPPED_DESK);
   const side = findNode({ node: live, id: "side" });
   side.active = "rail";
   side.size = { px: 300 };
-  findNode({ node: live, id: "desk" }).children.push({ id: "right", type: "block", hidden: true, content: { mod: "gh44-desk", props: { part: "right" } } });
+  Object.assign(findNode({ node: live, id: "right" }), { hidden: false, size: { px: 420 } });
   const canvas = findNode({ node: live, id: "canvas" });
   canvas.children = [{ id: "grid-1", type: "block", content: { terminal: "t9z" } }];
   return live;
@@ -74,7 +74,7 @@ const runSync = (checkout) => spawnSync("bash", [join(checkout.repo, "sync.sh")]
   encoding: "utf8", env: { ...process.env, HOME: checkout.root, HERDR_APP_HOME: checkout.appHome },
 });
 
-test("sync copies the Desk layout back with the conductor's canvas and rail reset to the frame, and an old right island gone", () => {
+test("sync copies the Desk layout back with the conductor's canvas and rail reset to the frame, and the right panel closed at its live width", () => {
   const checkout = makeCheckout({ keys: { global: {}, ...DESK_KEYS, "layout:gh44-desk": { ...DESK_KEYS["layout:gh44-desk"], "cmd-j": "gh44-desk.mine" } } });
   const r = runSync(checkout);
   assert.equal(r.status, 0, r.stdout + r.stderr);
@@ -82,7 +82,7 @@ test("sync copies the Desk layout back with the conductor's canvas and rail rese
   assert.deepEqual(findNode({ node: desk, id: "canvas" }), findNode({ node: SHIPPED_DESK, id: "canvas" }));
   assert.equal(findNode({ node: desk, id: "side" }).active, "sidebar");
   assert.deepEqual(findNode({ node: desk, id: "side" }).size, { px: 300 }, "sizes stay as they are live");
-  assert.equal(findNode({ node: desk, id: "right" }), null);
+  assert.deepEqual(findNode({ node: desk, id: "right" }), { ...findNode({ node: SHIPPED_DESK, id: "right" }), size: { px: 420 } });
   assert.doesNotMatch(JSON.stringify(desk), /t9z/, "no live terminal address reaches the checkout");
   const keys = readJson(join(checkout.repo, "gh44-omnia", "layouts", "gh44-desk.keys.json"));
   assert.equal(keys["layout:gh44-desk"]["cmd-j"], "gh44-desk.mine");
@@ -90,6 +90,18 @@ test("sync copies the Desk layout back with the conductor's canvas and rail rese
   assert.deepEqual(Object.keys(keys), ["layout:gh44-desk", "mod:gh44-desk"]);
   assert.ok(!readdirSync(join(checkout.repo, "gh44-omnia", "layouts")).some((name) => /\.(live|tmp)$/.test(name)), "no temp files are left");
   assert.match(r.stdout, /synced: layouts\/gh44-omnia.json layouts\/gh44-desk.json layouts\/gh44-desk.keys.json/);
+  rmSync(checkout.root, { recursive: true, force: true });
+});
+
+test("sync from a live layout older than the right panel keeps the checkout's panel", () => {
+  const live = makeLiveDesk();
+  const row = findNode({ node: live, id: "desk" });
+  row.children = row.children.filter((/** @type {any} */ c) => c.id !== "right");
+  const checkout = makeCheckout({ liveDesk: live });
+  const r = runSync(checkout);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const desk = readJson(join(checkout.repo, "gh44-omnia", "layouts", "gh44-desk.json"));
+  assert.deepEqual(findNode({ node: desk, id: "desk" }), findNode({ node: SHIPPED_DESK, id: "desk" }));
   rmSync(checkout.root, { recursive: true, force: true });
 });
 

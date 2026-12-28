@@ -29,7 +29,12 @@ export const NODE = {
   // Pane gaps option patches as a tab block (content.pane), or every write fails.
   solo: "solo",
   empty: "empty",
+  // The right panel (model/panelTabs.js), beside the canvas in the desk row; hidden while closed.
+  desk: "desk",
+  right: "right",
 };
+// The right panel's width in px: as shipped, and how far its divider drags.
+const PANEL_PX = { width: 360, min: 280, max: 640 };
 const TERM_CHILDREN = [NODE.term, NODE.solo];
 
 const MOD = "gh44-desk";
@@ -213,6 +218,44 @@ const shapeOf = (node) => {
     border: node.border?.color ?? null,
     children: Array.isArray(node.children) ? node.children.map(shapeOf) : [],
   };
+};
+
+// The right panel's block, hidden while no tab is open. Its shown state and its width are saved
+// clicks (layout.show, layout.hide, a drag of the divider), so the width stays through a close.
+/** @param {{ isOpen: boolean }} params */
+export const getRightNode = ({ isOpen }) => ({
+  id: NODE.right,
+  type: "block",
+  size: { px: PANEL_PX.width },
+  min: PANEL_PX.min,
+  max: PANEL_PX.max,
+  radius: SIZE.islandRadius,
+  border: { width: 1, color: "hover" },
+  hidden: !isOpen,
+  content: modContent({ part: "right" }),
+});
+
+// Is the right panel shown in a layout read back from layout()? A layout without it counts as closed.
+/** @param {any} layout */
+export const isRightShown = (layout) => {
+  const right = findNode(layout, NODE.right);
+  return Boolean(right) && right.hidden !== true;
+};
+
+// The layout with the right panel open or closed. One installed before the panel gets its block,
+// last in the desk row. A new tree; the one passed in is not changed.
+/** @param {{ layout: any, isOpen: boolean }} params */
+export const withRight = ({ layout, isOpen }) => {
+  const hasRight = findNode(layout, NODE.right) !== null;
+  /** @param {any} node @returns {any} */
+  const walk = (node) => {
+    if (!node || typeof node !== "object") return node;
+    if (node.id === NODE.right) return { ...node, hidden: !isOpen };
+    if (!Array.isArray(node.children)) return node;
+    const children = node.children.map(walk);
+    return { ...node, children: node.id === NODE.desk && !hasRight ? [...children, getRightNode({ isOpen })] : children };
+  };
+  return walk(layout);
 };
 
 // One string per canvas shape: equal keys need no layout.set.

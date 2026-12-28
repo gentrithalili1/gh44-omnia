@@ -46,7 +46,7 @@ const logos = (tools) => {
 
 /** @type {Record<string, (tools: SceneTools) => void>} */
 export const SETTINGS_SCENES = Object.fromEntries([
-  ...["general", "sidebar", "newwork", "keyboard", "appearance"]
+  ...["general", "sidebar", "panel", "newwork", "keyboard", "appearance"]
     .flatMap((tab) => [[`settings-${tab}`, onTab(tab)], [`settings-${tab}-light`, onTab(tab)]]),
   ["logos", logos],
   ["logos-light", logos],

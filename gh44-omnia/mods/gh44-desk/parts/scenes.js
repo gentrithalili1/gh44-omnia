@@ -30,7 +30,7 @@ const SCENE_OVERLAYS = ["nwOverlay", "settingsOverlay", "menuOverlay", "closeAsk
 const SCENE_RESETS = [
   "lens", "side", "search", "searchAsk", "sel", "quick", "namingView", "renaming", "drag",
   "toasts", "treeAsk", "treeReveal", "answerDemo", "menuDemo",
-  "dropDemo", "viewsDemo", "nwDemo", "seenDemo", "settings", "hoverDemo", "sectionH",
+  "dropDemo", "viewsDemo", "nwDemo", "seenDemo", "settings", "hoverDemo", "sectionH", "panel", "panelCounts",
 ];
 
 /** @param {{ writeStore: SceneTools["writeStore"] }} params */
@@ -171,6 +171,24 @@ const focusScene = (tools) => {
   tools.writeStore({ name: "tabs", value: openTeam({ tabs: [], active: null, root: "t41", focus: "t41" }).tabs });
 };
 
+// The right panel: its GitHub icon with a count, closed; and open on GitHub.
+/** @param {SceneTools} tools */
+const panelClosed = (tools) => {
+  tabs(tools);
+  tools.writeStore({ name: "panelCounts", value: { github: 7 } });
+};
+/** @param {SceneTools} tools */
+const panelOpen = (tools) => {
+  panelClosed(tools);
+  tools.writeStore({ name: "panel", value: "github" });
+};
+// The panel's one switch off: no icon, no line, no panel, though the store still names it.
+/** @param {SceneTools} tools */
+const panelOff = (tools) => {
+  panelOpen(tools);
+  tools.writeStore({ name: "settings", value: { ...getStoreDefault("settings"), "panel:github": false } });
+};
+
 /** @type {Record<string, (tools: SceneTools) => void>} */
 export const SCENES = {
   frame,
@@ -206,6 +224,11 @@ export const SCENES = {
   "rail-peek-light": railPeek({ lens: "spaces", key: "space:omnia", top: 200 }),
   "rail-peek-status": railPeek({ lens: "status", key: "status:needs", top: 200 }),
   "rail-peek-lead": railPeek({ lens: "lead", key: "lead:t41", top: 200 }),
+  "panel-open": panelOpen,
+  "panel-open-light": panelOpen,
+  "panel-closed": panelClosed,
+  "panel-closed-light": panelClosed,
+  "panel-off": panelOff,
   ...NEW_WORK_SCENES,
   ...SETTINGS_SCENES,
   ...CANVAS_SCENES,

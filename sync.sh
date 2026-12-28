@@ -45,8 +45,8 @@ copy_without_home "$APP_HOME/keys.json" "$HERE/keys.json"
 copy_without_home "$APP_HOME/settings.json" "$HERE/settings.json"
 
 # Desk's conductor rewrites the canvas for the shown tab (real terminal addresses in it) and flips
-# the sidebar stack: those go back to the frame kept here. Sizes stay live. A right island an older
-# Desk left in the live layout goes (Overview and Changes are gone, 2026-12).
+# the sidebar stack: those go back to the frame kept here. Sizes stay live. The right panel is the
+# frame's too, closed, with its live width: a live layout from before it does not take it out here.
 D="$ENTRY/layouts/$DESK_LAYOUT.json"
 if [ -f "$D.live" ]; then
   jq --indent 2 --slurpfile kept "$D" '
@@ -54,7 +54,8 @@ if [ -f "$D.live" ]; then
     walk(if type != "object" then .
       elif .id == "canvas" then kept("canvas")
       elif .id == "side" then del(.hidden, .active) + (kept(.id) | {hidden, active} | with_entries(select(.value != null)))
-      elif (.children | type) == "array" then .children |= map(select(.id? != "right"))
+      elif .id == "desk" then (first(.children[] | select(.id? == "right") | .size) // null) as $size
+        | .children |= map(select(.id? != "right")) + [kept("right") + (if $size then {size: $size} else {} end)]
       else . end)' "$D.live" > "$D.tmp"
   mv "$D.tmp" "$D"
   rm -f "$D.live"

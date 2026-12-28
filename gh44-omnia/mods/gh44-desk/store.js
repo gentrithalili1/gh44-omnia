@@ -71,6 +71,10 @@ export const STORE = {
   closeAskOverlay: { key: "omnia.desk.closeAskOverlay", initial: null },
   // Slice 2.4: the sidebar's width before it collapsed to the rail, to expand back to it (px)
   sidePx: { key: "omnia.desk.sidePx", initial: 272 },
+  // The right panel's open tab (model/panelTabs.js PANEL_TABS id), null while it is closed: string | null
+  panel: { key: "omnia.desk.panel", initial: /** @type {string | null} */ (null) },
+  // What waits on you in each panel tab, written by the tab's data code, on its icon: { [tab id]: number }
+  panelCounts: { key: "omnia.desk.panelCounts", initial: /** @type {Record<string, number>} */ ({}) },
   // Slice 3.5: permissions answered in demo mode, { address: { choice, at } } (model/permission.js withDemoAnswers)
   answerDemo: { key: "omnia.desk.answerDemo", initial: {} },
   // Slice 2.5: row actions the menus asked for, run by the tab row (command rowAct): [{ id, at, action: { kind, ... } }]

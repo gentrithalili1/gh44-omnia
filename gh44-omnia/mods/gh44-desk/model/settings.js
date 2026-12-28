@@ -4,6 +4,8 @@
 // Desk makes from them: what the desk shows at start, the appearance in
 // settings.json, the astronaut icon for a state.
 
+import { PANEL_TABS, getPanelSettingDefaults, getPanelSettingKey } from "./panelTabs.js";
+
 // Every setting and its default. `side` lives in its own store (omnia.desk.side, the sidebar head
 // writes it too) and `theme` in Herdr's settings.json (appearance); the dialog shows both here.
 export const SETTINGS_DEFAULTS = Object.freeze({
@@ -12,6 +14,8 @@ export const SETTINGS_DEFAULTS = Object.freeze({
   defaultCheckout: "new",
   renameWithHaiku: true,
   icons: "logos",
+  // One switch per tab of the right panel ("panel:github").
+  ...getPanelSettingDefaults(),
 });
 
 /** @typedef {typeof SETTINGS_DEFAULTS} DeskSettings */
@@ -29,7 +33,7 @@ export const SETTING_OPTIONS = {
   icons: [{ value: "logos", label: "Logos" }, { value: "glyphs", label: "Minimalist" }, { value: "astronauts", label: "Astronauts" }],
 };
 
-const SWITCH_KEYS = /** @type {const} */ (["renameWithHaiku"]);
+const SWITCH_KEYS = ["renameWithHaiku", ...PANEL_TABS.map((t) => getPanelSettingKey(t.id))];
 
 // A stored settings value made whole: every known key with a valid value (the default otherwise),
 // unknown keys dropped. Older stores (the comp's four keys) keep what they had.
@@ -61,7 +65,7 @@ export const setSetting = ({ settings, key, value }) => {
 };
 
 /** @param {string} key */
-export const isSwitchKey = (key) => /** @type {readonly string[]} */ (SWITCH_KEYS).includes(key);
+export const isSwitchKey = (key) => SWITCH_KEYS.includes(key);
 
 // ── The dialog ──
 
@@ -71,13 +75,14 @@ export const SETTINGS_COPY = {
   close: "Close settings",
 };
 
-/** @typedef {"general" | "sidebar" | "newwork" | "keyboard" | "appearance"} SettingsTab */
+/** @typedef {"general" | "sidebar" | "panel" | "newwork" | "keyboard" | "appearance"} SettingsTab */
 
 // The nav, in the comp's order. Factory has no entry: it stays hidden until it ships (03 §4.13, round 3).
 /** @type {{ id: SettingsTab, label: string }[]} */
 export const SETTINGS_NAV = [
   { id: "general", label: "General" },
   { id: "sidebar", label: "Sidebar" },
+  { id: "panel", label: "Panel tabs" },
   { id: "newwork", label: "New work" },
   { id: "keyboard", label: "Keyboard" },
   { id: "appearance", label: "Appearance" },
@@ -110,8 +115,8 @@ export const KEYBOARD_ROWS = [
 ].map(([keys, label]) => ({ keys, label }));
 
 /**
- * A row of a section: a label, a description (may be empty) and its control.
- * @typedef {{ key: string, label: string, description: string,
+ * A row of a section: a label, a description (may be empty), its control and, on a panel tab, its icon.
+ * @typedef {{ key: string, label: string, description: string, icon?: string,
  *   control: { kind: "select", options: SettingOption[] } | { kind: "switch" } | { kind: "kbd", keys: string } | { kind: "folder" } }} SettingRow
  */
 
@@ -134,6 +139,10 @@ export const SETTINGS_SECTIONS = {
     rows: [
       selectRow("side", "Layout", "Sections: Spaces, Agents and Terminals. Merged: one tree of spaces, each with its agents and terminals"),
     ],
+  },
+  panel: {
+    title: "Panel tabs",
+    rows: PANEL_TABS.map((t) => ({ ...switchRow(getPanelSettingKey(t.id), t.name, t.description), icon: t.icon })),
   },
   newwork: {
     title: "New work",

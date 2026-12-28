@@ -20,6 +20,7 @@ export const COMMANDS = {
   rowNext: { owner: "tabrow", area: "sidebar", about: "Next agent in the sidebar (⌥↓)" },
   view: { owner: "tabrow", area: "sidebar", about: "Agents view n, from view1 … view9 (⌥1 … ⌥9)" },
   attention: { owner: "tabrow", area: "sidebar", about: "Open the oldest wait, then the next (⌘⇧A)" },
+  panel: { owner: "tabrow", area: "right", about: "Open or close a tab of the right panel (panel:github)" },
   settings: { owner: "tabrow", area: "settings", about: "Desk settings dialog (⌘⌥,)" },
   escape: { owner: "tabrow", area: "tabrow", about: "Close one layer (esc)" },
   undo: { owner: "status", area: "status", about: "Run the newest shown toast's Undo (⌘Z), or one toast's (undo:<id>, its button)" },

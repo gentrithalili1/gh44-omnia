@@ -54,12 +54,12 @@ test("setSetting returns the whole value after a valid change, null otherwise", 
   assert.equal(setSetting({ settings: {}, key: "closeLeadTab", value: "ask" }), null);
 });
 
-test("isSwitchKey names the switch", () => {
-  assert.deepEqual(Object.keys(SETTINGS_DEFAULTS).filter(isSwitchKey), ["renameWithHaiku"]);
+test("isSwitchKey names the switches", () => {
+  assert.deepEqual(Object.keys(SETTINGS_DEFAULTS).filter(isSwitchKey), ["renameWithHaiku", "panel:github"]);
 });
 
 test("the nav is the comp's sections, Factory hidden, Desk gone (round 8); General is the first shown", () => {
-  assert.deepEqual(SETTINGS_NAV.map((n) => n.label), ["General", "Sidebar", "New work", "Keyboard", "Appearance"]);
+  assert.deepEqual(SETTINGS_NAV.map((n) => n.label), ["General", "Sidebar", "Panel tabs", "New work", "Keyboard", "Appearance"]);
   assert.equal(DEFAULT_SETTINGS_TAB, "general");
   assert.equal(toSettingsTab("keyboard"), "keyboard");
   assert.equal(toSettingsTab("factory"), "general");

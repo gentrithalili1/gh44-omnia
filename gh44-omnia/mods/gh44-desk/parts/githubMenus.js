@@ -3,7 +3,7 @@
 // Popup under what opened them; one is open at a time and holds the keyboard until it closes.
 import { Popup } from "gpui-base";
 import { FILTER_ACTIONS, getChosenValue, getFilterMenu, getFilterOptions, getFirstIndex, getRepoGroups, getScopeGroups, getPickStrip, getRowMenuGroups, getScopeValue, hasOptionSearch, hasRowSearch, readScopeValue, stepFoot, stepOption } from "../model/githubMenus.js";
-import { clearGithubFilter, clearGithubFilters, pickGithubFilter, pickGithubRepo, pickGithubScope, readGithub, readGithubMenu, removeGithubSet, renameGithubSet, retryGithubOptions, runGithubMenuItem, saveGithubSet, updateGithubSet, useGithubSet } from "../io/github.js";
+import { clearGithubFilter, clearGithubFilters, pickGithubFilter, pickGithubRepo, pickGithubScope, readGithub, readGithubMenu, removeGithubSet, requestGithubAvatars, renameGithubSet, retryGithubOptions, runGithubMenuItem, saveGithubSet, updateGithubSet, useGithubSet } from "../io/github.js";
 import { chipStop, rowsStop } from "../model/githubFocus.js";
 import { focusStop } from "./githubFocus.js";
 import { accordionMenu, getMenuChild, getMenuItems, selectMenu } from "./newWorkSelect.js";
@@ -58,6 +58,18 @@ const readList = ({ gh, view, menu }) => {
 const readFilterMenu = ({ gh, view, menu }) => getFilterMenu({
   view, open: menu.field, query: gh.menuSearch.value(), isNaming: menu.isNaming, pinned: menu.pinned, changedSet: getChangedSet({ gh, view }),
 });
+
+// The people an open author or assignee list shows, those with the typed text only: their pictures
+// load. None once it is closed, however it closed.
+/** @param {{ gh: GithubState, view: GithubView }} params */
+export const askPictures = ({ gh, view }) => {
+  const { menu } = gh;
+  const def = menu?.kind === "chip" || menu?.kind === "filters" ? findDef({ view, field: menu.field }) : null;
+  const people = menu && def?.hasAvatars
+    ? getFilterOptions({ def, filters: view.filters, pinned: menu.pinned, query: gh.menuSearch.value() }).filter((o) => o.avatar).map((o) => o.value) : [];
+  if (people.length > 0 || gh.hasAskedPictures) requestGithubAvatars(people);
+  gh.hasAskedPictures = people.length > 0;
+};
 
 // The set the list came from, once something on screen is no longer as it says.
 /** @param {{ gh: GithubState, view: GithubView }} params */

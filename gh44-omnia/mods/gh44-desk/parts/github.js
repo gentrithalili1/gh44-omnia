@@ -20,7 +20,7 @@ import { MENU_KEYS } from "./newWorkSelect.js";
 import { SEARCH_KEYS, githubBar } from "./githubBar.js";
 import { makeSearchBox } from "./githubSearchText.js";
 import { asStop, focusStop, getFocusedStop, hasRing, makeFocusHandles } from "./githubFocus.js";
-import { focusMenuList, keepMenuFocus, closeGithubMenu, handleMenuSearch, isGithubMenuOpen, makeGithubMenu, stepMenuFoot, toggleGithubMenu, withGithubMenu } from "./githubMenus.js";
+import { askPictures, focusMenuList, keepMenuFocus, closeGithubMenu, handleMenuSearch, isGithubMenuOpen, makeGithubMenu, stepMenuFoot, toggleGithubMenu, withGithubMenu } from "./githubMenus.js";
 import { countGithubNotes, githubList } from "./githubRows.js";
 import { readGithubScene } from "./githubScenes.js";
 
@@ -33,7 +33,7 @@ import { readGithubScene } from "./githubScenes.js";
 // from, still known once a filter changed. hoverRow, hoverAct: the row and the button under the pointer, by row id.
 /**
  * @typedef {{ usedSet: { repo: string, id: string } | null, focusAskAt: number, handle: any, handles: Record<string, any>, order: string[], tabAt: number, menuHandle: any, search: any, menuSearch: any, name: any, scroll: any, menuScroll: any, chipScroll: any, chipsDrawn: string, searchBox: import("./githubSearchText.js").SearchBox, isSearchFocused: boolean,
- *   isKeyboard: boolean, at: string | null, place: import("../model/githubPanel.js").GithubPlace | null, openedId: string | null, hoverRow: string | null, hoverAct: string | null, width: number, menu: import("./githubMenus.js").GithubMenu | null,
+ *   isKeyboard: boolean, at: string | null, place: import("../model/githubPanel.js").GithubPlace | null, openedId: string | null, hasAskedPictures: boolean, hoverRow: string | null, hoverAct: string | null, width: number, menu: import("./githubMenus.js").GithubMenu | null,
  *   closedMenu: string | null, closedAt: number, isSyncing: boolean, syncedText: string, isFollowing: boolean, scene: number }} GithubState
  */
 
@@ -53,7 +53,7 @@ export const init = ({ view, cx }) => {
   /** @type {GithubState} */
   const gh = {
     handle: cx.focus_handle(), handles: makeFocusHandles(cx), order: [], tabAt: 0, menuHandle: cx.focus_handle(), search: InputState.new({ value: readGithub().text }), menuSearch: InputState.new({ value: "" }), name: InputState.new({ value: "" }),
-    scroll: ScrollHandle.new(), menuScroll: ScrollHandle.new(), chipScroll: ScrollHandle.new(), chipsDrawn: "", searchBox: makeSearchBox(), isSearchFocused: false, isKeyboard: false, at: null, place: null, openedId: null, hoverRow: null, hoverAct: null, width: 0,
+    scroll: ScrollHandle.new(), menuScroll: ScrollHandle.new(), chipScroll: ScrollHandle.new(), chipsDrawn: "", searchBox: makeSearchBox(), isSearchFocused: false, isKeyboard: false, at: null, place: null, openedId: null, hasAskedPictures: false, hoverRow: null, hoverAct: null, width: 0,
     usedSet: null, focusAskAt: 0, menu: null, closedMenu: null, closedAt: 0, isSyncing: false, syncedText: readGithub().text, isFollowing: false, scene: 0,
   };
   view.github = gh;
@@ -398,6 +398,7 @@ export const render = ({ view: copy, ui, tab }) => {
     gh.order = getFocusOrder({ view, stops, hasBar });
     keepFocus({ view: copy, gh });
     keepMenuFocus({ view: copy, gh });
+    askPictures({ gh, view });
     // The lit row: with the keyboard on the list, or on the panel after a click.
     const name = getFocusedStop(gh);
     if (name !== null) at = getStopAt({ stops, name, at })?.key ?? null;

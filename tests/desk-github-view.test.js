@@ -39,6 +39,10 @@ const part = await import("../gh44-omnia/mods/gh44-desk/parts/github.js");
 const { makeUi, createPointer } = await import("../gh44-omnia/mods/gh44-desk/ui/kit.js");
 const { readStore, writeStore } = await import("../gh44-omnia/mods/gh44-desk/io/shared.js");
 const { getPanelTab } = await import("../gh44-omnia/mods/gh44-desk/model/panelTabs.js");
+const { readGithub } = await import("../gh44-omnia/mods/gh44-desk/io/github.js");
+const { getShownPeople } = await import("../gh44-omnia/mods/gh44-desk/io/githubAvatars.js");
+const { NO_ASSIGNEE } = await import("../gh44-omnia/mods/gh44-desk/model/githubFilters.js");
+const { askPictures, makeGithubMenu } = await import("../gh44-omnia/mods/gh44-desk/parts/githubMenus.js");
 
 const makeHandle = () => {
   const handle = { focus: () => { const old = state.focus; state.focus = handle; if (old !== handle) old?.fire?.("blur"); }, is_focused: () => state.focus === handle };
@@ -598,4 +602,28 @@ test("details closed on a PR that left its group: the keyboard is on the row now
   for (const f of timers.splice(0)) f(cx);
   assert.equal(t.gh.at, lit);
   assert.ok(t.gh.handles["rows:needs"].is_focused());
+});
+
+test("an open people list asks for the pictures of those it shows, in order; closed, for none", async () => {
+  const t = await start();
+  const view = /** @type {any} */ (readGithub());
+  t.gh.menu = makeGithubMenu({ gh: t.gh, kind: "chip", field: "authors" });
+  writeStore({ name: "demo", value: false });
+  const shown = () => {
+    askPictures({ gh: t.gh, view });
+    return getShownPeople();
+  };
+  const everyone = shown();
+  assert.ok(everyone.length > 1);
+  t.gh.menuSearch.set_value(everyone[1]);
+  assert.deepEqual(shown(), [everyone[1]]);
+  t.gh.menuSearch.set_value("");
+  t.gh.menu = makeGithubMenu({ gh: t.gh, kind: "chip", field: "labels" });
+  assert.deepEqual(shown(), []);
+  t.gh.menu = makeGithubMenu({ gh: t.gh, kind: "filters", field: "assignees" });
+  assert.ok(shown().length > 0);
+  assert.ok(!getShownPeople().includes(NO_ASSIGNEE));
+  t.gh.menu = null;
+  assert.deepEqual(shown(), []);
+  writeStore({ name: "demo", value: true });
 });

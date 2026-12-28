@@ -1,5 +1,5 @@
 // Pure, so tests/ can load it.
-// Which repo the GitHub panel tab shows, the repos its picker lists (the open spaces'), and where a
+// Which repo the GitHub panel tab shows (the active agent's), the repos its picker lists, and where a
 // PR's agent starts.
 import { toRecord } from "../lib/omnia/guards.js";
 
@@ -8,27 +8,39 @@ import { toRecord } from "../lib/omnia/guards.js";
 /** @typedef {{ repo: string | null, common: string | null, isLinked: boolean }} RepoPlace */
 /** @typedef {{ id: string, folder: string, machine: string | null, branch: string | null }} RepoSpaceInput */
 /** @typedef {RepoSpaceInput & { isLinked: boolean }} RepoSpace */
-/** @typedef {{ repo: string, name: string, main: string | null, machine: string | null, spaces: RepoSpace[] }} GithubRepo */
-/** @typedef {{ repo: string, space: string | null }} RepoPick */
+// at: a folder of it to ask git through. spaces: the open ones in it, none when only an agent works there.
+/** @typedef {{ folder: string, machine: string | null }} FolderAt */
+/** @typedef {{ repo: string, name: string, main: string | null, machine: string | null, at: FolderAt | null, spaces: RepoSpace[] }} GithubRepo */
+// The shown repo as stored: agent is the active one when it was decided, isPick: picked by hand.
+/** @typedef {{ repo: string, agent: string | null, isPick: boolean }} ShownRepo */
 
 /** @param {{ folder: string, machine: string | null }} params */
 export const getPlaceKey = ({ folder, machine }) => JSON.stringify([machine, folder]);
 
 const GIT_FOLDER = /\/\.git\/?$/;
 
-// The open spaces' GitHub repos in space order, each once.
-/** @param {{ spaces: RepoSpaceInput[], places: Record<string, RepoPlace> }} params @returns {GithubRepo[]} */
-export const getGithubRepos = ({ spaces, places }) => {
+/** @param {string} repo */
+const getRepoLabel = (repo) => repo.split("/").pop() ?? repo;
+
+// The GitHub repos of the open spaces, then of the other folders agents work in, each once.
+/** @param {{ spaces: RepoSpaceInput[], folders?: FolderAt[], places: Record<string, RepoPlace> }} params @returns {GithubRepo[]} */
+export const getGithubRepos = ({ spaces, folders = [], places }) => {
   /** @type {Map<string, GithubRepo>} */
   const repos = new Map();
-  for (const space of spaces) {
-    const place = places[getPlaceKey(space)];
-    if (!place?.repo) continue;
+  /** @param {FolderAt} at */
+  const add = ({ folder, machine }) => {
+    const place = places[getPlaceKey({ folder, machine })];
+    if (!place?.repo) return null;
     const main = place.common && GIT_FOLDER.test(place.common) ? place.common.replace(GIT_FOLDER, "") : null;
-    const entry = repos.get(place.repo) ?? { repo: place.repo, name: place.repo.split("/").pop() ?? place.repo, main, machine: space.machine, spaces: [] };
-    entry.spaces.push({ ...space, isLinked: place.isLinked });
+    const entry = repos.get(place.repo) ?? { repo: place.repo, name: getRepoLabel(place.repo), main, machine, at: { folder, machine }, spaces: [] };
     repos.set(place.repo, entry);
+    return { entry, isLinked: place.isLinked };
+  };
+  for (const space of spaces) {
+    const found = add(space);
+    found?.entry.spaces.push({ ...space, isLinked: found.isLinked });
   }
+  folders.forEach(add);
   return [...repos.values()];
 };
 
@@ -36,28 +48,32 @@ export const getGithubRepos = ({ spaces, places }) => {
 /** @param {{ repos: GithubRepo[], repo: string | null }} params */
 export const findRepo = ({ repos, repo }) => repos.find((r) => r.repo.toLowerCase() === repo?.toLowerCase()) ?? null;
 
-// The stored pick while the space it was made in is still the active one, else null.
-/** @param {{ pick: unknown, activeSpace: string | null }} params @returns {RepoPick | null} */
-export const getRepoPick = ({ pick, activeSpace }) => {
-  const { repo, space = null } = toRecord(pick);
-  return typeof repo === "string" && repo && space === activeSpace ? { repo, space } : null;
+// Which repo the panel shows: the active agent's. One picked by hand holds until another agent is
+// active; an agent with no GitHub repo (or not asked yet) leaves the last one. null: none so far.
+/** @param {{ stored: unknown, agent: string | null, agentRepo: string | null }} params @returns {ShownRepo | null} */
+export const getShownRepo = ({ stored, agent, agentRepo }) => {
+  const { repo, agent: before = null, isPick = false } = toRecord(stored);
+  const last = typeof repo === "string" && repo ? repo : null;
+  if (last && isPick === true && before === agent) return { repo: last, agent, isPick: true };
+  const shown = agentRepo ?? last;
+  return shown ? { repo: shown, agent, isPick: false } : null;
 };
 
-// The picked repo, else the active space's; null when neither is on GitHub.
-/** @param {{ repos: GithubRepo[], pick: unknown, activeSpace: string | null }} params @returns {GithubRepo | null} */
-export const getShownRepo = ({ repos, pick, activeSpace }) => {
-  const picked = getRepoPick({ pick, activeSpace });
-  return (picked ? findRepo({ repos, repo: picked.repo }) : null) ?? repos.find((r) => r.spaces.some((s) => s.id === activeSpace)) ?? null;
-};
+// The shown repo itself; one no open folder has now still lists its PRs.
+/** @param {{ repos: GithubRepo[], repo: string | null }} params @returns {GithubRepo | null} */
+export const toShownRepo = ({ repos, repo }) => (repo ? findRepo({ repos, repo }) ?? { repo, name: getRepoLabel(repo), main: null, machine: null, at: null, spaces: [] } : null);
 
-// The picker's options, the active space's repo first and marked. A name two owners share shows whole.
-/** @param {{ repos: GithubRepo[], shown: GithubRepo | null, activeSpace: string | null }} params @returns {{ value: string, label: string, isActiveSpace: boolean, isShown: boolean }[]} */
-export const getRepoOptions = ({ repos, shown, activeSpace }) => repos.map((r) => ({
-  value: r.repo,
-  label: repos.some((o) => o !== r && o.name === r.name) ? r.repo : r.name,
-  isActiveSpace: r.spaces.some((s) => s.id === activeSpace),
-  isShown: r.repo === shown?.repo,
-})).sort((a, b) => Number(b.isActiveSpace) - Number(a.isActiveSpace));
+// The picker's options, the active agent's repo first and marked. A name two owners share shows whole.
+/** @param {{ repos: GithubRepo[], shown: GithubRepo | null, agentRepo: string | null }} params @returns {{ value: string, label: string, isActive: boolean, isShown: boolean }[]} */
+export const getRepoOptions = ({ repos, shown, agentRepo }) => {
+  const all = shown && !repos.includes(shown) ? [...repos, shown] : repos;
+  return all.map((r) => ({
+    value: r.repo,
+    label: all.some((o) => o !== r && o.name === r.name) ? r.repo : r.name,
+    isActive: r.repo === agentRepo,
+    isShown: r === shown,
+  })).sort((a, b) => Number(b.isActive) - Number(a.isActive));
+};
 
 // ── Where a PR's agent starts (io/githubWorktree.js) ──
 
@@ -84,9 +100,12 @@ export const getForkUrl = ({ originUrl, repo }) => {
   return origin.replace(/[^/:\s]+\/[^/:\s]+?(\.git)?\/*$/, (_all, git = "") => `${repo}${git}`);
 };
 
-// The space git is asked through: the one on the PR's branch, else one on this computer.
-/** @param {{ repo: GithubRepo, branch: string }} params @returns {RepoSpace | null} */
-export const getGitSpace = ({ repo, branch }) => repo.spaces.find((s) => s.branch === branch) ?? repo.spaces.find((s) => !s.machine) ?? repo.spaces[0] ?? null;
+// The folder git is asked through: the space on the PR's branch, else one on this computer.
+/** @param {{ repo: GithubRepo, branch: string | null }} params @returns {FolderAt | null} */
+export const getGitFolder = ({ repo, branch }) => {
+  const space = (branch ? repo.spaces.find((s) => s.branch === branch) : null) ?? repo.spaces.find((s) => !s.machine) ?? repo.spaces[0];
+  return space ? { folder: space.folder, machine: space.machine } : repo.at;
+};
 
 /** @param {{ folder: string, path: string }} params */
 const isInside = ({ folder, path }) => folder === path || folder.startsWith(`${path}/`);

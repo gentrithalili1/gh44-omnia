@@ -4,7 +4,7 @@
 // checkout is never touched, and a step that fails takes back what the ones before it made. Thin.
 import { exec } from "herdr";
 import { getWorktreePath } from "../lib/omnia/worktree-path.js";
-import { getBranchCheckout, getBranchProblem, getForkUrl, getGitSpace, isRemoteOf } from "../model/githubRepos.js";
+import { getBranchCheckout, getBranchProblem, getForkUrl, getGitFolder, isRemoteOf } from "../model/githubRepos.js";
 import { loadLists, loadRepo, readRoot } from "./worktrees.js";
 
 /** @typedef {import("../model/githubTypes.js").GithubPr} GithubPr */
@@ -163,11 +163,12 @@ const makeWorktree = async ({ repo, head }) => {
 
 // Throws the reason when there is no folder to start in; nothing is left behind then.
 /** @param {{ pr: GithubPr, repo: import("../model/githubRepos.js").GithubRepo }} params @returns {Promise<PrFolder>} */
-export const preparePrFolder = async ({ pr, repo: { repo: name, spaces } }) => {
+export const preparePrFolder = async ({ pr, repo: known }) => {
+  const { repo: name, spaces } = known;
   const head = await loadHead({ pr, repo: name });
   const problem = getBranchProblem(head.branch);
   if (problem) throw new Error(problem);
-  const at = getGitSpace({ repo: { repo: name, name, main: null, machine: null, spaces }, branch: head.branch });
+  const at = getGitFolder({ repo: known, branch: head.branch });
   const repo = at ? await loadRepo({ folder: at.folder, on: at.machine }) : null;
   if (!repo) throw new Error(`open a space in ${name} first`);
   const { checkouts } = await loadLists(repo);

@@ -3,7 +3,7 @@
 // a bump of omnia.desk.githubRev draws the copies again. A look every second, without I/O, decides
 // what is missing or old: the PRs that may need you while the GitHub switch is on, the shown list
 // only while its tab is open. Nothing runs in demo mode or under `herdr-app check`. Thin.
-import { exec, spaces, panes, checking } from "herdr";
+import { exec, spaces, panes, terminals, checking } from "herdr";
 import { loadOrgTeams, loadRepoLabels, loadRepoName, loadRepoUsers, toPullRequestPage } from "../lib/omnia/github.js";
 import { toMessage } from "../lib/omnia/guards.js";
 import { where } from "../lib/spaces/spaceGit.js";
@@ -12,8 +12,9 @@ import { getGithubListQuery, isGithubQuery } from "../model/githubFilters.js";
 import { GITHUB_LIST_MAX, GITHUB_PAGE_SIZE, getGithubFailure, getNeedsQuery, getRetryMs, getSearchDocument } from "../model/githubQuery.js";
 import { getGithubRepos, getPlaceKey } from "../model/githubRepos.js";
 import { readRepoPlace } from "./git.js";
+import { keepForRun } from "./runCache.js";
 import { readStore, writeStore } from "./shared.js";
-import { isDemo } from "./live.js";
+import { isDemo, readWorld } from "./live.js";
 
 /** @typedef {import("../model/githubTypes.js").GithubPr} GithubPr */
 /** @typedef {import("../model/githubRepos.js").GithubRepo} GithubRepo */
@@ -95,14 +96,29 @@ const readSpaceFolders = () => {
   });
 };
 
-export const readSpaceRepos = () => getGithubRepos({ spaces: readSpaceFolders(), places });
-
-// Whether git was asked about a space's folder yet; a space without a folder has nothing to ask.
-/** @param {string | null} id */
-export const isSpaceKnown = (id) => {
-  const space = readSpaceFolders().find((s) => s.id === id);
-  return !space || places[getPlaceKey(space)] !== undefined;
+// The folder an agent or terminal works in, its space's when it names none of its own.
+/** @param {{ id: string, space: string | null }} params @returns {import("../model/githubRepos.js").FolderAt | null} */
+export const readFolderOf = ({ id, space }) => {
+  const pane = /** @type {any[]} */ (panes() ?? []).find((p) => p.terminal === id);
+  const home = /** @type {any[]} */ (spaces() ?? []).find((s) => (pane ? (s.tabs ?? []).some((/** @type {any} */ t) => t.id === pane.tab) : s.id === space));
+  const folder = pane?.cwd || /** @type {any[]} */ (terminals() ?? []).find((t) => t.address === id)?.cwd;
+  return folder ? { folder, machine: home?.machine ?? null } : readFolderOfSpace(home?.id ?? space);
 };
+
+/** @param {string | null} id @returns {import("../model/githubRepos.js").FolderAt | null} */
+export const readFolderOfSpace = (id) => {
+  const space = readSpaceFolders().find((s) => s.id === id);
+  return space ? { folder: space.folder, machine: space.machine } : null;
+};
+
+// Every agent's folder, by agent: asked about ahead, so another agent's repo shows at once.
+const readAgentFolders = () => keepForRun("githubAgentFolders", () => new Map(readWorld().members.map((m) => [m.id, readFolderOf(m)])));
+
+export const readFolderRepos = () => getGithubRepos({ spaces: readSpaceFolders(), folders: [...readAgentFolders().values()].filter((f) => f !== null), places });
+
+// What git said about a folder; undefined: not asked yet.
+/** @param {import("../model/githubRepos.js").FolderAt} at @returns {import("../model/githubRepos.js").RepoPlace | undefined} */
+export const getPlace = (at) => places[getPlaceKey(at)];
 
 // The entry the search asks for, and whether its query holds the typed words. Every match of the
 // filters loaded: the words match here, so typing asks GitHub nothing.
@@ -206,10 +222,12 @@ const ensureOnce = ({ cx, key, load }) => {
   });
 };
 
-// Which GitHub repo each space's folder is in, asked once per folder.
-/** @param {{ cx: any }} params */
-const ensurePlaces = ({ cx }) => {
-  for (const { folder, machine } of readSpaceFolders()) {
+// Which GitHub repo each space's, each agent's and the active folder is in, asked once per folder.
+/** @param {{ cx: any, active: import("../model/githubRepos.js").FolderAt | null }} params */
+const ensurePlaces = ({ cx, active }) => {
+  for (const at of [active, ...readSpaceFolders(), ...readAgentFolders().values()]) {
+    if (!at) continue;
+    const { folder, machine } = at;
     const key = getPlaceKey({ folder, machine });
     const known = places[key];
     if (known && (known.repo || Date.now() - known.at < NO_REPO_RETRY_MS)) continue;
@@ -221,7 +239,9 @@ const ensurePlaces = ({ cx }) => {
         try {
           const git = await readRepoPlace({ cwd: folder, on: machine });
           const common = git.repo ? JSON.parse(git.repo)[1] : null;
-          place = { repo: common ? await loadRepoName({ folder, machine: machine ?? undefined }) || null : null, common, isLinked: git.isLinked };
+          // Another folder of the same repo names it without a call.
+          const known = Object.entries(places).find(([other, p]) => p.repo && p.common === common && JSON.parse(other)[0] === machine)?.[1].repo;
+          place = { repo: common ? known ?? (await loadRepoName({ folder, machine: machine ?? undefined }) || null) : null, common, isLinked: git.isLinked };
         } finally {
           places[key] = { ...place, at: Date.now() };
         }
@@ -252,8 +272,7 @@ const ensureSkills = ({ cx, repo }) => {
 // The people, labels and teams the filters offer, once per repo; my teams also make "For your team".
 /** @param {{ cx: any, repo: string }} params */
 const ensureRepoMeta = ({ cx, repo }) => {
-  const shownRepo = readSpaceRepos().find((r) => r.repo === repo);
-  const at = shownRepo?.spaces[0];
+  const at = readFolderRepos().find((r) => r.repo === repo)?.at;
   if (!repoMeta.has(repo) && at) {
     ensureOnce({
       cx, key: `meta|${repo}`,
@@ -293,17 +312,17 @@ export const requestSkills = ({ repo }) => { if (owner && !isDemo()) ensureSkill
 // ── The owner ──
 
 /**
- * @typedef {{ isOn: boolean, isOpen: boolean, repo: GithubRepo | null, search: GithubSearch }} GithubWanted
+ * @typedef {{ isOn: boolean, isOpen: boolean, active: import("../model/githubRepos.js").FolderAt | null, repo: GithubRepo | null, search: GithubSearch }} GithubWanted
  */
-// readWanted: what is on screen now. onLook: after each look, for the count and the pick.
+// readWanted: what is on screen now. onLook: after each look, for the count and the shown repo.
 /** @param {{ cx: any, readWanted: () => GithubWanted, onLook: () => void }} params */
 export const startGithubLoads = ({ cx, readWanted, onLook }) => {
   if (checking()) return;
   let shownBefore = "";
   look = (cx) => {
-    const { isOn, isOpen, repo, search } = readWanted();
+    const { isOn, isOpen, active, repo, search } = readWanted();
     if (!isOn) return;
-    ensurePlaces({ cx });
+    ensurePlaces({ cx, active });
     if (!repo) return;
     const name = repo.repo;
     const shown = isOpen ? name : "";

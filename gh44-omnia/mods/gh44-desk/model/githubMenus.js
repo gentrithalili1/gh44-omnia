@@ -18,7 +18,7 @@ const SET_PREFIX = "set:";
 
 /** @param {Pick<GithubView, "repos">} view @returns {{ title: string, options: MenuOption[] }[]} */
 export const getRepoGroups = ({ repos }) => [{
-  title: "Repo", options: repos.map((r) => ({ value: r.value, label: r.label, icon: "space", ...(r.isActiveSpace ? { hint: "active space" } : {}) })),
+  title: "Repo", options: repos.map((r) => ({ value: r.value, label: r.label, icon: "space", ...(r.isActive ? { hint: "active agent" } : {}) })),
 }];
 
 /** @param {Pick<GithubView, "scopes" | "sets">} view @returns {{ title: string, options: MenuOption[] }[]} */

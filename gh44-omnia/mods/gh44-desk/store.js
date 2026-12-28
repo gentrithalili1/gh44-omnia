@@ -129,7 +129,7 @@ export const STORE = {
   // before its own read answers: boolean
   reducedMotion: { key: "omnia.desk.reducedMotion", initial: false },
   // The GitHub panel tab (io/github.js). Its saved sets are gh44-omnia's (omnia.savedFilters).
-  // The repo picked in its head and the active space then; another active space drops it: { repo, space } | null
+  // The shown repo, the active agent then and whether it was picked by hand, which holds until another agent is active: { repo, agent, isPick } | null
   githubRepo: { key: "omnia.desk.githubRepo", initial: /** @type {unknown} */ (null) },
   // Scope and filters by repo ("owner/name"): model/githubFilters.js GithubFilters
   githubFilters: { key: "omnia.desk.githubFilters", initial: /** @type {Record<string, unknown>} */ ({}) },

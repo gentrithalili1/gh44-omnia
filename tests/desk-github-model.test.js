@@ -12,7 +12,7 @@ import {
   isNarrowed, isTextMatch, pickFilter, pickScope, toGithubFilters, toSetFilters,
 } from "../gh44-omnia/mods/gh44-desk/model/githubFilters.js";
 import { getAgentDetails, getStatusDetails } from "../gh44-omnia/mods/gh44-desk/model/githubDetails.js";
-import { getBranchCheckout, getBranchProblem, getForkUrl, getGitSpace, getGithubRepos, getPlaceKey, getRepoOptions, getRepoPick, getShownRepo, getStartedText, isRemoteOf } from "../gh44-omnia/mods/gh44-desk/model/githubRepos.js";
+import { getBranchCheckout, getBranchProblem, getForkUrl, getGitFolder, getGithubRepos, getPlaceKey, getRepoOptions, getShownRepo, getStartedText, isRemoteOf, toShownRepo } from "../gh44-omnia/mods/gh44-desk/model/githubRepos.js";
 import { getGithubFailure, getNeedsQuery, getRetryMs, getSearchDocument, withThreads } from "../gh44-omnia/mods/gh44-desk/model/githubQuery.js";
 import * as oldSets from "../gh44-omnia/mods/gh44-omnia/saved-filters.js";
 import * as oldFilters from "../gh44-omnia/mods/gh44-omnia/filters.js";
@@ -215,15 +215,29 @@ const PLACES = {
 };
 const REPOS = getGithubRepos({ spaces: SPACES, places: PLACES });
 
-test("the panel shows the active space's repo; a pick holds until the space changes", () => {
+test("the panel shows the active agent's repo; a pick holds until another agent is active", () => {
+  const show = (stored, agent, agentRepo) => getShownRepo({ stored, agent, agentRepo });
+  const onShop = show(null, "t1", "o/shop");
+  assert.deepEqual(onShop, { repo: "o/shop", agent: "t1", isPick: false });
+  assert.equal(show(onShop, "t2", "o/api")?.repo, "o/api");
+  assert.equal(show(onShop, "t2", null)?.repo, "o/shop", "no repo of its own: the last one stays");
+  const pick = { repo: "o/api", agent: "t1", isPick: true };
+  assert.equal(show(pick, "t1", "o/shop")?.repo, "o/api");
+  assert.equal(show(pick, "t2", "o/shop")?.repo, "o/shop");
+  assert.deepEqual(show(pick, "t2", null), { repo: "o/api", agent: "t2", isPick: false });
+  assert.equal(show("junk", null, null), null);
+});
+
+test("the picker lists the spaces' and the agents' repos, and marks the active agent's", () => {
   assert.deepEqual(REPOS.map((r) => r.repo), ["o/shop", "o/api"]);
-  const shown = (pick, activeSpace) => getShownRepo({ repos: REPOS, pick, activeSpace })?.repo ?? null;
-  assert.equal(shown(null, "s2"), "o/shop");
-  assert.equal(shown(null, "s3"), null);
-  assert.equal(shown({ repo: "o/api", space: "s1" }, "s1"), "o/api");
-  assert.equal(shown({ repo: "o/api", space: "s1" }, "s2"), "o/shop");
-  assert.equal(getRepoPick({ pick: "junk", activeSpace: "s1" }), null);
-  assert.deepEqual(getRepoOptions({ repos: REPOS, shown: REPOS[0], activeSpace: "s4" }).map((o) => [o.value, o.isActiveSpace, o.isShown]), [["o/api", true, false], ["o/shop", false, true]]);
+  const folders = [{ folder: "/code/lib", machine: null }, { folder: "/wt/promo", machine: null }];
+  const all = getGithubRepos({ spaces: SPACES, folders, places: { ...PLACES, [getPlaceKey(folders[0])]: { repo: "o/lib", common: "/code/lib/.git", isLinked: false } } });
+  assert.deepEqual(all.map((r) => [r.repo, r.spaces.length]), [["o/shop", 2], ["o/api", 1], ["o/lib", 0]]);
+  assert.equal(getGitFolder({ repo: all[2], branch: null })?.folder, "/code/lib");
+  const options = (shown, agentRepo) => getRepoOptions({ repos: REPOS, shown, agentRepo }).map((o) => [o.value, o.isActive, o.isShown]);
+  assert.deepEqual(options(REPOS[0], "o/api"), [["o/api", true, false], ["o/shop", false, true]]);
+  const gone = toShownRepo({ repos: REPOS, repo: "o/gone" });
+  assert.deepEqual(options(gone, null).at(-1), ["o/gone", false, true]);
 });
 
 test("a PR's agent starts in the checkout that has its branch, in the space open there", () => {
@@ -235,8 +249,8 @@ test("a PR's agent starts in the checkout that has its branch, in the space open
   assert.deepEqual(find("main"), { folder: "/code/shop", isMain: true, space: "s1" });
   assert.equal(find("fix/promo", "box")?.space, null);
   assert.equal(find("other"), null);
-  assert.equal(getGitSpace({ repo: REPOS[0], branch: "fix/promo" })?.id, "s2");
-  assert.equal(getGitSpace({ repo: REPOS[0], branch: "other" })?.id, "s1");
+  assert.equal(getGitFolder({ repo: REPOS[0], branch: "fix/promo" })?.folder, "/wt/promo");
+  assert.equal(getGitFolder({ repo: REPOS[0], branch: "other" })?.folder, "/code/shop");
 });
 
 test("a branch name git could misread is refused", () => {

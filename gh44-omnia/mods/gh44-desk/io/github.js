@@ -24,13 +24,14 @@ import {
 import { getGithubGroups, getGithubRow, getPrAgent } from "../model/githubList.js";
 import { GITHUB_TYPES, getChoiceOptions, getTypeChoice, setTypeChoice } from "../model/githubTypes.js";
 import { getAgentDetails, getStatusDetails } from "../model/githubDetails.js";
-import { getRepoOptions, getRepoPick, getShownRepo } from "../model/githubRepos.js";
+import { getRepoOptions, getShownRepo, toShownRepo } from "../model/githubRepos.js";
 import { withThreads } from "../model/githubQuery.js";
-import { DEMO_GITHUB_REPOS, DEMO_LOGIN, DEMO_PR_AGENTS, DEMO_SAVED_SETS, DEMO_SKILLS, DEMO_TEAMS, getDemoPrs, searchDemoPrs } from "../model/githubDemo.js";
+import { DEMO_GITHUB_REPOS, DEMO_LOGIN, DEMO_PR_AGENTS, DEMO_SAVED_SETS, DEMO_SKILLS, DEMO_SPACE_REPOS, DEMO_TEAMS, getDemoPrs, searchDemoPrs } from "../model/githubDemo.js";
 import { isPanelTabOn } from "../model/panelTabs.js";
-import { getActiveTab, getTabSpace } from "../model/tabs.js";
+import { getShellTerm, getStageMember } from "../model/tabs.js";
+import { getMember } from "../model/world.js";
 import {
-  forgetFresh, getGithubLogin, getListEntry, getNeedsEntry, getRepoMeta, getSkills, getTeams, isSpaceKnown, lookNow, markTyped, readSpaceRepos, requestSkills, startGithubLoads,
+  forgetFresh, getGithubLogin, getListEntry, getNeedsEntry, getPlace, getRepoMeta, getSkills, getTeams, lookNow, markTyped, readFolderOf, readFolderOfSpace, readFolderRepos, requestSkills, startGithubLoads,
 } from "./githubLoad.js";
 import { isStarting, startPrAgent } from "./githubRun.js";
 import { readOpenPanelTab } from "./panel.js";
@@ -44,7 +45,7 @@ import { showToast } from "./toasts.js";
 /** @typedef {import("../model/githubTypes.js").GithubTypeId} GithubTypeId */
 /** @typedef {import("../model/githubList.js").GithubRow} GithubRow */
 /** @typedef {import("../model/githubRepos.js").GithubRepo} GithubRepo */
-// idle: nothing to load, reason "off" (its switch) or "noRepo" (no GitHub repo in the active space).
+// idle: nothing to load, reason "off" (its switch) or "noRepo" (the active agent has no GitHub repo, nor had one before it).
 // empty: the repo has no open PR. ready with no groups: nothing matches (isNarrowed), or none in the scope.
 // notConnected: reason "auth" (gh auth login) or "missing" (gh is not installed).
 // error: reason "rateLimit" or "failed", with gh's words. refreshError: the list stays, its refresh failed.
@@ -64,22 +65,32 @@ const TAB = "github";
 
 // ── What is on screen ──
 
-// The space the person works in: the shown tab's, as the tab row counts it, else Herdr's.
-const readActiveSpace = () => {
-  if (!isDemo()) return /** @type {any[]} */ (spaces() ?? []).find((s) => s.active)?.id ?? null;
-  const tab = getActiveTab({ tabs: readStore("tabs"), active: readStore("active") });
-  return tab ? getTabSpace({ tab, members: readWorld().members, terminals: [] }) : null;
+// Who the person works with: the shown tab's agent on the stage, or its terminal, as Desk keeps them
+// (io/follow.js), so a click in the panel, a menu or a dialog changes nothing. No tab: Herdr's space.
+/** @returns {{ agent: string | null, space: string | null, at: import("../model/githubRepos.js").FolderAt | null }} */
+const readActive = () => {
+  const state = { tabs: readStore("tabs"), active: readStore("active") };
+  const id = getStageMember(state) ?? getShellTerm(state);
+  if (id) {
+    const space = getMember({ world: readWorld(), id })?.space ?? null;
+    return { agent: id, space, at: isDemo() ? null : readFolderOf({ id, space }) };
+  }
+  const space = isDemo() ? null : /** @type {any[]} */ (spaces() ?? []).find((s) => s.active)?.id ?? null;
+  return { agent: null, space, at: isDemo() ? null : readFolderOfSpace(space) };
 };
 
-/** @returns {{ repos: GithubRepo[], shown: GithubRepo | null, activeSpace: string | null }} */
+const isActiveKnown = () => {
+  const { at } = readRepos().active;
+  return !at || getPlace(at) !== undefined;
+};
+
+/** @returns {{ repos: GithubRepo[], shown: GithubRepo | null, stored: import("../model/githubRepos.js").ShownRepo | null, agentRepo: string | null, active: ReturnType<typeof readActive> }} */
 const readRepos = () => keepForRun("githubRepos", () => {
-  const activeSpace = readActiveSpace();
-  // The comp's storefront is the active space's repo in demo mode.
-  const repos = isDemo()
-    ? DEMO_GITHUB_REPOS.map((r, i) => (i === 0 && activeSpace ? { ...r, spaces: [{ id: activeSpace, folder: r.main, machine: null, branch: null, isLinked: false }] } : r))
-    : readSpaceRepos();
-  const shown = getShownRepo({ repos, pick: readStore("githubRepo"), activeSpace });
-  return { repos, activeSpace, shown: shown ?? (isDemo() ? repos[0] : null) };
+  const active = readActive();
+  const repos = isDemo() ? DEMO_GITHUB_REPOS : readFolderRepos();
+  const agentRepo = (isDemo() ? DEMO_SPACE_REPOS[active.space ?? ""] : active.at && getPlace(active.at)?.repo) || null;
+  const stored = getShownRepo({ stored: readStore("githubRepo"), agent: active.agent, agentRepo });
+  return { repos, active, agentRepo, stored, shown: toShownRepo({ repos, repo: stored?.repo ?? (isDemo() ? repos[0].repo : null) }) };
 });
 
 const isOn = () => isPanelTabOn({ settings: readStore("settings"), tab: TAB });
@@ -132,7 +143,7 @@ const readList = (repo) => {
   /** @type {{ status: GithubStatus, reason: string | null, message: string, isRefreshing: boolean, refreshError: GithubView["refreshError"], prs: GithubPr[], total: number, hasMore: boolean, isTextInQuery: boolean }} */
   const none = { status: "loading", reason: null, message: "", isRefreshing: false, refreshError: null, prs: [], total: 0, hasMore: false, isTextInQuery: false };
   if (!isOn()) return { ...none, status: /** @type {const} */ ("idle"), reason: "off" };
-  if (!repo) return isSpaceKnown(readActiveSpace()) ? { ...none, status: /** @type {const} */ ("idle"), reason: "noRepo" } : none;
+  if (!repo) return isActiveKnown() ? { ...none, status: /** @type {const} */ ("idle"), reason: "noRepo" } : none;
   const search = { filters: readFilters(repo.repo), text: readText(repo.repo) };
   if (isDemo()) {
     const prs = searchDemoPrs({ repo: repo.repo, ...search, now: Date.now() });
@@ -155,7 +166,7 @@ const readList = (repo) => {
 
 /** @returns {GithubView} */
 export const readGithub = () => keepForRun("github", () => {
-  const { repos, shown, activeSpace } = readRepos();
+  const { repos, shown, agentRepo } = readRepos();
   const name = shown?.repo ?? "";
   const filters = readFilters(name);
   const text = readText(name);
@@ -171,7 +182,7 @@ export const readGithub = () => keepForRun("github", () => {
   return {
     ...list, status: isEmpty ? "empty" : list.status,
     repo: shown ? { repo: name, name: shown.name, url: `${GITHUB_URL}/${name}`, pullsUrl: `${GITHUB_URL}/${name}/pulls` } : null,
-    repos: getRepoOptions({ repos, shown, activeSpace }),
+    repos: getRepoOptions({ repos, shown, agentRepo }),
     text, isPasted: isGithubQuery(text), markedWords: getMarkedWords(text), isNarrowed: narrowed,
     scope: filters.scope, scopeLabel: GITHUB_SCOPES.find((s) => s.value === filters.scope)?.label ?? "", scopes: GITHUB_SCOPES,
     sets: sets.map((s) => ({ id: s.id, name: s.name, isActive: s.id === active?.id })), activeSet: active ? { id: active.id, name: active.name } : null,
@@ -232,12 +243,11 @@ export const refreshGithub = () => {
   if (repo && !isDemo()) forgetFresh({ repo });
 };
 
-// Shows another repo until the active space changes; the active space's own is no pick.
+// Shows another repo until another agent is active; the active agent's own is no pick.
 /** @param {string} repo */
 export const pickGithubRepo = (repo) => {
-  const { repos, activeSpace } = readRepos();
-  const isActiveSpace = repos.find((r) => r.repo === repo)?.spaces.some((s) => s.id === activeSpace);
-  writeStore({ name: "githubRepo", value: isActiveSpace ? null : { repo, space: activeSpace } });
+  const { active, agentRepo } = readRepos();
+  writeStore({ name: "githubRepo", value: { repo, agent: active.agent, isPick: repo !== agentRepo } });
   lookNow();
 };
 
@@ -328,7 +338,7 @@ export const runGithubAction = ({ id, cx }) => {
       openGithubUrl({ url: action.url, cx });
       return;
     case "run":
-      if (action.skill) startPrAgent({ pr, skill: action.skill, repos: readRepos().repos, activeSpace: readActiveSpace(), cx });
+      if (action.skill) startPrAgent({ pr, skill: action.skill, repos: readRepos().repos, activeSpace: readRepos().active.space, cx });
       return;
     case "starting":
       return;
@@ -348,20 +358,19 @@ const writeCount = (count) => {
   if ((counts[TAB] ?? 0) !== count) writeStore({ name: "panelCounts", value: { ...counts, [TAB]: count } });
 };
 
-// Run once by the tab row: loads what is on screen, writes the icon's count, and drops a picked repo
-// once another space is active.
+// Run once by the tab row: loads what is on screen, writes the icon's count, and keeps the shown repo
+// for an agent without one, which also ends a pick once another agent is active.
 /** @param {{ cx: any }} params */
 export const startGithubWatch = ({ cx }) => startGithubLoads({
   cx,
   readWanted: () => {
-    const { shown } = readRepos();
+    const { shown, active } = readRepos();
     const repo = shown?.repo ?? "";
-    return { isOn: isOn(), isOpen: readOpenPanelTab()?.id === TAB, repo: shown, search: { filters: readFilters(repo), text: readText(repo) } };
+    return { isOn: isOn(), isOpen: readOpenPanelTab()?.id === TAB, active: active.at, repo: shown, search: { filters: readFilters(repo), text: readText(repo) } };
   },
   onLook: () => {
-    const activeSpace = readActiveSpace();
-    const pick = readStore("githubRepo");
-    if (pick && activeSpace && !getRepoPick({ pick, activeSpace })) writeStore({ name: "githubRepo", value: null });
+    const { stored } = readRepos();
+    if (stored) writeStore({ name: "githubRepo", value: stored });
     writeCount(readNeedsCount());
   },
 });

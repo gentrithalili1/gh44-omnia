@@ -11,7 +11,10 @@ const OWNER = "orbit-labs";
 export const DEMO_LOGIN = "mara-k";
 const TEAM = { value: `${OWNER}/frontend-web`, label: "frontend-web", isMine: true };
 export const DEMO_TEAMS = [TEAM, { value: `${OWNER}/design-system`, label: "design-system", isMine: false }, { value: `${OWNER}/growth`, label: "growth", isMine: false }];
-export const DEMO_GITHUB_REPOS = ["storefront", "design-tokens", "payments-api"].map((name) => ({ repo: `${OWNER}/${name}`, name, main: `/demo/${name}`, machine: null, spaces: [] }));
+export const DEMO_GITHUB_REPOS = ["storefront", "design-tokens", "payments-api"].map((name) => ({ repo: `${OWNER}/${name}`, name, main: `/demo/${name}`, machine: null, at: null, spaces: [] }));
+// Which of them the agents of a demo space (model/demoData.js) work in; brain's have none on GitHub.
+/** @type {Record<string, string>} */
+export const DEMO_SPACE_REPOS = { omnia: `${OWNER}/storefront`, mods: `${OWNER}/storefront`, theme: `${OWNER}/design-tokens` };
 export const DEMO_SKILLS = ["gh44-address-review", "gh44-code-review", "gh44-debug", "gh44-resolve-conflicts", "gh44-verify", "review-pr", "security-review"].map((name) => ({ name, description: "" }));
 export const DEMO_SAVED_SETS = {
   github: [{ id: "demo-team-reviews", name: "Team reviews", filters: { scope: "review", teams: [TEAM.value], labels: ["ready-for-review"] } }],

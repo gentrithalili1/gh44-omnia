@@ -7,7 +7,7 @@
 
 /** @type {PanelTab[]} */
 export const PANEL_TABS = [
-  { id: "github", name: "GitHub", icon: "github", description: "Pull requests of the active space’s repo, by who has to act", part: "github", isOnByDefault: true },
+  { id: "github", name: "GitHub", icon: "github", description: "Pull requests of the active agent’s repo, by who has to act", part: "github", isOnByDefault: true },
 ];
 
 /** @param {unknown} id @returns {PanelTab | null} */

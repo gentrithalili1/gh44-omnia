@@ -70,7 +70,7 @@ test("the scope menu: scopes, saved sets with a ×, the set in use checked", () 
   assert.equal(getScopeValue({ scope: "mine", activeSet: { id: "7", name: "Team" } }), saved.options[0].value);
   assert.deepEqual(readScopeValue(saved.options[0].value), { kind: "set", id: "7" });
   assert.deepEqual(readScopeValue(getScopeValue({ scope: "mine", activeSet: null })), { kind: "scope", id: "mine" });
-  assert.equal(getRepoGroups({ repos: [{ value: "o/a", label: "a", isActiveSpace: true, isShown: true }] })[0].options[0].hint, "active space");
+  assert.equal(getRepoGroups({ repos: [{ value: "o/a", label: "a", isActive: true, isShown: true }] })[0].options[0].hint, "active agent");
 });
 
 const names = ["ana", "bo", "cy", "di", "ed", "flo", "gus", "hal"];

@@ -151,6 +151,84 @@ test("live: a double click starts one agent in the repo's space, labels it with 
   assert.equal(github.readGithubDetails(id)?.row.action.kind, "run");
 });
 
+test("live: the panel follows the active agent's repo, at once, and keeps the last one when it has none", async () => {
+  const saved = { ...state };
+  const REPO_OF = { "/code/shop": "shop", "/wt/shop-b": "shop", "/code/api": "api" };
+  state.exec = async (cmd, args, { cwd } = {}) => {
+    const line = [cmd, ...args].join(" ");
+    const name = REPO_OF[cwd];
+    if (line.includes("rev-parse")) return name ? ok(`/code/${name}/.git\n${cwd}\n`) : { code: 128, stdout: "", stderr: "" };
+    if (line.includes("remote get-url")) return ok(`git@github.com:o/${name}.git\n`);
+    if (line.includes("q=")) return answer([rawPr(line.includes("o/api") ? 50 : 1)]);
+    return ok("");
+  };
+  const work = { t1: "/code/shop", t2: "/wt/shop-b", t3: "/code/api", t4: "/notes" };
+  state.panes = Object.entries(work).map(([terminal, cwd]) => ({ pane: `p${terminal}`, terminal, tab: `h${terminal}`, cwd }));
+  state.spaces = [{ id: "s1", active: true, folder: "/code/shop", branch: "main", tabs: state.panes.map((p) => ({ id: p.tab })) }];
+  state.terminals = Object.keys(work).map((address) => ({ address, name: address, state: "live", status: "working", program: { agent: true }, report: { app: "claude-code" }, labels: {} }));
+  state.agents = state.panes.map((p) => ({ address: p.terminal, pane: p.pane, space: "s1", tab: p.tab }));
+  writeStore({ name: "tabs", value: Object.keys(work).map((root) => ({ id: `team:${root}`, kind: "team", root, focus: root })) });
+  const shown = () => github.readGithub().repo?.repo;
+  const show = async (id) => { writeStore({ name: "active", value: `team:${id}` }); await settle(); };
+  const look = async () => { await tick(); await settle(200); await tick(); };
+
+  await show("t1");
+  await look();
+  assert.equal(shown(), "o/shop");
+  github.setGithubText("PR");
+  await look();
+  const before = searches().length;
+  await show("t2");
+  assert.deepEqual([shown(), github.readGithub().text], ["o/shop", "PR"], "a linked worktree is its repo");
+  await look();
+  assert.equal(searches().length, before, "nothing reloads for the same repo");
+
+  await show("t3");
+  assert.equal(shown(), "o/api", "known ahead, no wait for git");
+  await look();
+  assert.equal(github.readGithub().groups[0].rows[0].number, 50);
+  await show("t1");
+  assert.deepEqual([github.readGithub().status, github.readGithub().groups[0].rows[0].number], ["ready", 1], "its last list at once");
+
+  await show("t3");
+  await look();
+  await show("t4");
+  await look();
+  assert.equal(shown(), "o/api", "no repo there: the last one stays");
+
+  github.pickGithubRepo("o/shop");
+  await settle();
+  assert.equal(shown(), "o/shop");
+  // Another tab in the background is not another agent.
+  writeStore({ name: "tabs", value: [...readStore("tabs"), { id: "team:t9", kind: "team", root: "t9", focus: "t9" }] });
+  await look();
+  assert.equal(shown(), "o/shop");
+  await show("t3");
+  assert.equal(shown(), "o/api", "a pick ends with the agent");
+  await look();
+  assert.deepEqual(github.readGithub().repos.map((r) => [r.value, r.isActive]), [["o/api", true], ["o/shop", false]]);
+  Object.assign(state, { spaces: saved.spaces, panes: [], terminals: [], agents: [] });
+});
+
+test("demo mode follows the active agent too", async () => {
+  writeStore({ name: "demo", value: true });
+  writeStore({ name: "githubRepo", value: null });
+  const show = async (root) => {
+    writeStore({ name: "tabs", value: [{ id: `team:${root}`, kind: "team", root, focus: root }] });
+    writeStore({ name: "active", value: `team:${root}` });
+    await settle();
+    await tick();
+    return github.readGithub().repo?.name;
+  };
+  const { members } = (await import("../gh44-omnia/mods/gh44-desk/io/live.js")).readWorld();
+  const inSpace = (space) => members.find((m) => m.space === space && m.root === m.id).id;
+  assert.equal(await show(inSpace("theme")), "design-tokens");
+  assert.equal(await show(inSpace("brain")), "design-tokens");
+  assert.equal(await show(inSpace("omnia")), "storefront");
+  writeStore({ name: "demo", value: false });
+  await settle();
+});
+
 test("live: with the switch off nothing loads and the count goes", async () => {
   writeStore({ name: "settings", value: { "panel:github": false } });
   const before = state.calls.length;

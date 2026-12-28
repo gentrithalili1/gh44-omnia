@@ -1,0 +1,222 @@
+import { after, test } from "node:test";
+import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
+import { execFile, execFileSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+// Real git on throwaway repos: only Herdr and gh are stand-ins.
+const TOP = realpathSync(mkdtempSync(join(tmpdir(), "desk-github-worktree-")));
+after(() => rmSync(TOP, { recursive: true, force: true }));
+const ENV = {
+  ...process.env, HOME: TOP, GIT_CONFIG_GLOBAL: join(TOP, "gitconfig"), GIT_CONFIG_NOSYSTEM: "1",
+  GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com",
+};
+writeFileSync(ENV.GIT_CONFIG_GLOBAL, "[init]\n\tdefaultBranch = main\n");
+const git = (cwd, ...args) => execFileSync("git", args, { cwd, env: ENV, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+
+const state = { heads: {}, calls: [], fail: null, home: TOP };
+globalThis.__wt = state;
+state.exec = (cmd, args, { cwd, on } = {}) => {
+  state.calls.push([cmd, ...args]);
+  if (cmd === "gh") return Promise.resolve({ code: 0, stdout: JSON.stringify(state.heads[args[2]]), stderr: "" });
+  if (state.fail?.(args)) return Promise.resolve({ code: 128, stdout: "", stderr: "hint: x\nfatal: disk full" });
+  assert.ok(!on);
+  return new Promise((done) => execFile(cmd, args, { cwd, env: ENV }, (e, stdout, stderr) => done({ code: e ? Number(e.code) || 1 : 0, stdout, stderr })));
+};
+const NAMES = "agents appHome checking closeOverlay focused hc home keys layout layoutOptions nextCommand notify openOverlay panes pickFiles pickFolder props readTextFile run setShared settings shared spaces terminals theme updates writeTextFile".split(" ");
+const OWN = { home: "() => globalThis.__wt.home", appHome: '() => "/app"', checking: "() => false", readTextFile: "async () => null" };
+const HERDR = `export const exec = (...a) => globalThis.__wt.exec(...a);${NAMES.map((n) => `export const ${n} = ${OWN[n] ?? "() => null"};`).join("")}`;
+registerHooks({ resolve: (s, c, next) => (s === "herdr" ? { url: `data:text/javascript,${encodeURIComponent(HERDR)}`, shortCircuit: true } : next(s, c)) });
+const { preparePrFolder } = await import("../gh44-omnia/mods/gh44-desk/io/githubWorktree.js");
+
+let made = 0;
+// origin o/shop with main and feat/x, a fork ann/shop with fix/y, and the person's clone of origin on main.
+const setUp = () => {
+  const top = join(TOP, `case-${made += 1}`);
+  const [origin, fork, dev, main] = ["o/shop.git", "ann/shop.git", "dev", "code/shop"].map((p) => join(top, p));
+  mkdirSync(origin, { recursive: true });
+  git(origin, "init", "-q", "--bare");
+  git(top, "clone", "-q", origin, dev);
+  const commit = (branch, file) => {
+    writeFileSync(join(dev, file), file);
+    git(dev, "add", file);
+    git(dev, "commit", "-qm", file);
+    git(dev, "push", "-q", "origin", `HEAD:refs/heads/${branch}`);
+    return git(dev, "rev-parse", "HEAD");
+  };
+  commit("main", "a");
+  git(top, "clone", "-q", "--bare", origin, fork);
+  git(top, "clone", "-q", origin, main);
+  git(dev, "checkout", "-qb", "feat/x");
+  const x = commit("feat/x", "x");
+  git(dev, "checkout", "-q", "-b", "fix/y", "origin/main");
+  writeFileSync(join(dev, "y"), "y");
+  git(dev, "add", "y");
+  git(dev, "commit", "-qm", "y");
+  git(dev, "push", "-q", fork, "HEAD:refs/heads/fix/y");
+  const y = git(dev, "rev-parse", "HEAD");
+  git(dev, "checkout", "-q", "feat/x");
+  state.home = join(top, "home");
+  state.calls = [];
+  state.fail = null;
+  const url = `https://github.com/o/shop/pull/${made}`;
+  const prepare = ({ branch = "feat/x", oid = x, fork: isFork = false, spaces = [] } = {}) => {
+    state.heads[url] = { headRefName: branch, headRefOid: oid, isCrossRepository: isFork, headRepository: { name: "shop" }, headRepositoryOwner: { login: isFork ? "ann" : "o" } };
+    return preparePrFolder({ pr: { url, branch }, repo: { repo: "o/shop", spaces: [{ id: "s1", folder: main, machine: null, branch: "main", isLinked: false }, ...spaces] } });
+  };
+  // Everything a failed start must leave as it was.
+  const look = () => ({
+    head: git(main, "rev-parse", "--symbolic-full-name", "HEAD"), refs: git(main, "for-each-ref", "refs/heads", "--format=%(refname) %(objectname)"), status: git(main, "status", "--porcelain"),
+    trees: git(main, "worktree", "list"), config: git(main, "config", "--local", "--list"),
+    folders: existsSync(join(state.home, ".herdr/worktrees/shop")) ? readdirSync(join(state.home, ".herdr/worktrees/shop")) : [],
+  });
+  return { origin, fork, dev, main, x, y, commit, prepare, look };
+};
+const pushFrom = (folder) => {
+  writeFileSync(join(folder, "agent"), "agent");
+  git(folder, "add", "agent");
+  git(folder, "commit", "-qm", "agent");
+  git(folder, "push", "-q");
+  return git(folder, "rev-parse", "HEAD");
+};
+
+test("no checkout has the branch: a new worktree at the PR's head, where New work puts it, and a push lands on the PR", async () => {
+  const c = setUp();
+  const before = c.look();
+  const place = await c.prepare();
+  assert.deepEqual([place.kind, place.space, place.folder], ["made", null, join(state.home, ".herdr/worktrees/shop/feat-x")]);
+  assert.equal(git(place.folder, "rev-parse", "HEAD"), c.x);
+  assert.equal(git(place.folder, "status", "--porcelain"), "");
+  assert.equal(pushFrom(place.folder), git(c.origin, "rev-parse", "feat/x"));
+  assert.deepEqual([c.look().head, c.look().status], [before.head, before.status]);
+});
+
+test("undo takes a whole new worktree back", async () => {
+  const c = setUp();
+  const before = c.look();
+  await (await c.prepare()).undo();
+  assert.deepEqual(c.look(), before);
+});
+
+test("a fork's PR: the worktree follows the fork, and a push lands there, not on origin", async () => {
+  const c = setUp();
+  const place = await c.prepare({ branch: "fix/y", oid: c.y, fork: true });
+  assert.equal(git(place.folder, "rev-parse", "HEAD"), c.y);
+  assert.equal(pushFrom(place.folder), git(c.fork, "rev-parse", "fix/y"));
+  assert.throws(() => git(c.origin, "rev-parse", "--verify", "refs/heads/fix/y"));
+  // Again: the worktree is there.
+  assert.equal((await c.prepare({ branch: "fix/y", oid: c.y, fork: true })).kind, "existing");
+});
+
+test("a fork's branch named as one here, in origin or in the main checkout, fails and changes nothing", async () => {
+  const c = setUp();
+  git(c.main, "branch", "fix/y");
+  for (const branch of ["fix/y", "feat/x", "main"]) {
+    const before = c.look();
+    await assert.rejects(c.prepare({ branch, oid: c.y, fork: true }), /comes from the fork ann\/shop/);
+    assert.deepEqual(c.look(), before);
+  }
+});
+
+test("an existing worktree is used, with its open space or without; nothing is made", async () => {
+  const c = setUp();
+  const folder = join(TOP, `own-${made}`);
+  git(c.main, "worktree", "add", "-q", "--track", "-b", "feat/x", folder, "origin/main");
+  git(c.main, "config", "branch.feat/x.merge", "refs/heads/feat/x");
+  const before = c.look();
+  assert.deepEqual([(await c.prepare()).kind, (await c.prepare()).folder], ["existing", folder]);
+  const open = await c.prepare({ spaces: [{ id: "s2", folder, machine: null, branch: "feat/x", isLinked: true }] });
+  assert.deepEqual([open.kind, open.space], ["open", "s2"]);
+  assert.deepEqual(c.look(), before);
+});
+
+test("the main checkout is used only when it has the branch already", async () => {
+  const c = setUp();
+  git(c.main, "fetch", "-q");
+  git(c.main, "checkout", "-q", "feat/x");
+  const place = await c.prepare();
+  assert.deepEqual([place.kind, place.folder, place.space], ["main", c.main, "s1"]);
+});
+
+test("a branch here behind the PR's moves up; one ahead keeps its commits and says so", async () => {
+  const c = setUp();
+  git(c.main, "branch", "--no-track", "feat/x", "main");
+  const behind = await c.prepare();
+  assert.equal(git(behind.folder, "rev-parse", "HEAD"), c.x);
+  assert.equal(pushFrom(behind.folder), git(c.origin, "rev-parse", "feat/x"));
+
+  const d = setUp();
+  git(d.main, "fetch", "-q");
+  git(d.main, "checkout", "-q", "feat/x");
+  writeFileSync(join(d.main, "mine"), "mine");
+  git(d.main, "add", "mine");
+  git(d.main, "commit", "-qm", "mine");
+  const mine = git(d.main, "rev-parse", "HEAD");
+  git(d.main, "checkout", "-q", "main");
+  const ahead = await d.prepare();
+  assert.deepEqual([ahead.unpushed, git(ahead.folder, "rev-parse", "HEAD")], [1, mine]);
+});
+
+test("a branch here that split from the PR's, or follows another one, fails and stays as it is", async () => {
+  const c = setUp();
+  git(c.main, "checkout", "-q", "--no-track", "-b", "feat/x");
+  git(c.main, "commit", "-q", "--allow-empty", "-m", "mine");
+  git(c.main, "checkout", "-q", "main");
+  const before = c.look();
+  await assert.rejects(c.prepare(), /each have commits the other lacks/);
+  assert.deepEqual(c.look(), before);
+
+  const d = setUp();
+  git(d.main, "branch", "--track", "feat/x", "origin/main");
+  const kept = d.look();
+  await assert.rejects(d.prepare(), /follows another remote branch/);
+  assert.deepEqual(d.look(), kept);
+});
+
+test("any git step that fails gives its reason and leaves nothing half made", async () => {
+  for (const isStep of [(a) => a.includes("fetch"), (a) => a.includes("update-ref"), (a) => a.includes("add") && a.includes("worktree"), (a) => a.some((x) => x.endsWith(".merge")) && a.includes("--replace-all")]) {
+    const c = setUp();
+    const before = c.look();
+    state.fail = isStep;
+    await assert.rejects(c.prepare(), /^Error: disk full$/);
+    state.fail = null;
+    assert.deepEqual(c.look(), before);
+  }
+});
+
+test("a checkout hook that fails after git made the worktree leaves nothing", async () => {
+  const c = setUp();
+  const hook = join(c.main, ".git/hooks/post-checkout");
+  mkdirSync(join(c.main, ".git/hooks"), { recursive: true });
+  writeFileSync(hook, "#!/bin/sh\ntouch left-over\nexit 1\n");
+  chmodSync(hook, 0o755);
+  const before = c.look();
+  await assert.rejects(c.prepare());
+  assert.deepEqual(c.look(), before);
+});
+
+test("a folder left from an earlier worktree is skipped, never used or removed", async () => {
+  const c = setUp();
+  const old = join(state.home, ".herdr/worktrees/shop/feat-x");
+  mkdirSync(old, { recursive: true });
+  writeFileSync(join(old, "keep"), "keep");
+  const place = await c.prepare();
+  assert.equal(place.folder, `${old}-2`);
+  await place.undo();
+  assert.ok(existsSync(join(old, "keep")));
+});
+
+test("a branch name is an argument of its own, never part of a shell script; one git could misread runs nothing", async () => {
+  const c = setUp();
+  const name = "x;touch${IFS}pwned$(id)'q'";
+  git(c.dev, "push", "-q", "origin", `HEAD:refs/heads/${name}`);
+  const place = await c.prepare({ branch: name });
+  assert.equal(git(place.folder, "rev-parse", "HEAD"), c.x);
+  for (const [cmd, flag, script] of state.calls) if (cmd === "sh") assert.ok(flag === "-c" && !script.includes("pwned"));
+
+  state.calls = [];
+  await assert.rejects(c.prepare({ branch: "--force" }), /can't take its branch name/);
+  assert.deepEqual(state.calls.map(([cmd]) => cmd), ["gh"]);
+});

@@ -121,6 +121,11 @@ test("live: a double click starts one agent in the repo's space, labels it with 
   const active = readStore("active");
   writeStore({ name: "githubSkills", value: { myConflicts: "review-pr" } });
   state.exec = async (cmd, args) => {
+    const line = [cmd, ...args].join(" ");
+    if (line.includes("pr view")) return ok(JSON.stringify({ headRefName: "b1", headRefOid: "c1", isCrossRepository: false }));
+    if (line.includes("--git-common-dir")) return ok("/code/shop/.git\n");
+    if (line.includes("worktree list")) return ok("worktree /code/shop\nHEAD c1\nbranch refs/heads/b1\n");
+    if (line.includes("for-each-ref") || line.includes("config --get")) return ok("");
     if (cmd === "sh") return ok("/h/.claude/skills/review-pr/\tReviews\n");
     return ok("[]");
   };
@@ -128,8 +133,9 @@ test("live: a double click starts one agent in the repo's space, labels it with 
   await settle(200);
   assert.equal(github.readGithubDetails(id)?.row.action.kind, "run");
   github.runGithubAction({ id, cx });
+  assert.equal(github.readGithubDetails(id)?.row.action.kind, "starting", "while git runs");
   github.runGithubAction({ id, cx });
-  await settle();
+  await settle(200);
   assert.equal(state.runs.length, 1);
   const [name, params] = state.runs[0];
   assert.equal(name, "tab.new");

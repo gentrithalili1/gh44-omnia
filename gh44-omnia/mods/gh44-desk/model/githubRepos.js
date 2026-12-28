@@ -59,18 +59,68 @@ export const getRepoOptions = ({ repos, shown, activeSpace }) => repos.map((r) =
   isShown: r.repo === shown?.repo,
 })).sort((a, b) => Number(b.isActiveSpace) - Number(a.isActiveSpace));
 
-// Where a PR's agent starts: a tab in the space open on the PR's branch, in that folder; else in the
-// repo's main checkout, in the space of that checkout, the active one or any other of the repo.
+// ── Where a PR's agent starts (io/githubWorktree.js) ──
+
+// Why a PR's branch name, which comes from GitHub, can't go to git; null when it can.
+/** @param {string} branch */
+export const getBranchProblem = (branch) => {
+  if (!branch) return "GitHub names no branch for it";
+  return branch.startsWith("-") || branch === "HEAD" ? `git can't take its branch name, ${branch}` : null;
+};
+
+// "owner/name" at the end of a remote's URL, in lower case; null when it has none.
+/** @param {string} url */
+const getRemoteRepo = (url) => /([^/:\s]+\/[^/:\s]+?)(?:\.git)?\/*$/.exec(url)?.[1].toLowerCase() ?? null;
+/** @param {{ url: string, repo: string }} params */
+export const isRemoteOf = ({ url, repo }) => getRemoteRepo(url) === repo.toLowerCase();
+
+const GITHUB_REPO = /^[\w.-]+\/[\w.-]+$/;
+
+// A fork's URL in the form the repo's own origin has, so the same login works; null when it can't be told.
+/** @param {{ originUrl: string, repo: string }} params repo: the fork, "owner/name" */
+export const getForkUrl = ({ originUrl, repo }) => {
+  const origin = originUrl.trim();
+  if (!GITHUB_REPO.test(repo) || !getRemoteRepo(origin)) return null;
+  return origin.replace(/[^/:\s]+\/[^/:\s]+?(\.git)?\/*$/, (_all, git = "") => `${repo}${git}`);
+};
+
+// The space git is asked through: the one on the PR's branch, else one on this computer.
+/** @param {{ repo: GithubRepo, branch: string }} params @returns {RepoSpace | null} */
+export const getGitSpace = ({ repo, branch }) => repo.spaces.find((s) => s.branch === branch) ?? repo.spaces.find((s) => !s.machine) ?? repo.spaces[0] ?? null;
+
+/** @param {{ folder: string, path: string }} params */
+const isInside = ({ folder, path }) => folder === path || folder.startsWith(`${path}/`);
+
+// The checkout that has the PR's branch, and the open space working in it; null: no checkout has it.
 /**
- * @param {{ repo: GithubRepo, branch: string, activeSpace: string | null }} params
- * @returns {{ space: string, folder: string, machine: string | null, isOwnWorktree: boolean } | null}
+ * @param {{ checkouts: { path: string, branch: string | null }[], branch: string, main: string, machine: string | null, spaces: RepoSpace[] }} params
+ * @returns {{ folder: string, isMain: boolean, space: string | null } | null}
  */
-export const getRunPlace = ({ repo, branch, activeSpace }) => {
-  const own = branch ? repo.spaces.find((s) => s.branch === branch) : undefined;
-  if (own) return { space: own.id, folder: own.folder, machine: own.machine, isOwnWorktree: own.isLinked };
-  const space = repo.spaces.find((s) => !s.isLinked) ?? repo.spaces.find((s) => s.id === activeSpace) ?? repo.spaces[0];
-  if (!space) return null;
-  // The main checkout's path holds on its own machine only.
-  const folder = space.machine === repo.machine && repo.main ? repo.main : space.folder;
-  return { space: space.id, folder, machine: space.machine, isOwnWorktree: false };
+export const getBranchCheckout = ({ checkouts, branch, main, machine, spaces }) => {
+  const own = checkouts.find((c) => c.branch === branch);
+  if (!own) return null;
+  // A worktree may sit inside another checkout: a folder belongs to the deepest one around it.
+  /** @param {string} folder */
+  const getHome = (folder) => checkouts.filter((c) => isInside({ folder, path: c.path })).sort((a, b) => b.path.length - a.path.length)[0]?.path;
+  const space = spaces.find((s) => s.machine === machine && getHome(s.folder) === own.path);
+  return { folder: own.path, isMain: own.path === main, space: space?.id ?? null };
+};
+
+/** @typedef {"open" | "existing" | "made" | "main"} StartPlaceKind */
+// The toast once the agent is on its way.
+/** @param {{ kind: StartPlaceKind, skill: string, number: number, branch: string, unpushed: number }} params */
+export const getStartedText = ({ kind, skill, number, branch, unpushed }) => {
+  const head = `Running /${skill} on #${number}`;
+  const tail = unpushed > 0 ? `. ${branch} has ${unpushed} ${unpushed === 1 ? "commit" : "commits"} GitHub does not have` : "";
+  switch (kind) {
+    case "open": return `${head} in its open worktree${tail}`;
+    case "existing": return `${head} in its worktree, opened in the background${tail}`;
+    case "made": return `${head} in a new worktree, opened in the background${tail}`;
+    case "main": return `${head} in the main checkout, which has ${branch} checked out already${tail}`;
+    default: {
+      /** @type {never} */
+      const unknownKind = kind;
+      throw new Error(`unknown start place: ${unknownKind}`);
+    }
+  }
 };

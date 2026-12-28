@@ -1,0 +1,179 @@
+// The folder a PR's agent works in: the checkout that has the PR's branch, else a new worktree on it, in
+// the folder New work would pick (lib/omnia/worktree-path.js). The branch tracks the PR's head, a fork's
+// too, so a plain `git push` lands on the PR. Nothing local is reset, overwritten or forced, the main
+// checkout is never touched, and a step that fails takes back what the ones before it made. Thin.
+import { exec } from "herdr";
+import { getWorktreePath } from "../lib/omnia/worktree-path.js";
+import { getBranchCheckout, getBranchProblem, getForkUrl, getGitSpace, isRemoteOf } from "../model/githubRepos.js";
+import { loadLists, loadRepo, readRoot } from "./worktrees.js";
+
+/** @typedef {import("../model/githubTypes.js").GithubPr} GithubPr */
+/** @typedef {import("./worktrees.js").WtRepo} WtRepo */
+/** @typedef {{ branch: string, repo: string, oid: string, isFork: boolean }} PrHead repo: where the branch lives, "owner/name" */
+// space: the open one in the folder, null: open one. unpushed: commits GitHub does not have. undo: takes back what was made.
+/** @typedef {{ folder: string, machine: string | null, space: string | null, kind: import("../model/githubRepos.js").StartPlaceKind, unpushed: number, undo: () => Promise<void> }} PrFolder */
+
+// A fetch, or a big repo's checkout, can take minutes.
+const SLOW_MS = 600_000;
+const GH_MS = 30_000;
+const FOLDER_TRIES = 20;
+const HEAD_FIELDS = "headRefName,headRefOid,headRepository,headRepositoryOwner,isCrossRepository";
+// Takes the first folder not there yet: mkdir makes it ours, so undo never removes someone else's.
+const CLAIM_FOLDER = 'mkdir -p "$1" || exit 2; shift; for p; do mkdir "$p" 2>/dev/null && { printf %s "$p"; exit 0; }; done; echo "no free folder for it in Herdr\'s worktrees folder" >&2; exit 1';
+const NO_COMMIT = "0".repeat(40);
+
+/** @param {{ repo: WtRepo, args: string[], cwd?: string }} params No remote asks for a password: there is nowhere to type it. */
+const git = async ({ repo, args, cwd = repo.main }) => {
+  const r = await exec("env", ["GIT_TERMINAL_PROMPT=0", "LC_ALL=C", "git", ...args], { cwd, on: repo.on, timeout: SLOW_MS });
+  return { code: Number(r.code), out: String(r.stdout ?? "").trim(), err: String(r.stderr ?? "").trim() };
+};
+
+// git's reason in one line, without its hints.
+/** @param {string} err */
+const getReason = (err) => {
+  const lines = err.split("\n").map((l) => l.trim()).filter(Boolean);
+  return (lines.find((l) => /^(fatal|error):/.test(l)) ?? lines[0] ?? "git gave no reason").replace(/^(fatal|error): /, "");
+};
+
+/** @param {Parameters<typeof git>[0]} params its answer; throws git's reason */
+const mustGit = async (params) => {
+  const r = await git(params);
+  if (r.code !== 0) throw new Error(getReason(r.err));
+  return r.out;
+};
+
+/** @param {{ pr: GithubPr, repo: string }} params @returns {Promise<PrHead>} */
+const loadHead = async ({ pr, repo }) => {
+  const r = await exec("gh", ["pr", "view", pr.url, "--json", HEAD_FIELDS], { timeout: GH_MS });
+  if (r.code !== 0) throw new Error(getReason(String(r.stderr ?? "")));
+  const head = JSON.parse(String(r.stdout));
+  const isFork = head.isCrossRepository === true;
+  const [owner, name] = [head.headRepositoryOwner?.login, head.headRepository?.name];
+  if (isFork && !(owner && name)) throw new Error("its fork is gone, so nothing can be pushed to it");
+  return { branch: String(head.headRefName ?? ""), oid: String(head.headRefOid ?? ""), isFork, repo: isFork ? `${owner}/${name}` : repo };
+};
+
+// What a local branch of the PR's name follows: the PR's head, nothing, or something else.
+/** @param {{ repo: WtRepo, head: PrHead }} params @returns {Promise<"head" | "nothing" | "other">} */
+const readTracking = async ({ repo, head }) => {
+  /** @param {string} key */
+  const read = async (key) => (await git({ repo, args: ["config", "--get", `branch.${head.branch}.${key}`] })).out;
+  /** @param {string} remote a remote's name or URL */
+  const isHeads = async (remote) => isRemoteOf({ url: (await git({ repo, args: ["config", "--get", `remote.${remote}.url`] })).out || remote, repo: head.repo });
+  const [remote, merge, pushRemote] = await Promise.all([read("remote"), read("merge"), read("pushRemote")]);
+  if (pushRemote && !(await isHeads(pushRemote))) return "other";
+  if (!remote && !merge) return "nothing";
+  return merge === `refs/heads/${head.branch}` && await isHeads(remote) ? "head" : "other";
+};
+
+// A branch of this name that is not the PR's: a push from it would land elsewhere.
+/** @param {{ repo: WtRepo, head: PrHead }} params */
+const checkTracking = async ({ repo, head }) => {
+  const tracking = await readTracking({ repo, head });
+  if (tracking === "head" || (tracking === "nothing" && !head.isFork)) return tracking;
+  throw new Error(head.isFork
+    ? `it comes from the fork ${head.repo}, and another branch ${head.branch} is here already`
+    : `the branch ${head.branch} here follows another remote branch`);
+};
+
+// The PR's head commit, fetched. A same-repo branch also moves origin's copy of it, as any fetch does.
+/** @param {{ repo: WtRepo, head: PrHead }} params @returns {Promise<{ commit: string, remote: string }>} */
+const fetchHead = async ({ repo, head }) => {
+  const ref = `refs/heads/${head.branch}`;
+  if (!head.isFork) {
+    const copy = `refs/remotes/origin/${head.branch}`;
+    await mustGit({ repo, args: ["fetch", "--quiet", "--no-tags", "origin", `+${ref}:${copy}`] });
+    return { commit: await mustGit({ repo, args: ["rev-parse", "--verify", `${copy}^{commit}`] }), remote: "origin" };
+  }
+  const own = await mustGit({ repo, args: ["ls-remote", "origin", ref] });
+  const url = getForkUrl({ originUrl: await mustGit({ repo, args: ["config", "--get", "remote.origin.url"] }), repo: head.repo });
+  if (!url) throw new Error(`the address of its fork ${head.repo} is unknown`);
+  // A later PR of this repo from that branch must not find the fork's under its name.
+  if (own) throw new Error(`it comes from the fork ${head.repo}, and this repo has a branch ${head.branch} of its own`);
+  await mustGit({ repo, args: ["fetch", "--quiet", "--no-tags", url, ref] });
+  const commit = await git({ repo, args: ["rev-parse", "--verify", `${head.oid}^{commit}`] });
+  if (commit.code !== 0) throw new Error("its branch just moved on GitHub, try again");
+  return { commit: commit.out, remote: url };
+};
+
+/** @param {{ repo: WtRepo, older: string, newer: string }} params */
+const isAncestor = async ({ repo, older, newer }) => {
+  const r = await git({ repo, args: ["merge-base", "--is-ancestor", older, newer] });
+  if (r.code > 1) throw new Error(getReason(r.err));
+  return r.code === 0;
+};
+
+/** @param {{ repo: WtRepo, branch: string }} params */
+const claimFolder = async ({ repo, branch }) => {
+  const root = await readRoot(repo);
+  const tries = Array.from({ length: FOLDER_TRIES }, (_, attempt) => getWorktreePath({ root, repo: repo.name, name: branch, attempt }));
+  const r = await exec("sh", ["-c", CLAIM_FOLDER, "sh", `${root}/${repo.name}`, ...tries], { on: repo.on });
+  if (r.code !== 0) throw new Error(getReason(String(r.stderr ?? "")));
+  return String(r.stdout);
+};
+
+// A new worktree on the PR's branch, made as a whole or not at all.
+/** @param {{ repo: WtRepo, head: PrHead }} params @returns {Promise<Pick<PrFolder, "folder" | "unpushed" | "undo">>} */
+const makeWorktree = async ({ repo, head }) => {
+  const { branch } = head;
+  const ref = `refs/heads/${branch}`;
+  const local = await git({ repo, args: ["rev-parse", "--verify", "--quiet", ref] });
+  const old = local.code === 0 ? local.out : null;
+  const tracking = old ? await checkTracking({ repo, head }) : "nothing";
+  const { commit, remote } = await fetchHead({ repo, head });
+  const isBehind = old !== null && old !== commit && await isAncestor({ repo, older: old, newer: commit });
+  if (old && old !== commit && !isBehind && !(await isAncestor({ repo, older: commit, newer: old }))) {
+    throw new Error(`${branch} here and on GitHub each have commits the other lacks. Bring them together first`);
+  }
+  const unpushed = old && !isBehind ? Number(await mustGit({ repo, args: ["rev-list", "--count", `${commit}..${old}`] })) : 0;
+
+  /** @type {(() => Promise<unknown>)[]} in the order to run them: the folder first, as it holds the branch */
+  const steps = [];
+  const undo = async () => { for (const step of steps.splice(0)) await step(); };
+  try {
+    const folder = await claimFolder({ repo, branch });
+    steps.push(async () => {
+      await git({ repo, args: ["worktree", "remove", "--force", folder] });
+      const gone = await exec("sh", ["-c", '[ ! -e "$1" ] || rmdir "$1"', "sh", folder], { on: repo.on });
+      if (gone.code !== 0) throw new Error(`the new worktree ${folder} failed and could not be removed`);
+    });
+    if (!old) {
+      // The all-zero old value: git makes the branch only if there is still none. Undone only while it is where we put it.
+      await mustGit({ repo, args: ["update-ref", ref, commit, NO_COMMIT] });
+      steps.push(() => git({ repo, args: ["update-ref", "-d", ref, commit] }));
+    }
+    await mustGit({ repo, args: ["worktree", "add", "--quiet", folder, branch] });
+    if (isBehind) await mustGit({ repo, cwd: folder, args: ["merge", "--quiet", "--ff-only", commit] });
+    if (tracking === "nothing") {
+      /** @type {[string, string][]} pushRemote: a remote.pushDefault of the person's would win otherwise */
+      const config = [["remote", remote], ["pushRemote", remote], ["merge", ref]];
+      for (const [key, value] of config) {
+        // Only a pushRemote can be there, and it is the PR's (checkTracking).
+        if (old && (await git({ repo, args: ["config", "--get", `branch.${branch}.${key}`] })).code === 0) continue;
+        steps.push(() => git({ repo, args: ["config", "--unset-all", `branch.${branch}.${key}`] }));
+        await mustGit({ repo, args: ["config", "--replace-all", `branch.${branch}.${key}`, value] });
+      }
+    }
+    return { folder, unpushed, undo };
+  } catch (error) {
+    await undo();
+    throw error;
+  }
+};
+
+// Throws the reason when there is no folder to start in; nothing is left behind then.
+/** @param {{ pr: GithubPr, repo: import("../model/githubRepos.js").GithubRepo }} params @returns {Promise<PrFolder>} */
+export const preparePrFolder = async ({ pr, repo: { repo: name, spaces } }) => {
+  const head = await loadHead({ pr, repo: name });
+  const problem = getBranchProblem(head.branch);
+  if (problem) throw new Error(problem);
+  const at = getGitSpace({ repo: { repo: name, name, main: null, machine: null, spaces }, branch: head.branch });
+  const repo = at ? await loadRepo({ folder: at.folder, on: at.machine }) : null;
+  if (!repo) throw new Error(`open a space in ${name} first`);
+  const { checkouts } = await loadLists(repo);
+  const found = getBranchCheckout({ checkouts, branch: head.branch, main: repo.main, machine: repo.on, spaces });
+  if (!found) return { ...await makeWorktree({ repo, head }), machine: repo.on, space: null, kind: "made" };
+  await checkTracking({ repo, head });
+  const kind = found.isMain ? "main" : found.space ? "open" : "existing";
+  return { folder: found.folder, machine: repo.on, space: found.space, kind, unpushed: 0, undo: async () => {} };
+};

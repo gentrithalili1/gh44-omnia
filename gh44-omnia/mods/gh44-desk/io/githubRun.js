@@ -1,5 +1,5 @@
-// Starting an agent on a PR from the GitHub panel tab: Claude with `/<skill> <PR url>` in a background
-// tab, in the PR's own worktree when a space is open on it, else in its repo's main checkout. The
+// Starting an agent on a PR from the GitHub panel tab: Claude with `/<skill> <PR url>` in the
+// background, in the PR's worktree, which is opened or made when there is none (io/githubWorktree.js). The
 // agent gets the link.pr label (model/githubList.js PR_LABEL), which puts its PR under Agents on it, and
 // a Desk tab that does not take the stage. Demo mode adds an agent to the demo world only. Thin.
 import { run, agents, terminals } from "herdr";
@@ -7,11 +7,12 @@ import { getPullRequestRepo } from "../lib/omnia/github.js";
 import { toMessage } from "../lib/omnia/guards.js";
 import { PR_LABEL } from "../model/githubList.js";
 import { getChoiceLabel } from "../model/githubTypes.js";
-import { findRepo, getRunPlace } from "../model/githubRepos.js";
+import { findRepo, getStartedText } from "../model/githubRepos.js";
 import { NAME_LABEL, getDemoStartTerminal, getStartNonce } from "../model/newWork.js";
 import { getMember } from "../model/world.js";
 import { openTeam } from "../model/tabs.js";
 import { bumpGithub, getGithubCx } from "./githubLoad.js";
+import { preparePrFolder } from "./githubWorktree.js";
 import { setLabels } from "./hc.js";
 import { readStore, writeStore } from "./shared.js";
 import { readWorld, isDemo } from "./live.js";
@@ -41,18 +42,25 @@ const addBackgroundTab = (id) => {
 /** @typedef {{ pr: GithubPr, skill: string, name: string, repos: import("../model/githubRepos.js").GithubRepo[], activeSpace: string | null, cx: any }} PrStart */
 
 /** @param {PrStart} params */
-const startLive = async ({ pr, skill, name, repos, activeSpace, cx }) => {
+const startLive = async ({ pr, skill, name, repos, cx }) => {
   const repo = findRepo({ repos, repo: getPullRequestRepo(pr.url) });
-  const place = repo ? getRunPlace({ repo, branch: pr.branch, activeSpace }) : null;
-  if (!place) throw new Error(`open a space in ${getPullRequestRepo(pr.url) ?? "its repo"} first`);
+  if (!repo) throw new Error(`open a space in ${getPullRequestRepo(pr.url) ?? "its repo"} first`);
+  const { space, folder, machine, kind, unpushed, undo } = await preparePrFolder({ pr, repo });
   const known = new Set(/** @type {any[]} */ (terminals() ?? []).map((t) => t.address));
-  run("tab.new", { space: place.space, folder: place.folder, name, argv: ["claude"], task: `/${skill} ${pr.url}`, focus: false });
-  showToast({ text: `Running /${skill} on #${pr.number} in a background tab` });
+  const start = { folder, argv: ["claude"], task: `/${skill} ${pr.url}`, focus: false };
+  try {
+    if (space) run("tab.new", { ...start, space, name });
+    else run("space.new", { ...start, tab: name, ...(machine ? { machine } : {}) });
+  } catch (error) {
+    await undo();
+    throw error;
+  }
+  showToast({ text: getStartedText({ kind, skill, number: pr.number, branch: pr.branch, unpushed }) });
   const until = Date.now() + FIND_MS;
   while (Date.now() < until) {
     await cx.sleep(FIND_EVERY_MS);
-    // By its tab's name, so two starts in one space do not take each other's agent.
-    const agent = /** @type {any[]} */ (agents() ?? []).find((a) => !known.has(a.address) && a.space === place.space && a.tab_name === name);
+    // By its tab's name, so two starts at once do not take each other's agent; a new space's id is not known.
+    const agent = /** @type {any[]} */ (agents() ?? []).find((a) => !known.has(a.address) && (!space || a.space === space) && a.tab_name === name);
     if (!agent) continue;
     await setLabels({ terminal: agent.address, labels: { [PR_LABEL]: pr.url, [NAME_LABEL]: name } });
     addBackgroundTab(agent.address);

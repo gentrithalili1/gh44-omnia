@@ -12,7 +12,7 @@ import {
   isNarrowed, isTextMatch, pickFilter, pickScope, toGithubFilters,
 } from "../gh44-omnia/mods/gh44-desk/model/githubFilters.js";
 import { getAgentDetails, getStatusDetails } from "../gh44-omnia/mods/gh44-desk/model/githubDetails.js";
-import { getGithubRepos, getPlaceKey, getRepoOptions, getRepoPick, getRunPlace, getShownRepo } from "../gh44-omnia/mods/gh44-desk/model/githubRepos.js";
+import { getBranchCheckout, getBranchProblem, getForkUrl, getGitSpace, getGithubRepos, getPlaceKey, getRepoOptions, getRepoPick, getShownRepo, getStartedText, isRemoteOf } from "../gh44-omnia/mods/gh44-desk/model/githubRepos.js";
 import { getGithubFailure, getNeedsQuery, getRetryMs, getSearchDocument, withThreads } from "../gh44-omnia/mods/gh44-desk/model/githubQuery.js";
 import { DEMO_LOGIN, DEMO_SAVED_SETS, DEMO_TEAMS, getDemoPrs, searchDemoPrs } from "../gh44-omnia/mods/gh44-desk/model/githubDemo.js";
 
@@ -187,12 +187,38 @@ test("the panel shows the active space's repo; a pick holds until the space chan
   assert.deepEqual(getRepoOptions({ repos: REPOS, shown: REPOS[0], activeSpace: "s4" }).map((o) => [o.value, o.isActiveSpace, o.isShown]), [["o/api", true, false], ["o/shop", false, true]]);
 });
 
-test("a PR's agent starts in its own worktree, else in the main checkout", () => {
-  const place = (branch, spaces = REPOS[0].spaces) => getRunPlace({ repo: { ...REPOS[0], spaces }, branch, activeSpace: "s2" });
-  assert.deepEqual(place("fix/promo"), { space: "s2", folder: "/wt/promo", machine: null, isOwnWorktree: true });
-  assert.equal(place("other").space, "s1");
-  assert.deepEqual(place("other", [REPOS[0].spaces[1]]), { space: "s2", folder: "/code/shop", machine: null, isOwnWorktree: false });
-  assert.equal(place("other", []), null);
+test("a PR's agent starts in the checkout that has its branch, in the space open there", () => {
+  const checkouts = [{ path: "/code/shop", branch: "main" }, { path: "/code/shop/.wt/a", branch: "a" }, { path: "/wt/promo", branch: "fix/promo" }];
+  const spaces = [...REPOS[0].spaces, { id: "s9", folder: "/code/shop/.wt/a/src", machine: null, branch: null, isLinked: true }];
+  const find = (branch, machine = null) => getBranchCheckout({ checkouts, branch, main: "/code/shop", machine, spaces });
+  assert.deepEqual(find("fix/promo"), { folder: "/wt/promo", isMain: false, space: "s2" });
+  assert.deepEqual(find("a"), { folder: "/code/shop/.wt/a", isMain: false, space: "s9" });
+  assert.deepEqual(find("main"), { folder: "/code/shop", isMain: true, space: "s1" });
+  assert.equal(find("fix/promo", "box")?.space, null);
+  assert.equal(find("other"), null);
+  assert.equal(getGitSpace({ repo: REPOS[0], branch: "fix/promo" })?.id, "s2");
+  assert.equal(getGitSpace({ repo: REPOS[0], branch: "other" })?.id, "s1");
+});
+
+test("a branch name git could misread is refused", () => {
+  assert.equal(getBranchProblem("fix/promo"), null);
+  for (const name of ["--force", "-b", "HEAD", ""]) assert.ok(getBranchProblem(name), name);
+});
+
+test("a fork's address keeps the form of origin's", () => {
+  const url = (originUrl, repo = "ann/shop") => getForkUrl({ originUrl, repo });
+  assert.equal(url("git@github.com:o/shop.git"), "git@github.com:ann/shop.git");
+  assert.equal(url("https://github.com/o/shop"), "https://github.com/ann/shop");
+  assert.equal(url("git@work:o/shop.git", "--x y/z"), null);
+  assert.equal(isRemoteOf({ url: "git@github.com:Ann/Shop.git", repo: "ann/shop" }), true);
+  assert.equal(isRemoteOf({ url: "https://github.com/bo/shop", repo: "ann/shop" }), false);
+});
+
+test("the toast says where the agent runs, and names the main checkout", () => {
+  const text = (kind, unpushed = 0) => getStartedText({ kind, skill: "s", number: 7, branch: "b", unpushed });
+  assert.match(text("main"), /main checkout, which has b checked out/);
+  assert.match(text("made"), /new worktree/);
+  assert.match(text("made", 2), /b has 2 commits GitHub does not have/);
 });
 
 test("gh failures get a reason, and wait longer each time", () => {

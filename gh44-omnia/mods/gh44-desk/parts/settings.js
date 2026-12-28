@@ -1,6 +1,6 @@
 // The Settings dialog (slice 6.2, desk.js openSettings, 03 §4.12): a 40px head ("Settings", "Saved
-// as you change them", ×), the section nav (180px) and one section's rows, each a label, a
-// description and its control (select, switch, or a key in Keyboard). Every change saves at once
+// as you change them", ×), the section nav (180px, darker than the pane) and one section's rows in a
+// card, each a label, a description and its control (select, switch, or a key in Keyboard). Every change saves at once
 // (io/settings.js writeSetting). Choosing a section swaps only the pane, so the keyboard stays on
 // the nav button. Opened with io/settings.js openSettings as a dialog overlay of gh44-desk
 // ({ part: "settings" }); the panel pops in (A5) and esc closes it.
@@ -27,6 +27,11 @@ import { NEW_WORK_COPY } from "../model/newWork.js";
 
 // desk.css .set: the nav is 180 wide.
 const NAV_W = 180;
+const NAV_ROW_H = 32;
+/** @type {Record<string, string>} */
+const NAV_ICONS = { general: "gear", sidebar: "sidebar", panel: "panel", newwork: "plus", keyboard: "keyboard", appearance: "contrast" };
+// Every row of a section's card is at least this high, so rows with and without a description line up.
+const CARD_ROW_MIN_H = 44;
 // A select's menu: at least this wide; its rows are 28 (--row-h).
 const MENU_MIN_W = 160;
 // A press outside an open menu closes it; its click on the same select must not reopen it.
@@ -297,14 +302,16 @@ const switchRow = ({ view, ui, row, isOn, stop }) => {
 
 // ── Pieces ──
 
-// The nav (desk.css .set nav): 28px buttons, fg-muted; hover surface-hover; the shown one
-// surface-active in fg; the keyboard ring inside.
+// The nav: 32px buttons with an icon, on the island color so it stands apart from the pane; hover
+// surface-hover; the shown one surface-active with a border, bold, its icon in the action color; the
+// keyboard ring inside.
 /** @param {{ view: any, ui: Ui, tab: SettingsTab }} params */
 const nav = ({ view, ui, tab }) => {
   const { tokens, c } = ui;
   const set = stateOf(view);
-  const radius = tokens.radius.sm;
+  const radius = tokens.radius.md;
   return v_flex().id("set-nav").flex_none().w(NAV_W).p(tokens.space.s4).gap(tokens.space.s1).border_r(1).border_color(c.hairline)
+    .bg(c.island).rounded_bl(tokens.radius.lg - 1)
     .key_context(NAV_CONTEXT)
     .on_action("set-nav-prev", (/** @type {any} */ _e, /** @type {any} */ cx) => handleNavStep({ view, step: -1, cx }))
     .on_action("set-nav-next", (/** @type {any} */ _e, /** @type {any} */ cx) => handleNavStep({ view, step: 1, cx }))
@@ -313,12 +320,15 @@ const nav = ({ view, ui, tab }) => {
       const isCurrent = n.id === tab;
       const isHover = isHovered({ ui, id });
       const handle = set?.handles[`nav-${n.id}`];
-      let el = div().id(id).relative().h(tokens.size.rowH).w_full().flex_none().rounded(radius).cursor_pointer()
+      let el = div().id(id).relative().h(NAV_ROW_H).w_full().flex_none().rounded(radius).cursor_pointer()
         .child(hoverLayer({ id: `${id}-sel`, ui, isOn: isCurrent, color: c.selected, radius }))
         .child(hoverLayer({ id: `${id}-hover`, ui, isOn: isHover && !isCurrent, color: c.hover, radius }))
         .child(ringLayer({ id: `${id}-ring`, ui, isOn: Boolean(handle?.is_focused()), radius }))
-        .child(h_flex().relative().size_full().items_center().px(tokens.space.s4)
-          .text_size(tokens.type.sm).text_color(isCurrent || isHover ? c.text : c.textMuted).whitespace_nowrap().child(n.label))
+        .child(h_flex().relative().size_full().items_center().gap(tokens.space.s4).px(tokens.space.s4).rounded(radius)
+          .border(1).when(isCurrent, (/** @type {any} */ b) => b.border_color(c.border).font_weight(600))
+          .text_size(tokens.type.sm).text_color(c.text).whitespace_nowrap()
+          .child(icon({ name: NAV_ICONS[n.id], size: tokens.size.icon, color: isCurrent ? c.action : c.textMuted }))
+          .child(n.label))
         .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => handleTab({ view, tab: n.id, cx }));
       if (handle) {
         el = el.track_focus(handle).on_key_down((/** @type {any} */ e, /** @type {any} */ cx) => {
@@ -332,9 +342,9 @@ const nav = ({ view, ui, tab }) => {
 };
 
 // One row (desk.css .set-row): label and description on the left, the control on the right, a
-// hairline under it.
-/** @param {{ view: any, ui: Ui, row: SettingRow, stop: string | null }} params */
-const settingRow = ({ view, ui, row, stop }) => {
+// hairline above every row but the card's first.
+/** @param {{ view: any, ui: Ui, row: SettingRow, stop: string | null, isFirst: boolean }} params */
+const settingRow = ({ view, ui, row, stop, isFirst }) => {
   const { tokens, c } = ui;
   const value = getRowValue({ key: row.key, settings: readSettings(), side: readStore("side"), appearance: readAppearance() });
   /** @returns {any} */
@@ -352,7 +362,8 @@ const settingRow = ({ view, ui, row, stop }) => {
         throw new Error(`unknown settings control: ${JSON.stringify(row.control)}`);
     }
   };
-  return h_flex().id(`set-row-${row.key}`).w_full().items_center().gap(tokens.space.s5).py(tokens.space.s4).border_b(1).border_color(c.hairline)
+  return h_flex().id(`set-row-${row.key}`).w_full().items_center().gap(tokens.space.s5).min_h(CARD_ROW_MIN_H).px(tokens.space.s5).py(tokens.space.s4)
+    .when(!isFirst, (/** @type {any} */ el) => el.border_t(1).border_color(c.hairline))
     .when(Boolean(row.icon), (/** @type {any} */ el) => el.child(icon({ name: row.icon ?? "", size: tokens.size.iconLg, color: c.textSubtle })))
     .child(v_flex().flex_1().min_w(0)
       .child(div().text_size(tokens.type.base).text_color(c.text).child(row.label))
@@ -367,10 +378,11 @@ const section = ({ view, ui, tab }) => {
   let n = 0;
   return v_flex().id(`set-section-${tab}`).flex_1().min_w(0).h_full().overflow_y_scrollbar().py(tokens.space.s6).px(tokens.space.s7)
     .child(div().mb(tokens.space.s4).text_size(tokens.type.md).font_weight(600).text_color(c.text).child(title))
-    .children(rows.map((row) => {
-      const stop = row.control.kind === "kbd" ? null : `ctl-${n++}`;
-      return settingRow({ view, ui, row, stop });
-    }));
+    .child(v_flex().id(`set-card-${tab}`).flex_none().w_full().rounded(tokens.radius.lg).border(1).border_color(c.hairline).bg(c.chrome)
+      .children(rows.map((row, i) => {
+        const stop = row.control.kind === "kbd" ? null : `ctl-${n++}`;
+        return settingRow({ view, ui, row, stop, isFirst: i === 0 });
+      })));
 };
 
 // A 40px dialog head (desk.css .dlg-h).

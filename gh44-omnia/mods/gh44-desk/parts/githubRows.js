@@ -35,12 +35,15 @@ const TIP_DELAY_MS = 500;
 const SKELETON = [0.8, 0.62, 0.74, 0.55, 0.68];
 const SKELETON_LINE = { height: 9, gap: 11, second: 0.45 };
 const SEPARATOR = "·";
+// The states' colors as text on a card.
+/** @type {Record<string, string>} */
+const TEXT_TONES = { done: "doneText", working: "workingText" };
 // So much more does a part give than the next one in line, that it is gone before that one is cut.
 const GIVE_WEIGHT = 1000;
 const NBSP = "\u00a0";
 
 /** @param {{ ui: Ui, tone: string | null, fallback: string }} params */
-const toneColor = ({ ui, tone, fallback }) => (tone ? /** @type {Record<string, any>} */ (ui.c)[tone] ?? fallback : fallback);
+const toneColor = ({ ui, tone, fallback }) => (tone ? /** @type {Record<string, any>} */ (ui.c)[TEXT_TONES[tone] ?? tone] ?? fallback : fallback);
 
 // A title with its typed words marked. Each piece holds the next in what room it leaves, so the one
 // that reaches the edge ends in … and the rest are gone.
@@ -66,7 +69,7 @@ const reasonLine = ({ ui, row, line }) => {
     const lead = hasDot ? `${NBSP}${SEPARATOR}${NBSP}` : part.isJoined ? NBSP : "";
     const isLeadApart = hasDot && Boolean(part.tone || part.give);
     const text = div().child(isLeadApart ? part.text : `${lead}${part.text}`);
-    if (part.tone) text.text_color(toneColor({ ui, tone: part.tone, fallback: c.textMuted }));
+    if (part.tone) text.text_color(toneColor({ ui, tone: part.tone, fallback: c.cardMuted }));
     const el = part.give ? text.min_w(0).truncate().flex_shrink(GIVE_WEIGHT ** part.give) : text.flex_none().whitespace_nowrap();
     return isLeadApart ? [div().flex_none().child(lead), el] : [el];
   });
@@ -95,7 +98,7 @@ const actionButton = ({ gh, ui, row, isRowLit }) => {
   const isHover = gh?.hoverAct === row.id && !isStarting;
   const color = isStarting ? c.textSubtle : isHover ? c.onSolid : isRowLit ? c.text : c.textMuted;
   const el = h_flex().id(id).flex_none().max_w(ACTION_MAX_W).h(LINE_H).px(tokens.space.s3 + 1).gap(tokens.space.s2 + 1).items_center().rounded(tokens.radius.sm)
-    .bg(isHover ? c.actionSolid : isRowLit ? c.selected : c.hover)
+    .border(1).border_color(isHover ? c.actionSolid : c.border).bg(isHover ? c.actionSolid : c.island)
     .role("button").accessibility_label(tip)
     .font_weight(500).text_color(color)
     .children([
@@ -132,16 +135,16 @@ const prRow = ({ gh, ui, row, words, isAt, stop }) => {
   const id = `gh-pr-${row.id}`;
   const isRowLit = gh?.hoverRow === row.id || isAt;
   const line = getRowLine({ row, now: Date.now() });
-  return div().id(id).relative().flex_none().w_full().mb(ROW_GAP).rounded(tokens.radius.md).bg(isRowLit ? c.hover : c.rowRest).cursor_pointer()
+  return div().id(id).relative().flex_none().w_full().mb(ROW_GAP).rounded(tokens.radius.sm).bg(isRowLit ? c.cardHover : c.card).cursor_pointer()
     .role("button").accessibility_label(`#${row.number} ${row.title}. ${line.text}`)
-    .children(isAt && gh?.isKeyboard ? [ringLayer({ id: `${id}-ring`, ui, isOn: true, radius: tokens.radius.md })] : [])
+    .children(isAt && gh?.isKeyboard ? [ringLayer({ id: `${id}-ring`, ui, isOn: true, radius: tokens.radius.sm })] : [])
     // On the content, not the row: ↵ on a focused element with a click presses it, and ↵ runs the action.
     .child((stop === null ? h_flex() : trackStop(h_flex(), { gh, name: stop })).items_start().gap(ICON_GAP).px(ROW_PAD.x).py(ROW_PAD.y)
       .child(statusIcon({ ui, row, tip: isRowLit ? line.text : null }))
       .child(v_flex().flex_1().min_w(0).gap(LINE_GAP)
         .child(h_flex().h(TITLE_H).items_center().gap(ICON_GAP).text_size(tokens.type.base).font_weight(500).text_color(c.text)
           .child(div().flex_1().min_w(0).child(titleText({ ui, pieces: getTitlePieces({ title: row.title, words }) })))
-          .child(div().flex_none().font_family(ui.mono).font_weight(400).text_size(tokens.type.xs).text_color(c.rowSubtle).child(`#${row.number}`)))
+          .child(div().flex_none().font_family(ui.mono).font_weight(400).text_size(tokens.type.xs).text_color(c.cardMuted).child(`#${row.number}`)))
         .child(h_flex().h(LINE_H).items_center().gap(tokens.space.s4)
           .child(reasonLine({ ui, row, line }))
           .child(actionButton({ gh, ui, row, isRowLit })))))
@@ -237,7 +240,7 @@ export const githubList = ({ gh, ui, view, stops, at }) => {
   const more = getMoreText(view);
   const list = v_flex().id("gh-list").flex_1().min_h(0).w_full().p(tokens.space.s4).overflow_y_scroll()
     // The rows' own; what differs says so.
-    .text_size(tokens.type.sm).text_color(c.textMuted).when(gh !== null, (/** @type {any} */ el) => el.track_scroll(gh?.scroll))
+    .text_size(tokens.type.sm).text_color(c.cardMuted).when(gh !== null, (/** @type {any} */ el) => el.track_scroll(gh?.scroll))
     .children(getGithubNotes(view).map((note) => noteLine({ gh, ui, note })));
   // Each group's row with its Tab stop.
   const holders = new Map([...new Set(stops.map(getStopName))].map((name) => [name, getStopAt({ stops, name, at: gh?.at ?? null })?.key]));

@@ -113,6 +113,12 @@ export const ROLES = {
   rowCurrent: { dark: { mix: ["fgFaint", "border"], amount: 0.15 }, light: { mix: ["border", "surfaceActive"], amount: 0.6 } },
   // Small text on a row at rest: light needs a step more than textSubtle to stay readable on the tint.
   rowSubtle: { dark: { from: "fgSubtle" }, light: { from: "fgMuted" } },
+  // A card in the right panel (a pull request): a step lighter than a sidebar row, as the panel behind it
+  // is darker; under the pointer or the keyboard one more. rowCurrent stays the sidebar's.
+  card: { from: "surfaceHover" },
+  cardHover: { from: "surfaceActive" },
+  // Its small text: light needs a step more than textMuted to stay readable on it.
+  cardMuted: { dark: { from: "fgMuted" }, light: { mix: ["fgMuted", "fg"], amount: 0.65 } },
   multiSelected: { from: "lavenderSubtle" },
   hairline: { from: "borderSubtle" },
   border: { from: "border" },
@@ -159,6 +165,8 @@ export const ROLES = {
   actionTint: { alpha: "lavender", amount: 0.16 },
   needsText: { dark: { from: "ochre" }, light: { mix: ["ochre", "fg"], amount: 0.6 } },
   blockedText: { mix: ["red", "fg"], amount: 0.7 },
+  doneText: { dark: { from: "sage" }, light: { mix: ["sage", "fg"], amount: 0.5 } },
+  workingText: { dark: { from: "sky" }, light: { mix: ["sky", "fg"], amount: 0.6 } },
   onActive: { dark: { from: "fgMuted" }, light: { from: "fg" } },
 };
 

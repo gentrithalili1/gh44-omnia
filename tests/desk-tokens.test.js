@@ -70,6 +70,17 @@ test("text stays readable (4.5:1) on a sidebar row at rest and on the current on
   }
 });
 
+test("text stays readable (4.5:1) on a panel's card, also under the pointer", () => {
+  for (const appearance of APPEARANCES) {
+    const { color } = getTokens({ appearance });
+    for (const fill of ["card", "cardHover"]) {
+      for (const text of ["text", "cardMuted", "needsText", "blockedText", "doneText", "workingText"]) {
+        assert.ok(contrastOf({ a: color[text], b: color[fill] }) >= 4.5, `${appearance} ${text} on ${fill}`);
+      }
+    }
+  }
+});
+
 test("an agent's or terminal's row at rest is 30% of the selected fill", () => {
   assert.equal(getTokens({ appearance: "dark" }).color.rowRest, "#1D1E23");
   assert.equal(getTokens({ appearance: "light" }).color.rowRest, "#EAE3DA");

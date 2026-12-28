@@ -8,8 +8,8 @@ import { isDemo } from "../io/live.js";
 /** @typedef {import("./scenes.js").SceneTools} SceneTools */
 /** @typedef {import("../io/github.js").GithubView} GithubView */
 /** @typedef {import("../model/githubFilters.js").GithubField} GithubField */
-// menu, field: open this one. isNaming: its set's name field, with the keyboard. stop: the row with the keyboard's ring. hasKeyboard: the panel has it, on nothing yet. change: the view to draw.
-/** @typedef {{ menu?: "repo" | "scope" | "filters" | "chip", field?: GithubField, isNaming?: boolean, stop?: (stops: import("../model/githubPanel.js").GithubStop[]) => string | null, hasKeyboard?: boolean, change?: (view: GithubView) => GithubView }} SceneAsk */
+// menu, field: open this one. isNaming: its set's name field, with the keyboard. stop: the row with the keyboard's ring. hovered: the row drawn as under the pointer. hasKeyboard: the panel has it, on nothing yet. change: the view to draw.
+/** @typedef {{ menu?: "repo" | "scope" | "filters" | "chip", field?: GithubField, isNaming?: boolean, stop?: (stops: import("../model/githubPanel.js").GithubStop[]) => string | null, hovered?: number, hasKeyboard?: boolean, change?: (view: GithubView) => GithubView }} SceneAsk */
 
 const [STOREFRONT] = DEMO_GITHUB_REPOS.map((r) => r.repo);
 const PANEL_PX = 360;
@@ -72,6 +72,8 @@ export const getGithubScenes = (base) => {
   /** @type {Record<string, (tools: SceneTools) => void>} */
   const scenes = {
     "github-list": open({ stop: (stops) => stops[2]?.key ?? null }),
+    // Rest, hover and focus beside the sidebar's rows.
+    "github-rows": open({ stop: (stops) => stops[2]?.key ?? null, hovered: 3 }),
     "github-filters": open({ menu: "filters", field: "labels", stores: filtered({ labels: ["cart", "checkout"], checks: ["failing"] }) }),
     "github-naming": open({ menu: "filters", isNaming: true, stores: { githubText: { repo: STOREFRONT, text: "cart" } } }),
     "github-scope": open({ menu: "scope", stores: { ...team, githubSetsDemo: { github: [...DEMO_SAVED_SETS.github, TEXT_SET] } } }),

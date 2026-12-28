@@ -333,6 +333,7 @@ export const render = ({ view: copy, ui, tab }) => {
         copy.asyncCx.timer.after(0, () => holder.focus());
       }
       gh.at = scene.stop?.(stops) ?? null;
+      gh.hoverRow = scene.hovered === undefined ? null : view.groups.flatMap((g) => g.rows)[scene.hovered]?.id ?? null;
       gh.isKeyboard = gh.at !== null;
       if (gh.isKeyboard || scene.hasKeyboard) copy.asyncCx.timer.after(0, () => gh.handle.focus());
     }

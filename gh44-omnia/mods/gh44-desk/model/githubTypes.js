@@ -6,13 +6,15 @@ import { getUnresolvedThreads, isReadyToApprove, isRepliedTo } from "../lib/omni
 import { toRecord } from "../lib/omnia/guards.js";
 
 /** @typedef {"myConflicts" | "myChecksFailing" | "myChangesRequested" | "myUnresolvedComments" | "myApproved" | "myDraft" | "myPullRequest" | "othersReadyToApprove" | "othersReplied" | "othersPullRequest"} GithubTypeId */
-// A PR as lib/omnia/github.js toPullRequest reads it, and whether its branch is in a fork.
+// A PR as lib/omnia/github.js toPullRequest reads it, whether its branch is in a fork, what others did on it and
+// when I last did something (model/githubNews.js).
 /**
  * @typedef {{ id: string, number: number, title: string, url: string, author: string, authorAvatarUrl?: string | null, assignees: string[],
  *   branch: string, isFork: boolean, isDraft: boolean, hasConflicts: boolean, labels: string[], labelColors: Record<string, string>,
  *   ci: "passing" | "failing" | "pending" | "none", failingChecks: string[], requestedUsers: string[], requestedTeams: { value: string, label: string }[],
  *   reviewers: string[], reviews: import("../lib/omnia/filters.js").Review[], headCommittedAt: string | null, decision: string | null,
- *   additions: number, deletions: number, createdAt: string, threads: import("../lib/omnia/filters.js").ReviewThread[] }} GithubPr
+ *   additions: number, deletions: number, createdAt: string, threads: import("../lib/omnia/filters.js").ReviewThread[],
+ *   acts: import("./githubNews.js").PrAct[], mineAt: string | null }} GithubPr
  */
 // icon: a file in ui/icons; tone: a color role of model/tokens.js.
 /** @typedef {{ id: GithubTypeId, label: string, icon: string, tone: string, defaultSkill: string }} GithubType */

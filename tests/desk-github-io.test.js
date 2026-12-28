@@ -30,18 +30,28 @@ test("demo mode: the sample list, its count, filters, search, folds and a start 
   const view = github.readGithub();
   assert.equal(view.status, "ready");
   assert.equal(view.repo?.name, "storefront");
-  assert.equal(github.readNeedsCount(), 7);
+  assert.equal(github.readNeedsCount(), 8, "a team request nobody opened yet counts");
   assert.equal(view.groups.find((g) => g.id === "agent")?.rows[0].number, 1284);
 
   github.pickGithubScope("mine");
   await settle();
   assert.equal(github.readGithub().scope, "mine");
-  assert.equal(github.readNeedsCount(), 7, "the count ignores the scope");
+  assert.equal(github.readNeedsCount(), 8, "the count ignores the scope");
   github.pickGithubScope("all");
   github.setGithubText("cart");
   await settle();
   assert.deepEqual(github.readGithub().groups.flatMap((g) => g.rows).map((r) => r.number).sort(), [1279, 1281]);
   github.clearGithubFilters();
+
+  // Opening the PR my team was asked on: its news is seen, and it goes back to its group.
+  const asked = view.groups[0].rows.find((r) => r.number === 1286);
+  assert.deepEqual([asked?.news?.kind, asked?.news?.team, asked?.news?.isNew], ["asked", "frontend-web", true]);
+  github.openGithubUrl({ url: `${asked?.url}#issuecomment-1`, cx });
+  await settle();
+  const seen = github.readGithub().groups.flatMap((g) => g.rows).find((r) => r.number === 1286);
+  assert.deepEqual([seen?.group, seen?.news?.kind, seen?.news?.isNew], ["team", "asked", false]);
+  assert.equal(github.readNeedsCount(), 7);
+  assert.equal(readStore("githubSeen").since, null, "the demo's news is kept apart");
 
   const row = view.groups[0].rows[0];
   const details = github.readGithubDetails(row.id);

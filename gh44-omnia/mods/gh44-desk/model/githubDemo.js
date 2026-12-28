@@ -6,6 +6,7 @@ import { HOUR_MS } from "../lib/omnia/time.js";
 import { NO_ASSIGNEE, SMALLEST_SORT, isTextMatch } from "./githubFilters.js";
 
 /** @typedef {import("./githubTypes.js").GithubPr} GithubPr */
+/** @typedef {import("./githubNews.js").GithubNewsKind} GithubNewsKind */
 
 const OWNER = "orbit-labs";
 export const DEMO_LOGIN = "mara-k";
@@ -25,22 +26,26 @@ export const DEMO_PR_AGENTS = { 1284: "t71" };
 /**
  * @typedef {{ number: number, title: string, author: string, hours: number, size: [number, number], branch: string, repo?: string, labels?: string[],
  *   users?: string[], teams?: string[], ci?: GithubPr["ci"], failing?: string, isDraft?: boolean, hasConflicts?: boolean, decision?: string,
- *   reviews?: { author: string, state: string, hours: number }[], threads?: { authors: string[], count?: number }[], commitHours?: number }} Sample
+ *   reviews?: { author: string, state: string, hours: number }[], threads?: { authors: string[], count?: number, hours?: number }[], commitHours?: number,
+ *   news?: { kind: GithubNewsKind, by: string, hours: number, team?: string } }} Sample
  */
 /** @type {Sample[]} */
 const SAMPLES = [
-  { number: 1277, title: "Checkout: split the address form", author: DEMO_LOGIN, hours: 96, size: [611, 240], branch: "refactor/address-form", hasConflicts: true, labels: ["refactor"] },
+  { number: 1277, title: "Checkout: split the address form", author: DEMO_LOGIN, hours: 96, size: [611, 240], branch: "refactor/address-form", hasConflicts: true, labels: ["refactor"],
+    news: { kind: "commented", by: "ines-m", hours: 0.4 } },
   {
     number: 1281, title: "Cart: show the free shipping bar", author: DEMO_LOGIN, hours: 72, size: [214, 38], branch: "feat/free-shipping-bar", labels: ["cart"],
-    decision: "CHANGES_REQUESTED", reviews: [{ author: "jonas-b", state: "CHANGES_REQUESTED", hours: 20 }], threads: [{ authors: ["jonas-b"], count: 3 }],
+    decision: "CHANGES_REQUESTED", reviews: [{ author: "jonas-b", state: "CHANGES_REQUESTED", hours: 1 }], threads: [{ authors: ["jonas-b"], count: 3 }],
+    news: { kind: "changesRequested", by: "jonas-b", hours: 1 },
   },
   {
     number: 1279, title: "Cart drawer: skeleton while prices load", author: DEMO_LOGIN, hours: 26, size: [61, 12], branch: "feat/cart-skeleton", labels: ["cart", "ready-for-review"],
-    decision: "APPROVED", reviews: [{ author: "priya-s", state: "APPROVED", hours: 3 }],
+    decision: "APPROVED", reviews: [{ author: "priya-s", state: "APPROVED", hours: 3 }], news: { kind: "approved", by: "priya-s", hours: 3 },
   },
   {
     number: 1283, title: "Checkout: validate the postcode as you type", author: "theo-r", hours: 50, size: [97, 20], branch: "feat/postcode-check", labels: ["checkout"],
-    decision: "CHANGES_REQUESTED", reviews: [{ author: DEMO_LOGIN, state: "CHANGES_REQUESTED", hours: 22 }], threads: [{ authors: [DEMO_LOGIN, "theo-r"] }],
+    decision: "CHANGES_REQUESTED", reviews: [{ author: DEMO_LOGIN, state: "CHANGES_REQUESTED", hours: 40 }], threads: [{ authors: [DEMO_LOGIN, "theo-r"], hours: 27 }],
+    news: { kind: "replied", by: "theo-r", hours: 27 },
   },
   {
     number: 1287, title: "Payments: log declined cards", author: "theo-r", hours: 7, size: [52, 3], branch: "chore/decline-log", labels: ["payments"],
@@ -48,15 +53,18 @@ const SAMPLES = [
   },
   {
     number: 1291, title: "Search: debounce suggestions", author: "jonas-b", hours: 2, size: [33, 9], branch: "fix/search-debounce", labels: ["search", "ready-for-review"],
-    users: [DEMO_LOGIN], reviews: [{ author: DEMO_LOGIN, state: "COMMENTED", hours: 1 }],
+    users: [DEMO_LOGIN], reviews: [{ author: DEMO_LOGIN, state: "COMMENTED", hours: 1.9 }], news: { kind: "askedAgain", by: "jonas-b", hours: 1.5 },
   },
-  { number: 1288, title: "Product page: lazy-load the gallery", author: "priya-s", hours: 3, size: [120, 44], branch: "perf/gallery-lazy", labels: ["performance", "ready-for-review"], users: [DEMO_LOGIN], ci: "pending" },
+  { number: 1288, title: "Product page: lazy-load the gallery", author: "priya-s", hours: 3, size: [120, 44], branch: "perf/gallery-lazy", labels: ["performance", "ready-for-review"], users: [DEMO_LOGIN], ci: "pending",
+    news: { kind: "asked", by: "priya-s", hours: 2.8 } },
   { number: 1284, title: "Checkout: keep the promo code on refresh", author: DEMO_LOGIN, hours: 25, size: [44, 6], branch: "fix/promo-refresh", labels: ["checkout", "bug"], ci: "failing", failing: "e2e / checkout" },
   { number: 1276, title: "Account: move saved addresses", author: DEMO_LOGIN, hours: 98, size: [310, 285], branch: "refactor/addresses", labels: ["refactor"], users: ["theo-r"] },
   { number: 1290, title: "Header: smaller logo on phones", author: DEMO_LOGIN, hours: 1, size: [8, 8], branch: "fix/header-logo", labels: ["bug"], ci: "pending" },
   { number: 1269, title: "Wishlist: share a list by link", author: DEMO_LOGIN, hours: 144, size: [402, 17], branch: "feat/wishlist-share", labels: ["wishlist"], isDraft: true },
-  { number: 1272, title: "Payments: retry a failed card once", author: "jonas-b", hours: 49, size: [156, 31], branch: "feat/card-retry", labels: ["payments", "ready-for-review"], teams: ["frontend-web"] },
-  { number: 1286, title: "Footer: lazy-load the payment icons", author: "ines-m", hours: 5, size: [38, 9], branch: "perf/footer-icons", labels: ["performance", "ready-for-review"], teams: ["frontend-web"] },
+  { number: 1272, title: "Payments: retry a failed card once", author: "jonas-b", hours: 49, size: [156, 31], branch: "feat/card-retry", labels: ["payments", "ready-for-review"], teams: ["frontend-web"],
+    news: { kind: "asked", by: "jonas-b", hours: 48, team: "frontend-web" } },
+  { number: 1286, title: "Footer: lazy-load the payment icons", author: "ines-m", hours: 5, size: [38, 9], branch: "perf/footer-icons", labels: ["performance", "ready-for-review"], teams: ["frontend-web"],
+    news: { kind: "asked", by: "ines-m", hours: 4.5, team: "frontend-web" } },
   { number: 1289, title: "Tokens: rename the spacing scale", author: "priya-s", hours: 1, size: [88, 88], branch: "chore/spacing-names", labels: ["refactor"], teams: ["design-system"], ci: "failing", failing: "lint" },
   { number: 1264, title: "Search: index product variants", author: "ines-m", hours: 190, size: [720, 94], branch: "feat/variant-index", labels: ["search"], ci: "failing", failing: "unit / search" },
   {
@@ -79,8 +87,10 @@ const toPr = ({ sample: s, now }) => {
     reviewers: (s.reviews ?? []).map((r) => r.author), reviews: (s.reviews ?? []).map((r) => ({ author: r.author, state: r.state, submittedAt: at(r.hours) })),
     headCommittedAt: at(s.commitHours ?? s.hours), decision: s.decision ?? "REVIEW_REQUIRED", additions: s.size[0], deletions: s.size[1], createdAt: at(s.hours),
     threads: (s.threads ?? []).flatMap((t) => Array.from({ length: t.count ?? 1 }, () => ({
-      isResolved: false, authors: t.authors, last: { author: t.authors[t.authors.length - 1], isBot: false, url, createdAt: at(1) },
+      isResolved: false, authors: t.authors, last: { author: t.authors[t.authors.length - 1], isBot: false, url, createdAt: at(t.hours ?? 1) },
     }))),
+    acts: s.news ? [{ kind: s.news.kind, by: s.news.by, at: at(s.news.hours), team: s.news.team ? { value: `${OWNER}/${s.news.team}`, label: s.news.team } : null }] : [],
+    mineAt: null,
   };
 };
 

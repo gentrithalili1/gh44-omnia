@@ -9,7 +9,7 @@ import { toMessage } from "../lib/omnia/guards.js";
 import { where } from "../lib/spaces/spaceGit.js";
 import { LIST_SKILLS, readSkills } from "../lib/agents/skills.js";
 import { getGithubListQuery, isGithubQuery } from "../model/githubFilters.js";
-import { GITHUB_LIST_MAX, GITHUB_PAGE_SIZE, getGithubFailure, getNeedsQuery, getRetryMs, getSearchDocument, withForks } from "../model/githubQuery.js";
+import { GITHUB_LIST_MAX, GITHUB_PAGE_SIZE, getGithubFailure, getNeedsMaxAge, getNeedsPageSize, getNeedsQuery, getRetryMs, getSearchDocument, withNodes } from "../model/githubQuery.js";
 import { getGithubRepos, getPlaceKey } from "../model/githubRepos.js";
 import { readRepoPlace } from "./git.js";
 import { keepForRun } from "./runCache.js";
@@ -19,8 +19,8 @@ import { isDemo, readWorld } from "./live.js";
 /** @typedef {import("../model/githubTypes.js").GithubPr} GithubPr */
 /** @typedef {import("../model/githubRepos.js").GithubRepo} GithubRepo */
 /** @typedef {{ reason: import("../model/githubQuery.js").GithubFailure, message: string }} GithubError */
-// prs null: never loaded. A failed refresh keeps the last ones beside its error.
-/** @typedef {{ prs: GithubPr[] | null, total: number, hasMore: boolean, error: GithubError | null, failures: number, at: number }} GithubEntry */
+// cost: the rate-limit points the last load took. prs null: never loaded. A failed refresh keeps the last ones beside its error.
+/** @typedef {{ prs: GithubPr[] | null, total: number, hasMore: boolean, error: GithubError | null, failures: number, at: number, cost: number }} GithubEntry */
 /** @typedef {{ filters: import("../model/githubFilters.js").GithubFilters, text: string }} GithubSearch */
 
 const TICK_MS = 1_000;
@@ -162,23 +162,25 @@ const keep = (key, entry) => {
 };
 
 // Every PR of a query, a page at a time, up to GITHUB_LIST_MAX.
-/** @param {{ query: string, hasComments: boolean }} params @returns {Promise<{ status: "success", prs: GithubPr[], total: number, hasMore: boolean } | { status: "error", error: GithubError }>} */
-const loadPrs = async ({ query, hasComments }) => {
+/** @param {{ query: string, hasComments: boolean, pageSize: number }} params @returns {Promise<{ status: "success", prs: GithubPr[], total: number, hasMore: boolean, cost: number } | { status: "error", error: GithubError }>} */
+const loadPrs = async ({ query, hasComments, pageSize }) => {
+  let cost = 0;
   /** @type {GithubPr[]} */
   const prs = [];
   /** @type {string | null} */
   let after = null;
   for (;;) {
-    const args = ["api", "graphql", "-f", `query=${getSearchDocument({ hasComments })}`, "-f", `q=${query}`, "-F", `first=${GITHUB_PAGE_SIZE}`, ...(after ? ["-f", `after=${after}`] : [])];
+    const args = ["api", "graphql", "-f", `query=${getSearchDocument({ hasComments })}`, "-f", `q=${query}`, "-F", `first=${after ? GITHUB_PAGE_SIZE : pageSize}`, ...(after ? ["-f", `after=${after}`] : [])];
     try {
       const r = await exec("gh", args, { timeout: GH_TIMEOUT_MS });
       if (r.code !== 0) return { status: "error", error: getGithubFailure({ text: r.stderr || r.stdout }) };
       const { data } = JSON.parse(r.stdout);
       login = data.viewer?.login ?? login;
+      cost += data.rateLimit?.cost ?? 0;
       const page = toPullRequestPage(data);
       const seen = new Set(prs.map((pr) => pr.id));
-      prs.push(...withForks({ prs: page.items, nodes: data.search.nodes }).filter((pr) => !seen.has(pr.id)));
-      if (!page.hasMore || prs.length >= GITHUB_LIST_MAX) return { status: "success", prs, total: page.total, hasMore: page.hasMore };
+      prs.push(...withNodes({ prs: page.items, nodes: data.search.nodes, login }).filter((pr) => !seen.has(pr.id)));
+      if (!page.hasMore || prs.length >= GITHUB_LIST_MAX) return { status: "success", prs, total: page.total, hasMore: page.hasMore, cost };
       after = page.cursor;
     } catch (error) {
       return { status: "error", error: getGithubFailure({ text: toMessage(error), isThrown: true }) };
@@ -201,11 +203,11 @@ const ensurePrs = ({ cx, key, query, hasComments, maxAge }) => {
   bumpGithub();
   cx.spawn(async () => {
     try {
-      const result = await loadPrs({ query, hasComments });
+      const result = await loadPrs({ query, hasComments, pageSize: hasComments ? getNeedsPageSize(cache.get(key)?.prs ? cache.get(key)?.total ?? null : null) : GITHUB_PAGE_SIZE });
       const old = cache.get(key);
       keep(key, result.status === "success"
-        ? { prs: result.prs, total: result.total, hasMore: result.hasMore, error: null, failures: 0, at: Date.now() }
-        : { prs: old?.prs ?? null, total: old?.total ?? 0, hasMore: old?.hasMore ?? false, error: result.error, failures: (old?.failures ?? 0) + 1, at: Date.now() });
+        ? { prs: result.prs, total: result.total, hasMore: result.hasMore, error: null, failures: 0, at: Date.now(), cost: result.cost }
+        : { prs: old?.prs ?? null, total: old?.total ?? 0, hasMore: old?.hasMore ?? false, error: result.error, failures: (old?.failures ?? 0) + 1, at: Date.now(), cost: old?.cost ?? 0 });
     } finally {
       inflight.delete(key);
       bumpGithub();
@@ -277,7 +279,7 @@ const ensureSkills = ({ cx, repo }) => {
   });
 };
 
-// The people, labels and teams the filters offer, once per repo; my teams also make "For your team".
+// The people and labels the filters offer, once per repo.
 /** @param {{ cx: any, repo: string }} params */
 const ensureRepoMeta = ({ cx, repo }) => {
   const at = readFolderRepos().find((r) => r.repo === repo)?.at;
@@ -290,6 +292,11 @@ const ensureRepoMeta = ({ cx, repo }) => {
       },
     });
   }
+};
+
+// The org's teams, mine marked: whose requests are for me, and "For your team".
+/** @param {{ cx: any, repo: string }} params */
+const ensureTeams = ({ cx, repo }) => {
   const org = repo.split("/")[0];
   const me = login;
   if (me && !orgTeams.has(org)) ensureOnce({ cx, key: `teams|${org}`, load: async () => { orgTeams.set(org, await loadOrgTeams({ org, login: me })); } });
@@ -337,7 +344,8 @@ export const startGithubLoads = ({ cx, readWanted, onLook }) => {
     const isNewlyShown = shown !== "" && shown !== shownBefore;
     shownBefore = shown;
     const maxAge = isNewlyShown ? REOPEN_MS : isOpen ? REFRESH_MS : REFRESH_CLOSED_MS;
-    ensurePrs({ cx, key: getNeedsKey(name), query: getNeedsQuery(name), hasComments: true, maxAge });
+    ensurePrs({ cx, key: getNeedsKey(name), query: getNeedsQuery(name), hasComments: true, maxAge: getNeedsMaxAge({ cost: cache.get(getNeedsKey(name))?.cost ?? 0, maxAge }) });
+    ensureTeams({ cx, repo: name });
     ensureSkills({ cx, repo });
     if (!isOpen) return;
     const wanted = getWanted({ repo: name, ...search });

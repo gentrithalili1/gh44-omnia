@@ -1,9 +1,11 @@
 // Pure, so tests/ can load it.
 // The GitHub panel tab's list: whose move each PR is (six groups), a row's one-line reason, and
-// what its button does. Needs you comes first; the default sort puts a group's most pressing type on top.
+// what its button does. Needs you comes first, new news
+// on top of it (githubNews.js); the default sort puts a group's most pressing type on top.
 import { getMyReviewState, getReplies, getUnresolvedThreads } from "../lib/omnia/filters.js";
 import { DAY_MS, HOUR_MS, MINUTE_MS } from "../lib/omnia/time.js";
 import { plural } from "../lib/omnia/guards.js";
+import { getPrNews } from "./githubNews.js";
 import { OPEN_CHOICE, OPEN_LABEL, getChoiceLabel, getGithubType, getGithubTypeId, getGithubTypeRank, getTypeChoice } from "./githubTypes.js";
 
 /** @typedef {import("./githubTypes.js").GithubPr} GithubPr */
@@ -15,9 +17,12 @@ import { OPEN_CHOICE, OPEN_LABEL, getChoiceLabel, getGithubType, getGithubTypeId
 /** @typedef {{ text: string, tone: string | null }} GithubPart */
 // kind agent: go to it. run: start the skill. open: the page at url. starting: a start is under way.
 /** @typedef {{ kind: "agent" | "run" | "open" | "starting", label: string, tip: string, skill: string | null, url: string }} GithubAction */
+// news: the latest thing someone else did that concerns me: { kind: "asked" | "askedAgain" | "commented" | "replied" | "approved" | "changesRequested",
+// by, at (ISO), team (the team of mine that was asked, else null), isNew (not seen yet) } | null
 /**
  * @typedef {{ id: string, number: number, title: string, url: string, typeId: GithubTypeId, typeLabel: string, icon: string, tone: string,
- *   group: GithubGroupId, reason: GithubPart[], agent: GithubAgent | null, action: GithubAction, pr: GithubPr }} GithubRow
+ *   group: GithubGroupId, reason: GithubPart[], agent: GithubAgent | null, action: GithubAction,
+ *   news: import("./githubNews.js").GithubNews | null, pr: GithubPr }} GithubRow
  */
 /** @typedef {{ id: GithubGroupId, label: string, count: number, isFolded: boolean, rows: GithubRow[] }} GithubGroup */
 
@@ -69,9 +74,10 @@ export const getAgentStatus = ({ agent, now }) => {
 /** @param {GithubAgent | null} agent */
 const isOnIt = (agent) => agent !== null && agent.state !== "done";
 
-// Whose move a PR is. An approved PR whose checks still run waits, as in the old GitHub tab.
-/** @param {{ pr: GithubPr, login: string | null, teams: string[], agent: GithubAgent | null }} params @returns {GithubGroupId} */
-const getGithubGroupId = ({ pr, login, teams, agent }) => {
+// Whose move a PR is; mine while its news is new. An approved PR whose checks still run waits, as in the old GitHub tab.
+/** @param {{ pr: GithubPr, login: string | null, teams: string[], agent: GithubAgent | null, isNews: boolean }} params @returns {GithubGroupId} */
+const getGithubGroupId = ({ pr, login, teams, agent, isNews }) => {
+  if (isNews) return "needs";
   if (isOnIt(agent)) return "agent";
   if (pr.isDraft) return "draft";
   const typeId = getGithubTypeId({ pr, login });
@@ -151,10 +157,11 @@ const getAction = ({ pr, choice, agent, skills, isStarting, openUrl }) => {
 
 /**
  * @param {{ pr: GithubPr, login: string | null, teams: string[], agent: GithubAgent | null, savedSkills: unknown, skills: string[] | null,
- *   isStarting: boolean, now: number }} params
+ *   isStarting: boolean, seen: Parameters<typeof getPrNews>[0]["seen"], now: number }} params
  * @returns {GithubRow}
  */
-export const getGithubRow = ({ pr, login, teams, agent, savedSkills, skills, isStarting, now }) => {
+export const getGithubRow = ({ pr, login, teams, agent, savedSkills, skills, isStarting, seen, now }) => {
+  const news = getPrNews({ pr, teams, seen });
   const typeId = getGithubTypeId({ pr, login });
   const type = getGithubType(typeId);
   const age = getAge({ iso: pr.createdAt, now });
@@ -163,18 +170,22 @@ export const getGithubRow = ({ pr, login, teams, agent, savedSkills, skills, isS
     : [...getTypeReason({ pr, login, typeId }), ...(age ? [part(age)] : [])];
   return {
     id: pr.id, number: pr.number, title: pr.title, url: pr.url, typeId, typeLabel: type.label, icon: type.icon, tone: type.tone,
-    group: getGithubGroupId({ pr, login, teams, agent }), reason, agent,
+    group: getGithubGroupId({ pr, login, teams, agent, isNews: news?.isNew === true }), reason, agent, news,
     action: getAction({ pr, agent, skills, isStarting, choice: getTypeChoice({ saved: savedSkills, typeId }), openUrl: getOpenUrl({ pr, login, typeId }) }), pr,
   };
 };
 
+/** @param {GithubRow} row 0: no news, or seen. */
+const getNewsTime = ({ news }) => (news?.isNew ? Date.parse(news.at) : 0);
+
 // The rows in their groups, empty groups left out. Newest first also puts a group's most pressing
-// type on top. While the list is narrowed no group stays folded, so no match hides.
+// type on top; Needs you starts with the new news, latest first. While the list is narrowed no group stays folded, so no match hides.
 /** @param {{ rows: GithubRow[], sort: string, fold: Record<string, boolean>, isNarrowed: boolean }} params @returns {GithubGroup[]} */
 export const getGithubGroups = ({ rows, sort, fold, isNarrowed }) => GITHUB_GROUPS.flatMap(({ id, label }) => {
   const own = rows.filter((r) => r.group === id);
   if (own.length === 0) return [];
   if (sort === TYPE_ORDERED_SORT) own.sort((a, b) => getGithubTypeRank(a.typeId) - getGithubTypeRank(b.typeId));
+  if (id === "needs") own.sort((a, b) => getNewsTime(b) - getNewsTime(a));
   return [{ id, label, count: own.length, isFolded: fold[id] === true && !isNarrowed, rows: own }];
 });
 

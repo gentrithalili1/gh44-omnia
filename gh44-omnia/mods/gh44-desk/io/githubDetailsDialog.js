@@ -1,6 +1,7 @@
 // A PR's details dialog (parts/githubDetails.js): opened by a click on its row in the GitHub panel
 // tab, one at a time. Thin.
 import { openOverlay, closeOverlay, checking } from "herdr";
+import { markGithubSeen } from "./github.js";
 import { readStore, writeStore } from "./shared.js";
 
 /** @typedef {{ id: string, number: number, title: string, url: string }} PrRef */
@@ -15,6 +16,7 @@ export const openGithubDetails = ({ pr }) => {
   if (checking()) return;
   closeGithubDetails();
   const { id, number, title, url } = pr;
+  markGithubSeen(id);
   const overlay = openOverlay({
     mod: "gh44-desk", kind: "dialog", frame: "none", modal: true, ...GITHUB_DETAILS_BOX, props: { part: "githubDetails", pr: { id, number, title, url } },
   });

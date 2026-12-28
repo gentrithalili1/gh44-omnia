@@ -13,6 +13,7 @@
 //   saveGithubSet(name)  useGithubSet(id)  removeGithubSet(id)
 //   setGithubChoice({ typeId, choice })  requestGithubSkills()
 //   runGithubAction({ id, cx })  openGithubUrl({ url, cx })
+//   markGithubSeen(id)          its news is seen; the three ways to open a PR call it (these two and openGithubDetails)
 import { shared, setShared, spaces } from "herdr";
 import { SAVED_FILTERS_STORE, removeFilterSet, saveFilterSet } from "../lib/omnia/saved-filters.js";
 import { GITHUB_URL } from "../lib/omnia/github.js";
@@ -25,7 +26,8 @@ import { getGithubGroups, getGithubRow, getPrAgent } from "../model/githubList.j
 import { GITHUB_TYPES, getChoiceOptions, getTypeChoice, isReviewType, setTypeChoice } from "../model/githubTypes.js";
 import { getAgentDetails, getStatusDetails } from "../model/githubDetails.js";
 import { getRepoOptions, getShownRepo, toShownRepo } from "../model/githubRepos.js";
-import { withThreads } from "../model/githubQuery.js";
+import { getSeen, markSeen } from "../model/githubNews.js";
+import { withDetails } from "../model/githubQuery.js";
 import { DEMO_GITHUB_REPOS, DEMO_LOGIN, DEMO_PR_AGENTS, DEMO_SAVED_SETS, DEMO_SKILLS, DEMO_SPACE_REPOS, DEMO_TEAMS, getDemoPrs, searchDemoPrs } from "../model/githubDemo.js";
 import { isPanelTabOn } from "../model/panelTabs.js";
 import { getShellTerm, getStageMember } from "../model/tabs.js";
@@ -62,6 +64,8 @@ import { showToast } from "./toasts.js";
  */
 
 const TAB = "github";
+// The demo's PRs keep their times while it runs, or news once seen would be new again a moment later.
+const DEMO_NOW = Date.now();
 
 // ── What is on screen ──
 
@@ -105,6 +109,7 @@ const readText = (repo) => {
 const readSavedSets = () => (isDemo() ? readStore("githubSetsDemo") ?? DEMO_SAVED_SETS : shared(SAVED_FILTERS_STORE));
 /** @param {Record<string, unknown>} value */
 const writeSavedSets = (value) => (isDemo() ? writeStore({ name: "githubSetsDemo", value }) : setShared(SAVED_FILTERS_STORE, value));
+const seenStore = () => (isDemo() ? "githubSeenDemo" : "githubSeen");
 const choicesStore = () => (isDemo() ? "githubSkillsDemo" : "githubSkills");
 /** @param {GithubRepo | null} repo */
 const readSkillList = (repo) => (isDemo() ? DEMO_SKILLS : getSkills(repo));
@@ -120,16 +125,17 @@ const toRows = ({ prs, repo }) => {
   // Another machine's repo may have skills of its own this list lacks.
   const skills = repo.machine ? null : readSkillList(repo)?.map((s) => s.name) ?? null;
   const now = Date.now();
+  const seen = getSeen({ stored: readStore(seenStore()), now });
   return prs.map((pr) => {
     const demoAgent = isDemo() ? members.find((m) => m.id === /** @type {Record<number, string>} */ (DEMO_PR_AGENTS)[pr.number]) : undefined;
     const agent = getPrAgent({ pr, repo: repo.repo, members: demoAgent ? [{ ...demoAgent, labels: { "link.pr": pr.url } }] : members });
-    return getGithubRow({ pr, login, teams, agent, savedSkills, skills, isStarting: isStarting(pr.url), now });
+    return getGithubRow({ pr, login, teams, agent, savedSkills, skills, isStarting: isStarting(pr.url), seen, now });
   });
 };
 
 // The PRs that may need me, whatever the filters; null while they are not loaded.
 /** @param {GithubRepo} repo */
-const readNeedsPrs = (repo) => (isDemo() ? getDemoPrs({ repo: repo.repo, now: Date.now() }) : getNeedsEntry(repo.repo)?.prs ?? null);
+const readNeedsPrs = (repo) => (isDemo() ? getDemoPrs({ repo: repo.repo, now: DEMO_NOW }) : getNeedsEntry(repo.repo)?.prs ?? null);
 
 export const readNeedsCount = () => {
   const { shown } = readRepos();
@@ -145,7 +151,7 @@ const readList = (repo) => {
   if (!repo) return isActiveKnown() ? { ...none, status: /** @type {const} */ ("idle"), reason: "noRepo" } : none;
   const search = { filters: readFilters(repo.repo), text: readText(repo.repo) };
   if (isDemo()) {
-    const prs = searchDemoPrs({ repo: repo.repo, ...search, now: Date.now() });
+    const prs = searchDemoPrs({ repo: repo.repo, ...search, now: DEMO_NOW });
     return { ...none, status: /** @type {const} */ ("ready"), prs, total: prs.length, isTextInQuery: true };
   }
   const { entry, isTextInQuery, isLoading } = getListEntry({ repo: repo.repo, ...search });
@@ -159,7 +165,7 @@ const readList = (repo) => {
   if (!entry?.prs || !needs || (!needs.prs && !needs.error)) return none;
   return {
     ...none, status: /** @type {const} */ ("ready"), isRefreshing: isLoading, refreshError: error ?? needs.error,
-    prs: withThreads({ prs: entry.prs, detailed: needs.prs ?? [] }), total: entry.total, hasMore: entry.hasMore, isTextInQuery,
+    prs: withDetails({ prs: entry.prs, detailed: needs.prs ?? [] }), total: entry.total, hasMore: entry.hasMore, isTextInQuery,
   };
 };
 
@@ -316,8 +322,17 @@ export const setGithubChoice = ({ typeId, choice }) => writeStore({ name: choice
 // Lists the skills again when they are old; the details dialog and Settings call it as they open.
 export const requestGithubSkills = () => requestSkills({ repo: readRepos().shown });
 
+// The PR's news is seen: it goes back to its group. What someone does next is new again.
+/** @param {string} id */
+export const markGithubSeen = (id) => {
+  const news = findRow(id)?.row.news;
+  if (news?.isNew) writeStore({ name: seenStore(), value: markSeen({ stored: readStore(seenStore()), url: id, at: news.at, now: Date.now() }) });
+};
+
 /** @param {{ url: string, cx: any }} params */
 export const openGithubUrl = ({ url, cx }) => {
+  // A PR's id is its url; a comment's link has more after it.
+  markGithubSeen(url.replace(/#.*$/, ""));
   // The demo's PRs are invented: their pages do not exist.
   if (isDemo()) showToast({ text: `Demo: opens ${url.replace(`${GITHUB_URL}/`, "")} on GitHub` });
   else cx.open_url(url);
@@ -329,6 +344,7 @@ export const runGithubAction = ({ id, cx }) => {
   const found = findRow(id);
   if (!found) return;
   const { action, agent, pr } = found.row;
+  if (action.kind !== "starting") markGithubSeen(id);
   switch (action.kind) {
     case "agent":
       if (agent && putOnStage({ id: agent.id }).status === "unknown") showToast({ text: `${agent.name} is gone` });
@@ -370,6 +386,7 @@ export const startGithubWatch = ({ cx }) => startGithubLoads({
   onLook: () => {
     const { stored } = readRepos();
     if (stored) writeStore({ name: "githubRepo", value: stored });
+    if (!isDemo() && isOn() && readStore("githubSeen").since === null) writeStore({ name: "githubSeen", value: getSeen({ stored: null, now: Date.now() }) });
     writeCount(readNeedsCount());
   },
 });

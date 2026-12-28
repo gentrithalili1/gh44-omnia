@@ -13,7 +13,7 @@ import {
 } from "../gh44-omnia/mods/gh44-desk/model/githubFilters.js";
 import { getAgentDetails, getStatusDetails } from "../gh44-omnia/mods/gh44-desk/model/githubDetails.js";
 import { getBranchCheckout, getBranchProblem, getForkUrl, getGitFolder, getGithubRepos, getPlaceKey, getRepoOptions, getShownRepo, getStartedText, isRemoteOf, toShownRepo } from "../gh44-omnia/mods/gh44-desk/model/githubRepos.js";
-import { getGithubFailure, getNeedsQuery, getRetryMs, getSearchDocument, withForks, withThreads } from "../gh44-omnia/mods/gh44-desk/model/githubQuery.js";
+import { getGithubFailure, getNeedsQuery, getRetryMs, getSearchDocument, withDetails, withNodes } from "../gh44-omnia/mods/gh44-desk/model/githubQuery.js";
 import * as oldSets from "../gh44-omnia/mods/gh44-omnia/saved-filters.js";
 import * as oldFilters from "../gh44-omnia/mods/gh44-omnia/filters.js";
 import { saveFilterSet } from "../gh44-omnia/mods/gh44-desk/lib/omnia/saved-filters.js";
@@ -25,7 +25,7 @@ const TEAMS = DEMO_TEAMS.filter((t) => t.isMine).map((t) => t.value);
 const PRS = getDemoPrs({ repo: REPO, now: NOW });
 const byNumber = (n) => PRS.find((p) => p.number === n);
 const BUSY = { id: "t71", name: "promo fix", state: "working", since: NOW - 12 * 60_000, space: "s1" };
-const row = (pr, rest = {}) => getGithubRow({ pr, login: DEMO_LOGIN, teams: TEAMS, agent: null, savedSkills: {}, skills: null, isStarting: false, now: NOW, ...rest });
+const row = (pr, rest = {}) => getGithubRow({ pr, login: DEMO_LOGIN, teams: TEAMS, agent: null, savedSkills: {}, skills: null, isStarting: false, seen: { since: new Date(NOW).toISOString(), prs: {} }, now: NOW, ...rest });
 const words = (r) => r.reason.map((p) => p.text).join(" · ");
 const rows = () => PRS.map((pr) => row(pr, pr.number === 1284 ? { agent: BUSY } : {}));
 
@@ -299,7 +299,7 @@ test("gh failures get a reason, and wait longer each time", () => {
 test("a PR from a fork is known by GitHub's own field", () => {
   for (const hasComments of [true, false]) assert.match(getSearchDocument({ hasComments }), /isCrossRepository/);
   const [a, b] = PRS;
-  assert.deepEqual(withForks({ prs: [a, b], nodes: [{ url: a.url, isCrossRepository: true }, { url: b.url, isCrossRepository: false }] }).map((p) => p.isFork), [true, false]);
+  assert.deepEqual(withNodes({ login: DEMO_LOGIN, prs: [a, b], nodes: [{ url: a.url, isCrossRepository: true }, { url: b.url, isCrossRepository: false }] }).map((p) => p.isFork), [true, false]);
 });
 
 test("the list query leaves comments out; the second query's threads join it", () => {
@@ -307,7 +307,7 @@ test("the list query leaves comments out; the second query's threads join it", (
   assert.match(getSearchDocument({ hasComments: true }), /recent: comments/);
   assert.match(getNeedsQuery("o/r"), /^repo:o\/r is:pr is:open \(author:@me OR/);
   const bare = PRS.map((pr) => ({ ...pr, threads: [] }));
-  const merged = withThreads({ prs: bare, detailed: [byNumber(1281)] });
+  const merged = withDetails({ prs: bare, detailed: [byNumber(1281)] });
   assert.equal(merged.find((p) => p.number === 1281).threads.length, 3);
   assert.equal(merged.find((p) => p.number === 1283).threads.length, 0);
 });

@@ -278,6 +278,11 @@ test("the toast says where the agent runs, and names the main checkout", () => {
   assert.match(text("made"), /new worktree/);
   assert.doesNotMatch(text("review"), /old/);
   assert.match(getStartedText({ kind: "review", skill: "s", number: 7, branch: "b", unpushed: 0, fetchProblem: "no network" }), /main checkout\. The code may be old.*no network/);
+  const review = (filesProblem) => getStartedText({ kind: "review", skill: "s", number: 7, branch: "b", unpushed: 0, filesProblem });
+  assert.match(review({ kind: "branch", branch: "feat/z" }), /files were not updated: it is on feat\/z$/);
+  assert.match(review({ kind: "changes" }), /your changes$/);
+  assert.match(review({ kind: "split" }), /split from origin$/);
+  assert.match(review({ kind: "busy" }), /another git was at work/);
   assert.match(text("made", 2), /b has 2 commits GitHub does not have/);
 });
 

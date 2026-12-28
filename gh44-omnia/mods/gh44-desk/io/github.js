@@ -76,7 +76,7 @@ const readActive = () => {
     return { agent: id, space, at: isDemo() ? null : readFolderOf({ id, space }) };
   }
   const space = isDemo() ? null : /** @type {any[]} */ (spaces() ?? []).find((s) => s.active)?.id ?? null;
-  return { agent: null, space, at: isDemo() ? null : readFolderOfSpace(space) };
+  return { agent: space ? `space:${space}` : null, space, at: isDemo() ? null : readFolderOfSpace(space) };
 };
 
 const isActiveKnown = () => {

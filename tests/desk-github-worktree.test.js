@@ -18,8 +18,9 @@ const git = (cwd, ...args) => execFileSync("git", args, { cwd, env: ENV, encodin
 
 const state = { heads: {}, calls: [], fail: null, home: TOP };
 globalThis.__wt = state;
-state.exec = (cmd, args, { cwd, on } = {}) => {
+state.exec = (cmd, args, { cwd, on, timeout } = {}) => {
   state.calls.push([cmd, ...args]);
+  if (state.hang?.(args)) return Promise.reject(new Error(`timed out after ${timeout}`));
   if (cmd === "gh") return Promise.resolve({ code: 0, stdout: JSON.stringify(state.heads[args[2]]), stderr: "" });
   if (state.fail?.(args)) return Promise.resolve({ code: 128, stdout: "", stderr: "hint: x\nfatal: disk full" });
   assert.ok(!on);
@@ -61,6 +62,7 @@ const setUp = () => {
   state.home = join(top, "home");
   state.calls = [];
   state.fail = null;
+  state.hang = null;
   const url = `https://github.com/o/shop/pull/${made}`;
   const prepare = ({ branch = "feat/x", oid = x, fork: isFork = false, spaces = [] } = {}) => {
     state.heads[url] = { headRefName: branch, headRefOid: oid, isCrossRepository: isFork, headRepository: { name: "shop" }, headRepositoryOwner: { login: isFork ? "ann" : "o" } };
@@ -74,9 +76,8 @@ const setUp = () => {
   });
   // Someone else's PR 7 from feat/x: the agent only reads.
   git(origin, "update-ref", "refs/pull/7/head", x);
-  const cx = { sleep: () => new Promise((r) => setTimeout(r, 5)) };
-  const review = ({ number = 7, spaces = [{ id: "s1", folder: main, machine: null, branch: "main", isLinked: false }] } = {}) => (
-    prepareReviewFolder({ pr: { number, url: `https://github.com/o/shop/pull/${number}` }, repo: { repo: "o/shop", name: "shop", at: { folder: main, machine: null }, spaces }, cx }));
+  const review = ({ number = 7, onSleep = () => {}, spaces = [{ id: "s1", folder: main, machine: null, branch: "main", isLinked: false }] } = {}) => (
+    prepareReviewFolder({ pr: { number, url: `https://github.com/o/shop/pull/${number}` }, repo: { repo: "o/shop", name: "shop", at: { folder: main, machine: null }, spaces }, cx: { sleep: () => { onSleep(); return new Promise((r) => setTimeout(r, 5)); } } }));
   // The default branch moves on at origin.
   const moveOn = () => { git(dev, "checkout", "-q", "-B", "tmp", "origin/main"); return commit("main", `new-${made}`); };
   return { origin, fork, dev, main, x, y, commit, prepare, look, review, moveOn };
@@ -243,19 +244,19 @@ test("a review runs in the main checkout with the latest: no worktree, no branch
 });
 
 test("a review leaves a main checkout alone that has changes, another branch or its own commits", async () => {
-  for (const change of [
-    (m) => writeFileSync(join(m, "a"), "changed"),
-    (m) => writeFileSync(join(m, "untracked"), "mine"),
-    (m) => git(m, "checkout", "-q", "-b", "other"),
-    (m) => git(m, "checkout", "-q", "--detach"),
-    (m) => git(m, "commit", "-q", "--allow-empty", "-m", "mine"),
+  for (const [problem, change] of [
+    [{ kind: "changes" }, (m) => writeFileSync(join(m, "a"), "changed")],
+    [{ kind: "changes" }, (m) => writeFileSync(join(m, "untracked"), "mine")],
+    [{ kind: "branch", branch: "other" }, (m) => git(m, "checkout", "-q", "-b", "other")],
+    [{ kind: "branch", branch: "" }, (m) => git(m, "checkout", "-q", "--detach")],
+    [{ kind: "split" }, (m) => git(m, "commit", "-q", "--allow-empty", "-m", "mine")],
   ]) {
     const c = setUp();
     c.moveOn();
     change(c.main);
     const before = c.look();
     const place = await c.review();
-    assert.equal(place.fetchProblem, null);
+    assert.deepEqual([place.fetchProblem, place.filesProblem], [null, problem]);
     assert.deepEqual(c.look(), before);
     assert.equal(git(c.main, "rev-parse", "origin/main"), git(c.origin, "rev-parse", "main"), "fetched all the same");
   }
@@ -274,7 +275,7 @@ test("reviews at once in one repo all get the latest; a held lock is waited for"
   const latest = c.moveOn();
   for (const n of [8, 9, 10]) git(c.origin, "update-ref", `refs/pull/${n}/head`, c.x);
   const all = await Promise.all([7, 8, 9, 10].map((number) => c.review({ number })));
-  assert.deepEqual(all.map((p) => p.fetchProblem), [null, null, null, null]);
+  for (const p of all) assert.deepEqual([p.fetchProblem, p.filesProblem], [null, null]);
   assert.equal(git(c.main, "rev-parse", "HEAD"), latest);
   assert.equal(c.look().status, "");
 
@@ -323,4 +324,74 @@ test("a fork's checkout runs none of the fork's hooks; the repo's own PR still r
   git(c.main, "update-ref", "refs/heads/feat/x", c.x);
   await c.prepare({ oid: x });
   assert.match(readFileSync(ran, "utf8"), /^feat\/x post-merge$/m);
+});
+
+test("a review never replaces an ignored file that origin tracks now", async () => {
+  const c = setUp();
+  git(c.dev, "checkout", "-q", "-B", "tmp", "origin/main");
+  writeFileSync(join(c.dev, ".gitignore"), ".env.local\n");
+  git(c.dev, "add", ".gitignore");
+  git(c.dev, "commit", "-qm", "ignore");
+  git(c.dev, "push", "-q", "origin", "HEAD:refs/heads/main");
+  git(c.main, "pull", "-q", "--ff-only");
+  writeFileSync(join(c.main, ".env.local"), "mine");
+  writeFileSync(join(c.dev, ".env.local"), "theirs");
+  git(c.dev, "add", "-f", ".env.local");
+  git(c.dev, "commit", "-qm", "env");
+  git(c.dev, "push", "-q", "origin", "HEAD:refs/heads/main");
+  const before = c.look();
+  const place = await c.review();
+  assert.equal(readFileSync(join(c.main, ".env.local"), "utf8"), "mine");
+  assert.deepEqual([place.folder, place.fetchProblem, place.filesProblem], [c.main, null, { kind: "refused" }]);
+  assert.deepEqual(c.look(), before);
+});
+
+test("a branch switched to while another git holds the lock is not moved", async () => {
+  const c = setUp();
+  c.moveOn();
+  git(c.main, "branch", "--no-track", "other");
+  const old = git(c.main, "rev-parse", "other");
+  const lock = join(c.main, ".git/index.lock");
+  writeFileSync(lock, "");
+  const place = await c.review({ onSleep: () => {
+    if (!existsSync(lock)) return;
+    rmSync(lock);
+    git(c.main, "checkout", "-q", "other");
+  } });
+  rmSync(lock, { force: true });
+  assert.equal(git(c.main, "rev-parse", "other"), old);
+  assert.equal(git(c.main, "rev-parse", "main"), old);
+  assert.deepEqual(place.filesProblem, { kind: "busy" });
+});
+
+test("a ref git can never lock is tried once, and the review starts", async () => {
+  const c = setUp();
+  // A stale origin/feat stands where origin/feat/x goes.
+  git(c.main, "update-ref", "-d", "refs/remotes/origin/feat/x");
+  git(c.main, "update-ref", "refs/remotes/origin/feat", "HEAD");
+  state.calls = [];
+  const place = await c.review();
+  assert.match(place.fetchProblem, /cannot lock ref/);
+  assert.equal(state.calls.filter((a) => a.includes("fetch")).length, 1);
+});
+
+test("an unknown default branch that origin does not name in time: the review starts on the code there", async () => {
+  const c = setUp();
+  c.moveOn();
+  git(c.main, "remote", "set-head", "origin", "-d");
+  const before = c.look();
+  state.hang = (a) => a.includes("ls-remote");
+  const place = await c.review();
+  state.hang = null;
+  assert.deepEqual([place.folder, place.fetchProblem, place.filesProblem], [c.main, null, { kind: "unknown" }]);
+  assert.deepEqual(c.look(), before);
+  // Named in time, it is used.
+  assert.equal((await c.review()).filesProblem, null);
+  assert.equal(git(c.main, "rev-parse", "HEAD"), git(c.origin, "rev-parse", "main"));
+});
+
+test("a main checkout with changes that has the latest already needs no word", async () => {
+  const c = setUp();
+  writeFileSync(join(c.main, "a"), "changed");
+  assert.equal((await c.review()).filesProblem, null);
 });

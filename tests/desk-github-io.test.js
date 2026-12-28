@@ -207,6 +207,18 @@ test("live: the panel follows the active agent's repo, at once, and keeps the la
   assert.equal(shown(), "o/api", "a pick ends with the agent");
   await look();
   assert.deepEqual(github.readGithub().repos.map((r) => [r.value, r.isActive]), [["o/api", true], ["o/shop", false]]);
+
+  // No Desk tab open: Herdr's active space stands in, and a pick ends with it.
+  state.spaces = [["s1", "/code/shop"], ["s2", "/wt/shop-b"]].map(([id, folder], i) => ({ id, folder, branch: "main", tabs: [], active: i === 0 }));
+  writeStore({ name: "active", value: null });
+  await look();
+  assert.equal(shown(), "o/shop");
+  github.pickGithubRepo("o/api");
+  await look();
+  assert.equal(shown(), "o/api");
+  state.spaces = state.spaces.map((s) => ({ ...s, active: !s.active }));
+  await look();
+  assert.equal(shown(), "o/shop", "another space ends the pick");
   Object.assign(state, { spaces: saved.spaces, panes: [], terminals: [], agents: [] });
 });
 

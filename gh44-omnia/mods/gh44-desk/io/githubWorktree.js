@@ -12,8 +12,8 @@ import { loadLists, loadRepo, readRoot } from "./worktrees.js";
 /** @typedef {import("../model/githubTypes.js").GithubPr} GithubPr */
 /** @typedef {import("./worktrees.js").WtRepo} WtRepo */
 /** @typedef {{ branch: string, repo: string, oid: string, isFork: boolean }} PrHead repo: where the branch lives, "owner/name" */
-// space: the open one in the folder, null: open one. unpushed: commits GitHub does not have. fetchProblem: why the latest is missing. undo: takes back what was made.
-/** @typedef {{ folder: string, machine: string | null, space: string | null, kind: import("../model/githubRepos.js").StartPlaceKind, unpushed: number, fetchProblem: string | null, undo: () => Promise<void> }} PrFolder */
+// space: the open one in the folder, null: open one. unpushed: commits GitHub does not have. fetchProblem: why the latest is missing. filesProblem: it is fetched, but the files are not on it. undo: takes back what was made.
+/** @typedef {{ folder: string, machine: string | null, space: string | null, kind: import("../model/githubRepos.js").StartPlaceKind, unpushed: number, fetchProblem: string | null, filesProblem: import("../model/githubRepos.js").FilesProblem | null, undo: () => Promise<void> }} PrFolder */
 
 // A fetch, or a big repo's checkout, can take minutes.
 const SLOW_MS = 600_000;
@@ -178,22 +178,22 @@ export const preparePrFolder = async ({ pr, repo: known }) => {
   if (!repo) throw new Error(`open a space in ${name} first`);
   const { checkouts } = await loadLists(repo);
   const found = getBranchCheckout({ checkouts, branch: head.branch, main: repo.main, machine: repo.on, spaces });
-  if (!found) return { ...await makeWorktree({ repo, head }), machine: repo.on, space: null, kind: "made", fetchProblem: null };
+  if (!found) return { ...await makeWorktree({ repo, head }), machine: repo.on, space: null, kind: "made", fetchProblem: null, filesProblem: null };
   await checkTracking({ repo, head });
   const kind = found.isMain ? "main" : found.space ? "open" : "existing";
-  return { folder: found.folder, machine: repo.on, space: found.space, kind, unpushed: 0, fetchProblem: null, undo: async () => {} };
+  return { folder: found.folder, machine: repo.on, space: found.space, kind, unpushed: 0, fetchProblem: null, filesProblem: null, undo: async () => {} };
 };
 
 // ── Reviews ──
 
-// A review only waits for the latest code this long.
-const REVIEW_FETCH_MS = 120_000;
-// Another git at work in the repo (a second review's fetch): wait for it.
-const LOCKED = /\.lock'?: File exists|cannot lock ref|unable to update local ref|another git process/i;
+// A review waits for the latest code, or for another review's turn, this long at most.
+const REVIEW_WAIT_MS = 120_000;
+// Another git holds a lock: it clears by itself. "cannot lock ref" alone may never.
+const LOCKED = /\.lock'?: File exists|another git process/i;
 const LOCK_TRIES = 40;
 const LOCK_WAIT_MS = 500;
 
-/** @param {Parameters<typeof git>[0] & { cx: any }} params tried again while another git holds the repo's lock */
+/** @param {Parameters<typeof git>[0] & { cx: any }} params tried again while another git holds a lock */
 const gitWhenFree = async ({ cx, ...params }) => {
   for (let tries = 1; ; tries += 1) {
     const r = await git(params);
@@ -202,33 +202,72 @@ const gitWhenFree = async ({ cx, ...params }) => {
   }
 };
 
+// Reviews of one repo update it in turn: git fails the second of two fetches that move the same ref.
+// By main checkout, since when; a turn cut off with its copy runs out.
+/** @type {Map<string, number>} */
+const turns = new Map();
+/** @template T @param {{ repo: WtRepo, cx: any, work: () => Promise<T> }} params @returns {Promise<T>} */
+const inTurn = async ({ repo, cx, work }) => {
+  const key = JSON.stringify([repo.on, repo.main]);
+  while (Date.now() - (turns.get(key) ?? 0) < REVIEW_WAIT_MS) await cx.sleep(LOCK_WAIT_MS);
+  const since = Date.now();
+  turns.set(key, since);
+  try {
+    return await work();
+  } finally {
+    if (turns.get(key) === since) turns.delete(key);
+  }
+};
+
 /** @param {WtRepo} repo origin's default branch; null when neither git nor origin says */
 const readDefaultBranch = async (repo) => {
   const known = await git({ repo, args: ["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"] });
   if (known.code === 0) return known.out.replace("refs/remotes/origin/", "");
-  const asked = await git({ repo, args: ["ls-remote", "--symref", "origin", "HEAD"] });
+  const asked = await git({ repo, args: ["ls-remote", "--symref", "origin", "HEAD"], timeout: REVIEW_WAIT_MS });
   return /^ref: refs\/heads\/(\S+)\s+HEAD$/m.exec(asked.out)?.[1] ?? null;
 };
 
-// The latest of origin and the PR's head, with no local branch for it. Then the checkout's files, only
-// on the default branch with nothing changed in it; git refuses a branch that split from origin's.
-/** @param {{ repo: WtRepo, folder: string, number: number, cx: any }} params @returns {Promise<string | null>} why the fetch failed */
-const fetchLatest = async ({ repo, folder, number, cx }) => {
+// The checkout's files moved up to origin's default branch: only on that branch, with nothing changed,
+// and only in one try, as the person may switch branch while a lock is waited for. null: up to date.
+/** @param {{ repo: WtRepo, folder: string }} params @returns {Promise<import("../model/githubRepos.js").FilesProblem | null>} */
+const updateFiles = async ({ repo, folder }) => {
+  const branch = await readDefaultBranch(repo);
+  if (!branch) return { kind: "unknown" };
+  const latest = `refs/remotes/origin/${branch}`;
+  const status = await git({ repo, cwd: folder, args: ["--no-optional-locks", "status", "--porcelain"] });
+  const on = await git({ repo, cwd: folder, args: ["symbolic-ref", "--quiet", "HEAD"] });
+  if (on.out !== `refs/heads/${branch}`) return { kind: "branch", branch: on.out.replace("refs/heads/", "") };
+  if (status.code !== 0) return { kind: "refused" };
+  if (status.out === "") {
+    // --no-overwrite-ignore: git would replace an ignored file that origin tracks now, and keep no copy.
+    const args = ["-c", "merge.autoStash=false", "merge", "--quiet", "--ff-only", "--no-overwrite-ignore", latest];
+    const merged = await git({ repo, cwd: folder, args });
+    if (merged.code === 0) return null;
+    if (LOCKED.test(merged.err)) return { kind: "busy" };
+  }
+  if (await isAncestor({ repo, older: latest, newer: `refs/heads/${branch}` })) return null;
+  if (status.out !== "") return { kind: "changes" };
+  return { kind: await isAncestor({ repo, older: `refs/heads/${branch}`, newer: latest }) ? "refused" : "split" };
+};
+
+// The latest of origin and the PR's head, with no local branch for it, then the checkout's files.
+// Nothing here stops the review: what went wrong goes in its toast.
+/** @param {{ repo: WtRepo, folder: string, number: number, cx: any }} params @returns {Promise<Pick<PrFolder, "fetchProblem" | "filesProblem">>} */
+const getLatest = async ({ repo, folder, number, cx }) => {
   try {
     for (const what of [[], [`refs/pull/${number}/head`]]) {
-      const r = await gitWhenFree({ repo, cx, args: ["fetch", "--quiet", "origin", ...what], timeout: REVIEW_FETCH_MS });
-      if (r.code !== 0) return getReason(r.err);
+      const r = await gitWhenFree({ repo, cx, args: ["fetch", "--quiet", "origin", ...what], timeout: REVIEW_WAIT_MS });
+      if (r.code !== 0) return { fetchProblem: getReason(r.err), filesProblem: null };
     }
   } catch (error) {
-    return toMessage(error);
+    return { fetchProblem: toMessage(error), filesProblem: null };
   }
-  const branch = await readDefaultBranch(repo);
-  const on = await git({ repo, cwd: folder, args: ["symbolic-ref", "--quiet", "HEAD"] });
-  if (!branch || on.out !== `refs/heads/${branch}`) return null;
-  const status = await git({ repo, cwd: folder, args: ["--no-optional-locks", "status", "--porcelain"] });
-  if (status.code !== 0 || status.out !== "") return null;
-  await gitWhenFree({ repo, cwd: folder, cx, args: ["-c", "merge.autoStash=false", "merge", "--quiet", "--ff-only", `refs/remotes/origin/${branch}`] });
-  return null;
+  try {
+    return { fetchProblem: null, filesProblem: await updateFiles({ repo, folder }) };
+  } catch (error) {
+    console.log(`gh44-desk: ${folder} not updated: ${toMessage(error)}`);
+    return { fetchProblem: null, filesProblem: { kind: "unknown" } };
+  }
 };
 
 /** @param {{ pr: GithubPr, repo: import("../model/githubRepos.js").GithubRepo, cx: any }} params @returns {Promise<PrFolder>} */
@@ -239,7 +278,7 @@ export const prepareReviewFolder = async ({ pr, repo: known, cx }) => {
   const { checkouts } = await loadLists(repo);
   const main = checkouts.find((c) => c.path === repo.main);
   if (!main) throw new Error(`${known.name} has no main checkout`);
-  const fetchProblem = await fetchLatest({ repo, folder: main.path, number: pr.number, cx });
+  const latest = await inTurn({ repo, cx, work: () => getLatest({ repo, folder: main.path, number: pr.number, cx }) });
   const space = getCheckoutSpace({ checkouts, path: main.path, machine: repo.on, spaces: known.spaces });
-  return { folder: main.path, machine: repo.on, space, kind: "review", unpushed: 0, fetchProblem, undo: async () => {} };
+  return { folder: main.path, machine: repo.on, space, kind: "review", unpushed: 0, ...latest, undo: async () => {} };
 };

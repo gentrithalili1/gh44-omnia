@@ -11,7 +11,7 @@ import { toRecord } from "../lib/omnia/guards.js";
 // at: a folder of it to ask git through. spaces: the open ones in it, none when only an agent works there.
 /** @typedef {{ folder: string, machine: string | null }} FolderAt */
 /** @typedef {{ repo: string, name: string, main: string | null, machine: string | null, at: FolderAt | null, spaces: RepoSpace[] }} GithubRepo */
-// The shown repo as stored: agent is the active one when it was decided, isPick: picked by hand.
+// The shown repo as stored: agent is the active one, or the active space ("space:<id>") with no tab open, when it was decided, isPick: picked by hand.
 /** @typedef {{ repo: string, agent: string | null, isPick: boolean }} ShownRepo */
 
 /** @param {{ folder: string, machine: string | null }} params */
@@ -130,10 +130,30 @@ export const getBranchCheckout = ({ checkouts, branch, main, machine, spaces }) 
 };
 
 /** @typedef {"open" | "existing" | "made" | "main" | "review"} StartPlaceKind */
+// Why the main checkout's files were left as they are. branch: "" on no branch. refused: git would have replaced a file.
+/** @typedef {{ kind: "branch", branch: string } | { kind: "changes" | "split" | "busy" | "refused" | "unknown" }} FilesProblem */
+
+/** @param {FilesProblem} problem */
+const getFilesReason = (problem) => {
+  switch (problem.kind) {
+    case "branch": return problem.branch ? `it is on ${problem.branch}` : "it is on no branch";
+    case "changes": return "it has your changes";
+    case "split": return "its branch has split from origin";
+    case "busy": return "another git was at work there";
+    case "refused": return "git would have replaced a file of yours";
+    case "unknown": return "origin's default branch could not be read";
+    default: {
+      /** @type {never} */
+      const unknownProblem = problem;
+      throw new Error(`unknown files problem: ${JSON.stringify(unknownProblem)}`);
+    }
+  }
+};
+
 // The toast once the agent is on its way.
 // fetchProblem: why the latest could not be read.
-/** @param {{ kind: StartPlaceKind, skill: string, number: number, branch: string, unpushed: number, fetchProblem?: string | null }} params */
-export const getStartedText = ({ kind, skill, number, branch, unpushed, fetchProblem = null }) => {
+/** @param {{ kind: StartPlaceKind, skill: string, number: number, branch: string, unpushed: number, fetchProblem?: string | null, filesProblem?: FilesProblem | null }} params */
+export const getStartedText = ({ kind, skill, number, branch, unpushed, fetchProblem = null, filesProblem = null }) => {
   const head = `Running /${skill} on #${number}`;
   const tail = unpushed > 0 ? `. ${branch} has ${unpushed} ${unpushed === 1 ? "commit" : "commits"} GitHub does not have` : "";
   switch (kind) {
@@ -141,7 +161,10 @@ export const getStartedText = ({ kind, skill, number, branch, unpushed, fetchPro
     case "existing": return `${head} in its worktree, opened in the background${tail}`;
     case "made": return `${head} in a new worktree, opened in the background${tail}`;
     case "main": return `${head} in the main checkout, which has ${branch} checked out already${tail}`;
-    case "review": return `${head} in the main checkout${fetchProblem ? `. The code may be old, git fetch failed: ${fetchProblem}` : ""}`;
+    case "review": {
+      const problem = fetchProblem ? `. The code may be old, git fetch failed: ${fetchProblem}` : filesProblem ? `. Its files were not updated: ${getFilesReason(filesProblem)}` : "";
+      return `${head} in the main checkout${problem}`;
+    }
     default: {
       /** @type {never} */
       const unknownKind = kind;

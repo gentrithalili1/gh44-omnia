@@ -127,7 +127,7 @@ export const keepMenuFocus = ({ view, gh }) => {
 
 // The keyboard on the menu's list: in its search, when it has one.
 /** @param {{ gh: GithubState, menu: GithubMenu }} params */
-const focusMenuList = ({ gh, menu }) => {
+export const focusMenuList = ({ gh, menu }) => {
   const def = menu.kind === "chip" || menu.kind === "filters" ? findDef({ view: readGithub(), field: menu.field }) : null;
   menu.foot = null;
   if ((def && hasOptionSearch(def)) || (menu.kind === "row" && readList({ gh, view: readGithub(), menu }).hasSearch)) gh.menuSearch.focus();

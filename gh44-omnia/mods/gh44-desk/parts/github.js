@@ -20,7 +20,7 @@ import { MENU_KEYS } from "./newWorkSelect.js";
 import { SEARCH_KEYS, githubBar } from "./githubBar.js";
 import { makeSearchBox } from "./githubSearchText.js";
 import { asStop, focusStop, getFocusedStop, hasRing, makeFocusHandles } from "./githubFocus.js";
-import { keepMenuFocus, closeGithubMenu, handleMenuSearch, isGithubMenuOpen, makeGithubMenu, stepMenuFoot, toggleGithubMenu, withGithubMenu } from "./githubMenus.js";
+import { focusMenuList, keepMenuFocus, closeGithubMenu, handleMenuSearch, isGithubMenuOpen, makeGithubMenu, stepMenuFoot, toggleGithubMenu, withGithubMenu } from "./githubMenus.js";
 import { countGithubNotes, githubList } from "./githubRows.js";
 import { readGithubScene } from "./githubScenes.js";
 
@@ -76,10 +76,14 @@ export const init = ({ view, cx }) => {
   });
 };
 
-// pane.go onto the panel, or a popup over it closed.
+// pane.go onto the panel, or a popup over it closed. Herdr sends it too as a row's menu takes the
+// keyboard: an open menu keeps it, or its keys would go to the terminal.
 /** @param {{ view: any, cx: any }} params */
 export const handleFocus = ({ view, cx }) => {
-  stateOf(view)?.handle.focus();
+  const gh = stateOf(view);
+  if (!gh?.menu) gh?.handle.focus();
+  else if (gh.menu.isNaming || gh.menu.renaming) gh.name.focus();
+  else focusMenuList({ gh, menu: gh.menu });
   cx.notify();
 };
 

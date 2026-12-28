@@ -93,7 +93,7 @@ const readRepos = () => keepForRun("githubRepos", () => {
   const active = readActive();
   const repos = isDemo() ? DEMO_GITHUB_REPOS : readFolderRepos();
   const agentRepo = (isDemo() ? DEMO_SPACE_REPOS[active.space ?? ""] : active.at && getPlace(active.at)?.repo) || null;
-  const stored = getShownRepo({ stored: readStore(repoStore()), agent: active.agent, agentRepo });
+  const stored = getShownRepo({ stored: readStore("githubRepo"), agent: active.agent, agentRepo });
   return { repos, active, agentRepo, stored, shown: toShownRepo({ repos, repo: stored?.repo ?? (isDemo() ? repos[0].repo : null) }) };
 });
 
@@ -109,7 +109,6 @@ const readText = (repo) => {
 const readSavedSets = () => (isDemo() ? readStore("githubSetsDemo") ?? DEMO_SAVED_SETS : shared(SAVED_FILTERS_STORE));
 /** @param {Record<string, unknown>} value */
 const writeSavedSets = (value) => (isDemo() ? writeStore({ name: "githubSetsDemo", value }) : setShared(SAVED_FILTERS_STORE, value));
-const repoStore = () => (isDemo() ? "githubRepoDemo" : "githubRepo");
 const seenStore = () => (isDemo() ? "githubSeenDemo" : "githubSeen");
 const choicesStore = () => (isDemo() ? "githubSkillsDemo" : "githubSkills");
 /** @param {GithubRepo | null} repo */
@@ -253,7 +252,7 @@ export const refreshGithub = () => {
 /** @param {string} repo */
 export const pickGithubRepo = (repo) => {
   const { active, agentRepo } = readRepos();
-  writeStore({ name: repoStore(), value: { repo, agent: active.agent, isPick: repo !== agentRepo } });
+  writeStore({ name: "githubRepo", value: { repo, agent: active.agent, isPick: repo !== agentRepo } });
   lookNow();
 };
 
@@ -396,14 +395,13 @@ const writeCount = (count) => {
 export const startGithubWatch = ({ cx }) => startGithubLoads({
   cx,
   readWanted: () => {
-    const { shown, active, repos } = readRepos();
+    const { shown, active } = readRepos();
     const repo = shown?.repo ?? "";
-    const others = repos.filter((r) => r !== shown).map((r) => ({ repo: r.repo, filters: readFilters(r.repo) }));
-    return { isOn: isOn(), isOpen: readOpenPanelTab()?.id === TAB, active: active.at, repo: shown, search: { filters: readFilters(repo), text: readText(repo) }, others };
+    return { isOn: isOn(), isOpen: readOpenPanelTab()?.id === TAB, active: active.at, repo: shown, search: { filters: readFilters(repo), text: readText(repo) } };
   },
   onLook: () => {
     const { stored } = readRepos();
-    if (stored) writeStore({ name: repoStore(), value: stored });
+    if (stored) writeStore({ name: "githubRepo", value: stored });
     if (!isDemo() && isOn() && readStore("githubSeen").since === null) writeStore({ name: "githubSeen", value: getSeen({ stored: null, now: Date.now() }) });
     writeCount(readNeedsCount());
   },

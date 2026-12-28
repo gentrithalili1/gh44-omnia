@@ -112,7 +112,6 @@ const IN_SCOPE = {
 };
 /** @type {Record<string, (p: GithubPr) => boolean>} */
 const BY_REVIEW = {
-  any: () => true,
   none: (p) => p.reviews.length === 0,
   required: (p) => p.decision === "REVIEW_REQUIRED",
   approved: (p) => p.decision === "APPROVED",
@@ -130,7 +129,7 @@ export const searchDemoPrs = ({ repo, filters: f, text, now }) => {
   const found = getDemoPrs({ repo, now }).filter((p) => (IN_SCOPE[f.scope] ?? IN_SCOPE.all)(p)
     && hasAny(f.authors, [p.author]) && hasAny(f.labels, p.labels) && hasAny(f.teams, p.requestedTeams.map((t) => t.value))
     && hasAny(f.assignees, p.assignees.length > 0 ? p.assignees : [NO_ASSIGNEE])
-    && (BY_REVIEW[f.reviews] ?? BY_REVIEW.any)(p) && (f.checks === "any" || p.ci === f.checks) && isTextMatch({ pr: p, text }));
+    && (f.reviews.length === 0 || f.reviews.some((r) => BY_REVIEW[r](p))) && hasAny(f.checks, [p.ci]) && isTextMatch({ pr: p, text }));
   const direction = f.sort === "oldest" || f.sort === "stale" ? 1 : -1;
   if (f.sort === SMALLEST_SORT) return found;
   return found.sort((a, b) => direction * a.createdAt.localeCompare(b.createdAt));

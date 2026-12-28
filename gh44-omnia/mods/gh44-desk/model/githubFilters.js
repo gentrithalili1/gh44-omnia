@@ -8,7 +8,7 @@ import { findActiveSet, getFilterChips, getFilterSets } from "../lib/omnia/saved
 import { toRecord } from "../lib/omnia/guards.js";
 
 /** @typedef {import("./githubTypes.js").GithubPr} GithubPr */
-/** @typedef {{ scope: string, authors: string[], labels: string[], teams: string[], reviews: string, assignees: string[], checks: string, sort: string }} GithubFilters */
+/** @typedef {{ scope: string, authors: string[], labels: string[], teams: string[], reviews: string[], assignees: string[], checks: string[], sort: string }} GithubFilters */
 /** @typedef {"authors" | "labels" | "teams" | "reviews" | "assignees" | "checks" | "sort"} GithubField */
 // Whether a filter's list is here. ready: all of it, so no options means there are none. loading and
 // error (tried again soon): the options are only those the shown PRs carry and the picked ones.
@@ -17,41 +17,68 @@ import { toRecord } from "../lib/omnia/guards.js";
 
 export { GITHUB_SCOPES, NO_ASSIGNEE, isGithubQuery };
 
-// The first open shows every open PR, not gh44-omnia's review requests.
+// The first open shows every open PR, not gh44-omnia's review requests. Reviews and CI are lists here,
+// one choice there.
 /** @type {GithubFilters} */
-export const DESK_GITHUB_DEFAULTS = { ...GITHUB_DEFAULTS, scope: "all" };
+export const DESK_GITHUB_DEFAULTS = { ...GITHUB_DEFAULTS, scope: "all", reviews: [], checks: [] };
 // GitHub's search has no sort by size: the loaded PRs are sorted here.
 export const SMALLEST_SORT = "small";
 const GITHUB_SORT_OPTIONS = [...SORT_OPTIONS, { value: SMALLEST_SORT, label: "Smallest" }];
 
-const LIST_FIELDS = /** @type {const} */ (["authors", "labels", "teams", "assignees"]);
-const CHOICE_FIELDS = /** @type {const} */ (["reviews", "checks", "sort"]);
-const FIELDS = [...LIST_FIELDS, ...CHOICE_FIELDS];
-/** @type {Record<string, { value: string, label: string }[]>} */
-const CHOICES = { reviews: REVIEW_OPTIONS, checks: CI_OPTIONS, sort: GITHUB_SORT_OPTIONS };
+const LIST_FIELDS = /** @type {const} */ (["authors", "labels", "teams", "reviews", "assignees", "checks"]);
+const FIELDS = /** @type {const} */ ([...LIST_FIELDS, "sort"]);
+// gh44-omnia's word for no filter: none picked says that here.
+const ANY = "any";
+/** @param {{ value: string, label: string }[]} options */
+const withoutAny = (options) => options.filter((o) => o.value !== ANY);
+// The lists whose values are known: what GitHub's search calls each, and the field a saved set keeps several in.
+const FIXED_LISTS = {
+  reviews: {
+    options: withoutAny(REVIEW_OPTIONS), several: "reviewPicks",
+    terms: /** @type {Record<string, string>} */ ({
+      none: "review:none", required: "review:required", approved: "review:approved", changes: "review:changes_requested",
+      byMe: "reviewed-by:@me", notByMe: "-reviewed-by:@me", awaitingMe: "user-review-requested:@me",
+    }),
+  },
+  checks: { options: withoutAny(CI_OPTIONS), several: "checkPicks", terms: /** @type {Record<string, string>} */ ({ passing: "status:success", failing: "status:failure", pending: "status:pending" }) },
+};
+const FIXED_FIELDS = /** @type {const} */ (["reviews", "checks"]);
 
 /** @param {GithubField} field */
 const isListField = (field) => LIST_FIELDS.some((f) => f === field);
+
+/** @param {unknown} value @returns {string[]} */
+const toStrings = (value) => (Array.isArray(value) ? value.filter((v) => typeof v === "string") : []);
+
+// The picks of Reviews or CI, in their options' order: a list, one string (gh44-omnia, and Desk before
+// it took several), or a set's own field for several.
+/** @param {{ saved: Record<string, unknown>, field: (typeof FIXED_FIELDS)[number] }} params */
+const readFixedList = ({ saved, field }) => {
+  const { options, several } = FIXED_LISTS[field];
+  const own = saved[field];
+  const picked = typeof own === "string" && own !== ANY ? [own] : [...toStrings(own), ...toStrings(saved[several])];
+  return options.map((o) => o.value).filter((v) => picked.includes(v));
+};
 
 // Stored filters made whole: a missing or unknown value takes its default.
 /** @param {unknown} value @returns {GithubFilters} */
 export const toGithubFilters = (value) => {
   const saved = toRecord(value);
-  const lists = Object.fromEntries(LIST_FIELDS.map((f) => [f, Array.isArray(saved[f]) ? saved[f].filter((v) => typeof v === "string") : []]));
-  const choices = Object.fromEntries(CHOICE_FIELDS.map((f) => [f, CHOICES[f].some((o) => o.value === saved[f]) ? saved[f] : DESK_GITHUB_DEFAULTS[f]]));
+  const lists = Object.fromEntries(LIST_FIELDS.map((f) => [f, f === "reviews" || f === "checks" ? readFixedList({ saved, field: f }) : toStrings(saved[f])]));
+  const sort = GITHUB_SORT_OPTIONS.some((o) => o.value === saved.sort) ? saved.sort : DESK_GITHUB_DEFAULTS.sort;
   const scope = GITHUB_SCOPES.some((s) => s.value === saved.scope) ? saved.scope : DESK_GITHUB_DEFAULTS.scope;
-  return /** @type {GithubFilters} */ ({ ...DESK_GITHUB_DEFAULTS, ...lists, ...choices, scope });
+  return /** @type {GithubFilters} */ ({ ...DESK_GITHUB_DEFAULTS, ...lists, sort, scope });
 };
 
 /** @param {{ stored: unknown, repo: string }} params */
 export const getRepoFilters = ({ stored, repo }) => toGithubFilters(toRecord(stored)[repo]);
 
-// A click on an option: a list gains or loses it, a choice takes it.
+// A click on an option: a list gains or loses it, the sort takes it.
 /** @param {{ filters: GithubFilters, field: GithubField, value: string }} params @returns {GithubFilters} */
 export const pickFilter = ({ filters, field, value }) => {
   if (!isListField(field)) return { ...filters, [field]: value };
   const list = /** @type {string[]} */ (filters[field]);
-  return { ...filters, [field]: list.includes(value) ? list.filter((v) => v !== value) : [...list, value] };
+  return toGithubFilters({ ...filters, [field]: list.includes(value) ? list.filter((v) => v !== value) : [...list, value] });
 };
 
 /** @param {{ filters: GithubFilters, field: GithubField }} params @returns {GithubFilters} */
@@ -61,7 +88,7 @@ export const clearFilter = ({ filters, field }) => ({ ...filters, [field]: DESK_
 /** @param {GithubFilters} filters @returns {GithubFilters} */
 export const clearFilters = (filters) => ({ ...DESK_GITHUB_DEFAULTS, scope: filters.scope });
 
-// How many values a field has picked; a choice counts once when it is not the default.
+// How many values a field has picked; the sort counts once when it is not the default.
 /** @param {{ filters: GithubFilters, field: GithubField }} params */
 export const countPicked = ({ filters, field }) => (isListField(field) ? filters[field].length : Number(filters[field] !== DESK_GITHUB_DEFAULTS[field]));
 /** @param {GithubFilters} filters */
@@ -81,7 +108,7 @@ export const getGithubFilterDefs = ({ prs, filters, users, labels, teams, status
   { title: "Author", field: "authors", isMulti: true, hasAvatars: true, optionsStatus: statuses.people, options: getUserOptions({ users, logins: [...prs.map((p) => p.author), ...filters.authors] }) },
   { title: "Label", field: "labels", isMulti: true, hasAvatars: false, optionsStatus: statuses.labels, options: toOptions([...labels, ...prs.flatMap((p) => p.labels), ...filters.labels]) },
   { title: "Team", field: "teams", isMulti: true, hasAvatars: false, optionsStatus: statuses.teams, options: getTeamOptions({ teams, picked: filters.teams }) },
-  { title: "Reviews", field: "reviews", isMulti: false, hasAvatars: false, optionsStatus: "ready", options: REVIEW_OPTIONS },
+  { title: "Reviews", field: "reviews", isMulti: true, hasAvatars: false, optionsStatus: "ready", options: FIXED_LISTS.reviews.options },
   {
     title: "Assignee", field: "assignees", isMulti: true, hasAvatars: true, optionsStatus: statuses.people,
     options: [
@@ -89,7 +116,7 @@ export const getGithubFilterDefs = ({ prs, filters, users, labels, teams, status
       ...getUserOptions({ users, logins: [...prs.flatMap((p) => p.assignees), ...filters.assignees.filter((a) => a !== NO_ASSIGNEE)] }),
     ],
   },
-  { title: "CI", field: "checks", isMulti: false, hasAvatars: false, optionsStatus: "ready", options: CI_OPTIONS },
+  { title: "CI", field: "checks", isMulti: true, hasAvatars: false, optionsStatus: "ready", options: FIXED_LISTS.checks.options },
   { title: "Sort", field: "sort", isMulti: false, hasAvatars: false, optionsStatus: "ready", options: GITHUB_SORT_OPTIONS },
 ];
 
@@ -99,8 +126,17 @@ export const getGithubChips = ({ defs, filters }) => /** @type {any} */ (getFilt
 
 // What a set keeps: the scope, the filters and the search's text. The list is gh44-omnia's too and it
 // keeps only { id, name, filters } of a set, so the text is one of the filters; it ignores it there.
+// Of Reviews and CI it reads one string: one pick is that, and several go in a field of their own, as a
+// list there would show a chip and filter nothing.
 /** @param {{ filters: GithubFilters, text: string }} params @returns {Record<string, unknown>} */
-export const toSetFilters = ({ filters, text }) => ({ ...filters, ...(text.trim() ? { text: text.trim() } : {}) });
+export const toSetFilters = ({ filters, text }) => ({
+  ...filters,
+  ...Object.fromEntries(FIXED_FIELDS.flatMap((field) => {
+    const picked = filters[field];
+    return picked.length > 1 ? [[field, ANY], [FIXED_LISTS[field].several, picked]] : [[field, picked[0] ?? ANY]];
+  })),
+  ...(text.trim() ? { text: text.trim() } : {}),
+});
 
 // Anything a set would keep: a filter, a text, or another scope than the first.
 /** @param {{ filters: GithubFilters, text: string }} params */
@@ -113,7 +149,7 @@ export const getGithubSets = ({ saved, filters, text }) => {
     id: s.id, name: s.name, filters: toGithubFilters(s.filters), text: typeof s.filters.text === "string" ? s.filters.text.trim() : "",
   }));
   const active = findActiveSet({
-    sets: sets.map((s) => ({ ...s, filters: toSetFilters(s) })), filters: toSetFilters({ filters, text }), defaults: { ...DESK_GITHUB_DEFAULTS, text: "" },
+    sets: sets.map((s) => ({ ...s, filters: { ...s.filters, text: s.text } })), filters: { ...filters, text: text.trim() }, defaults: { ...DESK_GITHUB_DEFAULTS, text: "" },
   });
   return { sets, active: sets.find((s) => s.id === active?.id) ?? null };
 };
@@ -139,7 +175,16 @@ export const getMarkedWords = (text) => (isGithubQuery(text) ? [] : toWords(text
 // is loaded already (isComplete), as the words then match here; else with them. A pasted GitHub
 // query runs as is, the scope and filters left out.
 /** @param {{ repo: string, filters: GithubFilters, text: string, isComplete: boolean }} params */
-export const getGithubListQuery = ({ repo, filters, text, isComplete }) => buildPullRequestQuery({ repo, filters, search: isComplete && !isGithubQuery(text) ? "" : text });
+export const getGithubListQuery = ({ repo, filters, text, isComplete }) => {
+  const query = buildPullRequestQuery({ repo, filters: { ...filters, reviews: ANY, checks: ANY }, search: isComplete && !isGithubQuery(text) ? "" : text });
+  if (isGithubQuery(text)) return query;
+  // Any of the picks of one filter, and all the filters: GitHub takes several OR groups.
+  const groups = FIXED_FIELDS.flatMap((field) => {
+    const terms = filters[field].map((v) => FIXED_LISTS[field].terms[v]);
+    return terms.length === 0 ? [] : [terms.length === 1 ? terms[0] : `(${terms.join(" OR ")})`];
+  });
+  return [query, ...groups].join(" ");
+};
 
 // The loaded PRs as they show: the typed words matched here when the query left them out, by size when asked.
 /** @param {{ prs: GithubPr[], filters: GithubFilters, text: string, isTextInQuery: boolean }} params @returns {GithubPr[]} */

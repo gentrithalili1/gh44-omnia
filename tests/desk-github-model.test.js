@@ -150,7 +150,7 @@ test("there is a set to save with a filter, a text or another scope on", () => {
   assert.equal(canSaveSet({ filters: DESK_GITHUB_DEFAULTS, text: " " }), false);
   assert.equal(canSaveSet({ filters: DESK_GITHUB_DEFAULTS, text: "cart" }), true);
   assert.equal(canSaveSet({ filters: { ...DESK_GITHUB_DEFAULTS, scope: "mine" }, text: "" }), true);
-  assert.equal(canSaveSet({ filters: { ...DESK_GITHUB_DEFAULTS, checks: "failing" }, text: "" }), true);
+  assert.equal(canSaveSet({ filters: { ...DESK_GITHUB_DEFAULTS, checks: ["failing"] }, text: "" }), true);
 });
 
 test("the old Omnia reads, applies and rewrites a set with a text", () => {
@@ -166,6 +166,62 @@ test("the old Omnia reads, applies and rewrites a set with a text", () => {
   const renamed = oldSets.renameFilterSet({ saved: other, tab: "github", id: "1", name: "Bar" });
   assert.equal(renamed.status, "success");
   assert.equal(getGithubSets({ saved: renamed.status === "success" ? renamed.saved : {}, filters, text: "bar" }).active?.name, "Bar");
+});
+
+test("Reviews and CI take several picks, any of them; none picked is no filter; Sort takes one", () => {
+  const pick = (filters, field, value) => pickFilter({ filters, field, value });
+  let f = pick(pick(DESK_GITHUB_DEFAULTS, "reviews", "approved"), "reviews", "none");
+  assert.deepEqual(f.reviews, ["none", "approved"], "in the options' order, so the same picks are the same set");
+  f = pick(f, "checks", "failing");
+  const query = (filters, text = "") => getGithubListQuery({ repo: "o/r", filters, text, isComplete: false });
+  assert.match(query(f), / \(review:none OR review:approved\) status:failure$/);
+  assert.doesNotMatch(query(DESK_GITHUB_DEFAULTS), /review:|status:/);
+  assert.doesNotMatch(query(f, "is:pr author:ana"), /review:|status:/, "a pasted query runs as it is");
+  assert.deepEqual(pick(pick(f, "reviews", "none"), "reviews", "approved").reviews, []);
+  assert.equal(pick(pick(f, "sort", "oldest"), "sort", "small").sort, "small");
+  const defs = getGithubFilterDefs({ statuses: { teams: "ready", labels: "ready", people: "ready" }, prs: [], filters: f, users: [], labels: [], teams: [] });
+  assert.deepEqual(defs.filter((d) => !d.isMulti).map((d) => d.field), ["sort"]);
+  assert.equal(defs.some((d) => d.field !== "sort" && d.options.some((o) => o.value === "any")), false);
+  assert.deepEqual(getGithubChips({ defs, filters: f }).map((c) => c.text), ["No reviews, Approved", "Failing"]);
+});
+
+test("every pick asks GitHub what gh44-omnia asked for it", () => {
+  const LISTS = { reviews: oldFilters.REVIEW_OPTIONS, checks: oldFilters.CI_OPTIONS };
+  for (const [field, options] of Object.entries(LISTS)) {
+    for (const { value } of options.filter((o) => o.value !== "any")) {
+      const old = oldFilters.buildPullRequestQuery({ repo: "o/r", filters: { ...oldFilters.GITHUB_DEFAULTS, scope: "all", [field]: value }, search: "" });
+      const own = getGithubListQuery({ repo: "o/r", filters: { ...DESK_GITHUB_DEFAULTS, [field]: [value] }, text: "", isComplete: true });
+      assert.deepEqual(own.split(" ").sort(), old.split(" ").sort(), value);
+    }
+  }
+});
+
+test("filters and sets stored with one string are read; the old Omnia reads ours", () => {
+  assert.deepEqual([toGithubFilters({ reviews: "required", checks: "any" }).reviews, toGithubFilters({ reviews: "required", checks: "any" }).checks], [["required"], []]);
+  assert.deepEqual(toGithubFilters({ reviews: ["approved", "gone", 3, "any"] }).reviews, ["approved"]);
+
+  const save = (filters) => saveFilterSet({ saved: {}, tab: "github", name: "Mine", filters: toSetFilters({ filters, text: "" }), id: "1" });
+  const one = { ...DESK_GITHUB_DEFAULTS, reviews: ["required"] };
+  const several = { ...DESK_GITHUB_DEFAULTS, reviews: ["none", "changes"], checks: ["failing"] };
+  for (const filters of [DESK_GITHUB_DEFAULTS, one, several]) {
+    const { sets, active } = getGithubSets({ saved: save(filters), filters, text: "" });
+    assert.deepEqual(sets[0].filters, filters);
+    assert.equal(active?.id, "1");
+  }
+  assert.equal(getGithubSets({ saved: save(several), filters: { ...several, reviews: ["none", "approved"] }, text: "" }).active, null, "other picks are another set");
+  assert.equal(getGithubSets({ saved: { github: [{ id: "o", name: "Old", filters: { ...oldFilters.GITHUB_DEFAULTS, scope: "all", reviews: "required" } }] }, filters: one, text: "" }).active?.id, "o");
+
+  // There: one pick filters as before; several leave that filter off, with no chip that says otherwise.
+  const applied = (filters) => ({ ...oldFilters.GITHUB_DEFAULTS, ...oldSets.getFilterSets({ saved: save(filters), tab: "github" })[0].filters });
+  const query = (filters) => oldFilters.buildPullRequestQuery({ repo: "o/r", filters: applied(filters), search: "" });
+  const chips = (filters) => oldSets.getFilterChips({
+    defs: [{ title: "Reviews", field: "reviews", isMulti: false, options: oldFilters.REVIEW_OPTIONS }, { title: "CI", field: "checks", isMulti: false, options: oldFilters.CI_OPTIONS }],
+    filters: applied(filters), defaults: oldFilters.GITHUB_DEFAULTS,
+  }).map((c) => c.text);
+  assert.match(query(one), /review:required/);
+  assert.deepEqual([chips(one), chips(several)], [["Review required"], ["Failing"]]);
+  assert.match(query(several), /status:failure/);
+  assert.doesNotMatch(query(several), /review:/);
 });
 
 test("search reads titles and numbers; a pasted query goes to GitHub as it is", () => {
@@ -189,7 +245,9 @@ test("Smallest sorts by changed lines", () => {
 test("demo filters answer as GitHub's search would", () => {
   const search = (change) => searchDemoPrs({ repo: REPO, filters: { ...DESK_GITHUB_DEFAULTS, ...change }, text: "", now: NOW }).map((p) => p.number).sort();
   assert.equal(search({}).length, PRS.length);
-  assert.deepEqual(search({ checks: "failing", scope: "mine" }), [1284]);
+  assert.deepEqual(search({ checks: ["failing"], scope: "mine" }), [1284]);
+  assert.deepEqual(search({ checks: ["failing", "pending"], scope: "mine" }), [1284, 1290]);
+  assert.deepEqual(search({ reviews: ["approved", "changes"], scope: "mine" }), [1279, 1281]);
   assert.deepEqual(search({ scope: "review", teams: [TEAMS[0]], labels: ["ready-for-review"] }), [1272, 1286]);
   assert.deepEqual(searchDemoPrs({ repo: "orbit-labs/payments-api", filters: DESK_GITHUB_DEFAULTS, text: "", now: NOW }), []);
 });

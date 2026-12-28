@@ -1,0 +1,119 @@
+// The GitHub panel tab's search bar: one box of scope picker | search | Filters with its count, and
+// under it a chip per filter that is on. A chip opens its own options; its × turns it off.
+import { div } from "gpui-kit";
+import { v_flex, h_flex, Input } from "gpui-base";
+import { clearGithubFilter } from "../io/github.js";
+import { getFieldLine, hoverLayer, isHovered, trackHover } from "../ui/kit.js";
+import { icon } from "../ui/icons.js";
+import { isGithubMenuOpen, toggleGithubMenu, withGithubMenu } from "./githubMenus.js";
+
+/** @typedef {import("../ui/kit.js").Ui} Ui */
+/** @typedef {import("../io/github.js").GithubView} GithubView */
+/** @typedef {import("./github.js").GithubState} GithubState */
+
+export const SEARCH_CONTEXT = "DeskGithubSearch";
+// The keys that leave the field for the list; every other key types.
+export const SEARCH_KEYS = [
+  { keystroke: "down", action: "gh-search-list", context: `${SEARCH_CONTEXT} > Input` },
+  { keystroke: "enter", action: "gh-search-list", context: `${SEARCH_CONTEXT} > Input` },
+  { keystroke: "escape", action: "gh-search-escape", context: `${SEARCH_CONTEXT} > Input` },
+];
+const PLACEHOLDER = "Search titles or #";
+const SEARCH_LABEL = "Search titles or #number";
+const CHIP_H = 22;
+const SCOPE_MAX_W = 142;
+// On a panel narrower than this Filters drops its word and the scope gives way, so the field stays usable.
+const NARROW_W = 340;
+const NARROW_SCOPE_W = 104;
+
+/** @param {{ gh: GithubState | null, ui: Ui, view: GithubView, isNarrow: boolean }} params */
+const scopeButton = ({ gh, ui, view, isNarrow }) => {
+  const { tokens, c } = ui;
+  const id = "gh-scope";
+  const isOn = isHovered({ ui, id }) || isGithubMenuOpen({ gh, kind: "scope" });
+  const label = view.activeSet?.name ?? view.scopeLabel;
+  return trackHover(h_flex().id(id).flex_none().h(tokens.size.ctlH).max_w(isNarrow ? NARROW_SCOPE_W : SCOPE_MAX_W).px(tokens.space.s4).gap(tokens.space.s3).items_center()
+    .rounded_l(tokens.radius.md - 1).bg(isOn ? c.selected : c.surface).border_r(1).border_color(c.border).cursor_pointer()
+    .role("button").accessibility_label(`Which pull requests: ${label}`).tooltip(isNarrow ? label : "Which pull requests")
+    .text_size(tokens.type.sm).font_weight(500).text_color(c.text)
+    .when(view.activeSet !== null, (/** @type {any} */ b) => b.child(icon({ name: "star", size: tokens.size.iconSm, color: c.crown })))
+    .child(div().min_w(0).truncate().child(label))
+    .child(icon({ name: "down", size: tokens.size.iconSm, color: c.textSubtle }))
+    .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => toggleGithubMenu({ gh, kind: "scope", cx })), { ui, id });
+};
+
+/** @param {{ gh: GithubState | null, ui: Ui, view: GithubView, isNarrow: boolean }} params */
+const filtersButton = ({ gh, ui, view, isNarrow }) => {
+  const { tokens, c } = ui;
+  const id = "gh-filters";
+  const isOpen = isGithubMenuOpen({ gh, kind: "filters" });
+  const isOn = isHovered({ ui, id }) || isOpen;
+  const n = view.pickedCount;
+  const color = isOn || n > 0 ? c.text : c.textMuted;
+  return trackHover(h_flex().id(id).flex_none().h(tokens.size.ctlH).px(tokens.space.s4).gap(tokens.space.s3).items_center()
+    .rounded_r(tokens.radius.md - 1).border_l(1).border_color(c.border).cursor_pointer().when(isOn, (/** @type {any} */ b) => b.bg(c.selected))
+    .role("button").accessibility_label(n > 0 ? `Filters, ${n} on` : "Filters").when(isNarrow, (/** @type {any} */ b) => b.tooltip("Filters"))
+    .text_size(tokens.type.sm).font_weight(500).text_color(color).whitespace_nowrap()
+    .child(icon({ name: "filter", size: tokens.size.icon, color }))
+    .when(!isNarrow, (/** @type {any} */ b) => b.child("Filters"))
+    .when(n > 0, (/** @type {any} */ b) => b.child(div().font_family(ui.mono).text_size(tokens.type.xs).text_color(c.textSubtle).child(String(n))))
+    .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => toggleGithubMenu({ gh, kind: "filters", cx })), { ui, id });
+};
+
+/** @param {{ gh: GithubState | null, ui: Ui, text: string, onList: (cx: any) => void, onEscape: (cx: any) => void }} params */
+const searchField = ({ gh, ui, text, onList, onEscape }) => {
+  const { tokens, c } = ui;
+  const value = gh ? gh.search.value() : text;
+  // The placeholder is drawn here: the field's own paints in the text's color.
+  return h_flex().id("gh-search").flex_1().min_w(0).h(tokens.size.ctlH).px(tokens.space.s4).gap(tokens.space.s3).items_center().cursor_text()
+    .key_context(SEARCH_CONTEXT)
+    .on_action("gh-search-list", (/** @type {any} */ _e, /** @type {any} */ cx) => onList(cx))
+    .on_action("gh-search-escape", (/** @type {any} */ _e, /** @type {any} */ cx) => onEscape(cx))
+    .on_click(() => gh?.search.focus())
+    .child(icon({ name: "search", size: tokens.size.icon, color: c.textSubtle }))
+    .child(div().relative().flex_1().min_w(0).overflow_hidden().accessibility_label(SEARCH_LABEL)
+      .when(value === "", (/** @type {any} */ b) => b.child(div().absolute().top(0).left(0).w_full().truncate().text_size(tokens.type.sm).text_color(c.textSubtle).child(PLACEHOLDER)))
+      .when(gh !== null, (/** @type {any} */ b) => b.child(Input.new(gh?.search).w_full().text_size(tokens.type.sm).text_color(c.text))));
+};
+
+/** @param {{ gh: GithubState | null, ui: Ui, view: GithubView, chip: GithubView["chips"][number] }} params */
+const filterChip = ({ gh, ui, view, chip }) => {
+  const { tokens, c } = ui;
+  const id = `gh-chip-${chip.field}`;
+  const clearId = `${id}-clear`;
+  const radius = tokens.radius.sm;
+  const isClearHover = isHovered({ ui, id: clearId });
+  const open = trackHover(div().id(id).relative().min_w(0).h(CHIP_H).cursor_pointer()
+    .role("button").accessibility_label(`${chip.title}: ${chip.text}`)
+    .child(hoverLayer({ id: `${id}-hover`, ui, isOn: isHovered({ ui, id }) || isGithubMenuOpen({ gh, kind: "chip", field: chip.field }), color: c.selected, radius }))
+    .child(h_flex().relative().h_full().min_w(0).items_center().gap(tokens.space.s2).pl(tokens.space.s3).pr(tokens.space.s2).text_size(tokens.type.xs)
+      .child(div().flex_none().text_color(c.textMuted).child(`${chip.title}:`))
+      .child(div().min_w(0).truncate().text_color(c.text).child(chip.text)))
+    .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => toggleGithubMenu({ gh, kind: "chip", field: chip.field, cx })), { ui, id });
+  const clear = trackHover(div().id(clearId).relative().flex_none().h(CHIP_H).w(CHIP_H - tokens.space.s1).flex().items_center().justify_center().cursor_pointer()
+    .role("button").accessibility_label(`Clear ${chip.title}`).tooltip(`Clear ${chip.title}`)
+    .child(hoverLayer({ id: `${clearId}-hover`, ui, isOn: isClearHover, color: c.selected, radius }))
+    .child(icon({ name: "x", size: tokens.size.iconSm, color: isClearHover ? c.text : c.textSubtle }))
+    .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => {
+      clearGithubFilter(chip.field);
+      cx.notify();
+    }), { ui, id: clearId });
+  return h_flex().id(`${id}-box`).max_w_full().min_w(0).h(CHIP_H).rounded(radius).bg(c.surface)
+    .child(div().min_w(0).child(withGithubMenu({ gh, ui, view, kind: "chip", field: chip.field, trigger: open })))
+    .child(clear);
+};
+
+/** @param {{ gh: GithubState | null, ui: Ui, view: GithubView, onList: (cx: any) => void, onEscape: (cx: any) => void }} params */
+export const githubBar = ({ gh, ui, view, onList, onEscape }) => {
+  const { tokens, c } = ui;
+  const isNarrow = gh !== null && gh.width > 0 && gh.width < NARROW_W;
+  const bar = h_flex().id("gh-bar").flex_none().w_full().rounded(tokens.radius.md).border(1)
+    .border_color(gh?.isSearchFocused ? getFieldLine({ ui, isHover: false, isFocused: true }) : c.border)
+    .child(withGithubMenu({ gh, ui, view, kind: "scope", trigger: scopeButton({ gh, ui, view, isNarrow }) }))
+    .child(searchField({ gh, ui, text: view.text, onList, onEscape }))
+    .child(withGithubMenu({ gh, ui, view, kind: "filters", trigger: filtersButton({ gh, ui, view, isNarrow }), isRight: true }));
+  return v_flex().id("gh-tools").flex_none().w_full().p(tokens.space.s4 + tokens.space.s1).gap(tokens.space.s3).border_b(1).border_color(c.hairline)
+    .child(bar)
+    .when(view.chips.length > 0, (/** @type {any} */ el) => el.child(h_flex().w_full().min_w(0).flex_wrap().gap(tokens.space.s2)
+      .children(view.chips.map((chip) => filterChip({ gh, ui, view, chip })))));
+};

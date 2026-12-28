@@ -1,0 +1,215 @@
+// The GitHub panel tab as a person uses it (parts/github*.js): its keys, clicks and menus on the demo
+// world, over a stand-in for GPUI that keeps every element's calls and handlers.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
+
+/** @type {any} */
+const state = { shared: {}, overlays: [], opened: [], focus: null };
+globalThis.__herdr = state;
+const HERDR = `const h = globalThis.__herdr; const none = () => null;
+export const shared = (k) => h.shared[k]; export const setShared = (k, v) => { h.shared[k] = v; };
+export const spaces = () => []; export const panes = () => []; export const terminals = () => []; export const agents = () => [];
+export const checking = () => false; export const appHome = () => "/tmp"; export const home = () => "/tmp"; export const settings = () => ({ zoom: 1 }); export const layout = none;
+export const exec = async () => { throw new Error("no program runs in demo mode"); }; export const hc = exec; export const run = () => {}; export const theme = () => ({}); export const props = () => ({});
+export const readTextFile = async () => null; export const writeTextFile = async () => {}; export const keys = () => []; export const layoutOptions = () => ({}); export const nextCommand = none; export const updates = none; export const focused = none;
+export const notify = () => {}; export const openOverlay = (o) => { h.overlays.push(o); return "o" + h.overlays.length; }; export const closeOverlay = () => {}; export const pickFiles = none; export const pickFolder = none;`;
+// Every builder returns the element itself; children and handlers are kept for the test to find.
+const GPUI = `const h = globalThis.__herdr;
+const make = () => { const el = { kids: [], calls: {}, on: {} };
+  const self = new Proxy(el, { get: (t, k) => {
+    if (k in t || typeof k === "symbol" || k === "then") return t[k];
+    return (...a) => {
+      if (k === "when") { if (a[0]) return a[1](self) ?? self; return self; }
+      if (k === "child" || k === "content") t.kids.push(a[0]); else if (k === "children") t.kids.push(...a[0]);
+      else if (k === "on_action") t.on["action:" + a[0]] = a[1]; else if (k === "on_mouse_down") t.on.on_mouse_down = a[1];
+      else if (k.startsWith("on_")) t.on[k] = a[0]; else t.calls[k] = a;
+      return self; }; } }); return self; };
+export const div = make; export const svg = make; export const image = make; export const v_flex = make; export const h_flex = make; export class View {}
+export const Input = { new: (s) => make().input(s) }; export const Textarea = Input; export const Popup = { new: (id, trigger) => make().id(id).child(trigger) };
+export const InputState = { new: ({ value = "" } = {}) => { const on = {}; let v = value; const s = { value: () => v, on: (e, f) => { on[e] = f; }, fire: (e) => on[e]?.({}, h.cx),
+  set_value: (n) => { v = n; }, focus: () => { const old = h.focus; h.focus = s; if (old !== s) { old?.fire?.("blur"); s.fire("focus"); } }, blur: () => {} }; return s; } };
+export const TextareaState = InputState; export const ScrollHandle = { new: () => ({ at: null, scroll_to_item(i) { this.at = i; } }) };
+export const h_resizable = make; export const canvas = make; export const img = make; export const TextView = { markdown: make, html: make };`;
+/** @type {Record<string, string>} */
+const FAKES = { herdr: HERDR, "gpui-kit": GPUI, "gpui-base": GPUI };
+registerHooks({ resolve: (s, c, next) => (FAKES[s] ? { url: `data:text/javascript,${encodeURIComponent(FAKES[s])}`, shortCircuit: true } : next(s, c)) });
+
+const part = await import("../gh44-omnia/mods/gh44-desk/parts/github.js");
+const { makeUi, createPointer } = await import("../gh44-omnia/mods/gh44-desk/ui/kit.js");
+const { readStore, writeStore } = await import("../gh44-omnia/mods/gh44-desk/io/shared.js");
+const { getPanelTab } = await import("../gh44-omnia/mods/gh44-desk/model/panelTabs.js");
+
+const makeHandle = () => {
+  const handle = { focus: () => { const old = state.focus; state.focus = handle; if (old !== handle) old?.fire?.("blur"); }, is_focused: () => state.focus === handle };
+  return handle;
+};
+const timers = /** @type {any[]} */ ([]);
+state.cx = { focus_handle: makeHandle, bind_keys: () => {}, notify: () => {}, stop_propagation: () => { state.stopped = true; }, open_url: (/** @type {string} */ u) => state.opened.push(u), spawn: () => {}, timer: { after: (/** @type {number} */ _ms, /** @type {any} */ f) => timers.push(f) } };
+const { cx } = state;
+const settle = () => new Promise((r) => setImmediate(r));
+
+const start = async () => {
+  state.shared = {};
+  state.overlays.length = 0;
+  state.focus = null;
+  writeStore({ name: "demo", value: true });
+  await settle();
+  const view = /** @type {any} */ ({ asyncCx: cx });
+  part.init({ view, cx });
+  const draw = () => part.render({ view, ui: makeUi({ pointer: createPointer() }), tab: /** @type {any} */ (getPanelTab("github")) });
+  /** @param {any} el @returns {any[]} */
+  const walk = (el) => (el && typeof el === "object" && el.kids ? [el, ...el.kids.flatMap(walk)] : typeof el === "string" ? [el] : []);
+  const all = () => walk(draw());
+  const byId = (/** @type {string} */ id) => all().find((el) => el.calls?.id?.[0] === id);
+  const text = (/** @type {any} */ el) => walk(el).filter((x) => typeof x === "string").join(" ");
+  const click = async (/** @type {any} */ el) => {
+    state.stopped = false;
+    el.on.on_click({}, cx);
+    await settle();
+    return state.stopped;
+  };
+  const press = async (/** @type {string} */ key, /** @type {any} */ rest = {}) => {
+    state.stopped = false;
+    draw().on.on_key_down({ key, keystroke: key, modifiers: {}, ...rest }, cx);
+    await settle();
+    return state.stopped;
+  };
+  const act = async (/** @type {any} */ el, /** @type {string} */ name) => {
+    el.on[`action:${name}`]({}, cx);
+    await settle();
+  };
+  const type = async (/** @type {any} */ input, /** @type {string} */ value) => {
+    input.set_value(value);
+    input.fire("change");
+    await settle();
+  };
+  const rowsShown = () => all().filter((el) => /^gh-pr-[^]*\/pull\/\d+$/.test(el.calls?.id?.[0] ?? "")).map((el) => Number(el.calls.id[0].split("/").pop()));
+  return { gh: view.github, all, byId, text, click, press, act, type, draw, rowsShown };
+};
+const rowId = (/** @type {number} */ n) => `gh-pr-https://github.com/orbit-labs/storefront/pull/${n}`;
+const actId = (/** @type {number} */ n) => rowId(n).replace("gh-pr-", "gh-act-");
+
+test("a click on a row opens its details; its button runs the action and stops there", async () => {
+  const t = await start();
+  await t.click(t.byId(rowId(1277)));
+  assert.equal(state.overlays.length, 1);
+  assert.equal(state.overlays[0].props.pr.number, 1277);
+  assert.equal(await t.click(t.byId(actId(1277))), true, "the row under it never hears the click");
+  assert.equal(state.overlays.length, 1);
+  assert.equal(readStore("nwDemo").length, 1, "the skill started");
+  assert.match(t.text(t.byId(actId(1277))), /Go to agent/);
+});
+
+test("keys: ↓ j ↑ k move, space opens details, ↵ runs, a head folds, a chord and an unknown key pass", async () => {
+  const t = await start();
+  assert.equal(await t.press("down"), true);
+  assert.match(t.gh.at, /1277$/);
+  await t.press("j");
+  assert.match(t.gh.at, /1281$/);
+  await t.press("k");
+  await t.press("space");
+  assert.equal(state.overlays.at(-1).props.pr.number, 1277);
+  await t.press("enter");
+  assert.equal(readStore("nwDemo").length, 1);
+  await t.press("up");
+  const before = t.rowsShown().length;
+  t.gh.at = "group:needs";
+  await t.press("enter");
+  assert.ok(t.rowsShown().length < before);
+  assert.equal(await t.press("x"), false);
+  assert.equal(await t.press("j", { modifiers: { platform: true } }), false);
+  await t.press("o");
+  assert.deepEqual(state.opened, [], "a demo PR has no page");
+});
+
+test("/ goes to the search on any keyboard; typed keys stay text; esc clears, then gives the list the keyboard", async () => {
+  const t = await start();
+  assert.equal(await t.press("7", { key_char: "/", modifiers: { shift: true } }), true);
+  assert.equal(state.focus, t.gh.search);
+  assert.equal(await t.press("j"), false, "typing");
+  assert.equal(t.gh.at, null);
+  await t.type(t.gh.search, "cart");
+  assert.deepEqual(t.rowsShown().sort(), [1279, 1281]);
+  await t.act(t.byId("gh-search"), "gh-search-list");
+  assert.equal(state.focus, t.gh.handle);
+  assert.match(t.gh.at, /^pr:/);
+  await t.act(t.draw(), "gh-escape");
+  assert.equal(t.gh.search.value(), "");
+  assert.ok(t.rowsShown().length > 2);
+  t.gh.search.focus();
+  await t.act(t.byId("gh-search"), "gh-search-escape");
+  assert.equal(state.focus, t.gh.handle);
+});
+
+test("Filters: a section opens with its search, boxes stay open, the set is named and saved, Clear closes", async () => {
+  const t = await start();
+  await t.click(t.byId("gh-filters"));
+  assert.equal(state.focus, t.gh.menuHandle);
+  await t.click(t.byId("gh-menu-filters-labels"));
+  assert.equal(state.focus, t.gh.menuSearch, "nine labels: the search has the keyboard");
+  await t.type(t.gh.menuSearch, "cart");
+  await t.act(t.byId("gh-menu-filters"), "nw-menu-pick");
+  assert.deepEqual(readStore("githubFilters")["orbit-labs/storefront"].labels, ["cart"]);
+  assert.ok(t.byId("gh-menu-filters"), "still open for the next");
+  await t.click(t.byId("gh-menu-filters-do-name"));
+  assert.equal(state.focus, t.gh.name);
+  await t.act(t.byId("gh-menu-filters"), "nw-menu-pick");
+  assert.ok(t.byId("gh-menu-filters"), "no name, no set");
+  await t.type(t.gh.name, "Cart work");
+  await t.act(t.byId("gh-menu-filters"), "nw-menu-pick");
+  assert.equal(t.byId("gh-menu-filters"), undefined);
+  assert.equal(state.focus, t.gh.handle);
+  assert.match(t.text(t.byId("gh-scope")), /Cart work/);
+  await t.click(t.byId("gh-filters"));
+  await t.click(t.byId("gh-menu-filters-do-clear"));
+  assert.equal(t.byId("gh-chip-labels"), undefined);
+});
+
+test("the scope menu picks a scope, a saved set, and deletes one without picking it", async () => {
+  const t = await start();
+  await t.click(t.byId("gh-scope"));
+  await t.click(t.byId("gh-menu-scope-row-1"));
+  assert.match(t.text(t.byId("gh-scope")), /Authored by me/);
+  await t.click(t.byId("gh-scope"));
+  await t.click(t.byId("gh-menu-scope-row-5"));
+  assert.match(t.text(t.byId("gh-scope")), /Team reviews/);
+  await t.click(t.byId("gh-scope"));
+  assert.equal(await t.click(t.byId("gh-menu-scope-row-5-remove")), true);
+  assert.equal(t.byId("gh-menu-scope-row-5"), undefined);
+  assert.ok(t.byId("gh-menu-scope"));
+});
+
+test("a chip opens its options and goes with its last one; its × turns the filter off; a press beside a menu does not reopen it", async () => {
+  const t = await start();
+  writeStore({ name: "githubFilters", value: { "orbit-labs/storefront": { authors: ["mara-k", "theo-r"], checks: "failing" } } });
+  await settle();
+  await t.click(t.byId("gh-chip-authors"));
+  const picked = () => t.all().filter((el) => /^gh-menu-chip-row-\d+$/.test(el.calls?.id?.[0] ?? "") && /mara-k|theo-r/.test(t.text(el)));
+  await t.click(picked()[0]);
+  assert.ok(t.byId("gh-menu-chip"));
+  await t.click(picked()[1]);
+  assert.equal(t.byId("gh-menu-chip"), undefined);
+  assert.equal(t.byId("gh-chip-authors"), undefined);
+  await t.click(t.byId("gh-chip-checks"));
+  t.byId("gh-menu-chip").on.on_mouse_down_out({}, cx);
+  await t.click(t.byId("gh-chip-checks"));
+  assert.equal(t.byId("gh-menu-chip"), undefined);
+  await t.click(t.byId("gh-chip-checks-clear"));
+  assert.equal(t.byId("gh-chip-checks"), undefined);
+});
+
+test("another repo: its own list, the search emptied; no match offers Clear filters", async () => {
+  const t = await start();
+  await t.type(t.gh.search, "zzz");
+  assert.match(t.text(t.byId("gh-message")), /No match/);
+  await t.click(t.byId("gh-message-act"));
+  assert.ok(t.rowsShown().length > 0);
+  await t.type(t.gh.search, "cart");
+  await t.click(t.byId("gh-repo"));
+  await t.click(t.byId("gh-menu-repo-row-2"));
+  t.draw();
+  while (timers.length) timers.shift()(cx);
+  assert.equal(t.gh.search.value(), "");
+  assert.match(t.text(t.byId("gh-message")), /No open pull requests/);
+});

@@ -1,0 +1,82 @@
+// Render-check scenes of the GitHub panel tab, spread into parts/scenes.js: the demo's list, its
+// menus and filters, and the states the demo data never reaches, as a change to the view it reads.
+// At the panel's least width: desk-shot.sh --do 'layout.resize {"id":"right","px":280}' github-many
+import { DEMO_GITHUB_REPOS, DEMO_TEAMS } from "../model/githubDemo.js";
+import { getStoreDefault } from "../store.js";
+import { isDemo } from "../io/live.js";
+
+/** @typedef {import("./scenes.js").SceneTools} SceneTools */
+/** @typedef {import("../io/github.js").GithubView} GithubView */
+/** @typedef {import("../model/githubFilters.js").GithubField} GithubField */
+// menu, field: open this one. stop: the row with the keyboard's ring. change: the view to draw.
+/** @typedef {{ menu?: "repo" | "scope" | "filters" | "chip", field?: GithubField, stop?: (stops: import("../model/githubPanel.js").GithubStop[]) => string | null, change?: (view: GithubView) => GithubView }} SceneAsk */
+
+const [STOREFRONT] = DEMO_GITHUB_REPOS.map((r) => r.repo);
+const PANEL_PX = 360;
+const MANY = 100;
+const STORES = ["githubRepo", "githubFilters", "githubText", "githubFold", "githubSkillsDemo", "githubSetsDemo"];
+
+/** @type {(SceneAsk & { at: number }) | null} */
+let scene = null;
+let count = 0;
+
+// Module scope is shared by every copy: the tab row sets the scene, the panel's copy draws it.
+/** @param {SceneAsk | null} ask */
+export const setGithubScene = (ask) => {
+  count += 1;
+  scene = { ...ask, at: count };
+};
+export const readGithubScene = () => (scene && isDemo() ? scene : null);
+
+/** @param {Partial<GithubView>} patch @returns {(view: GithubView) => GithubView} */
+const withPatch = (patch) => (view) => ({ ...view, groups: [], ...patch });
+
+// The demo's PRs again and again, every third with a title too long for its row.
+/** @param {GithubView} view @returns {GithubView} */
+const withManyRows = (view) => {
+  const all = view.groups.flatMap((g) => g.rows);
+  const rows = Array.from({ length: MANY }, (_, i) => {
+    const row = all[i % all.length];
+    return { ...row, id: `${row.id}-${i}`, title: i % 3 === 0 ? `${row.title}, and keep the old way for every shop that has not moved yet` : row.title };
+  });
+  return {
+    ...view, shownCount: MANY, total: 240, hasMore: true,
+    groups: view.groups.map((g) => {
+      const own = rows.filter((r) => r.group === g.id);
+      return { ...g, isFolded: false, count: own.length, rows: own };
+    }),
+  };
+};
+
+/** @param {(tools: SceneTools) => void} base the comp's three tabs @returns {Record<string, (tools: SceneTools) => void>} */
+export const getGithubScenes = (base) => {
+  /** @param {SceneAsk & { stores?: Record<string, unknown> }} [ask] @returns {(tools: SceneTools) => void} */
+  const open = ({ stores = {}, ...ask } = {}) => (tools) => {
+    base(tools);
+    setGithubScene(ask);
+    for (const name of STORES) tools.writeStore({ name, value: stores[name] ?? getStoreDefault(name) });
+    tools.writeStore({ name: "panel", value: "github" });
+    tools.run("layout.resize", { id: "right", px: PANEL_PX });
+  };
+  /** @param {Record<string, unknown>} filters */
+  const filtered = (filters) => ({ githubFilters: { [STOREFRONT]: filters } });
+  const team = filtered({ scope: "review", teams: [DEMO_TEAMS[0].value], labels: ["ready-for-review"] });
+  /** @type {Record<string, (tools: SceneTools) => void>} */
+  const scenes = {
+    "github-list": open({ stop: (stops) => stops[2]?.key ?? null }),
+    "github-filters": open({ menu: "filters", field: "labels", stores: filtered({ labels: ["cart", "checkout"], checks: "failing" }) }),
+    "github-scope": open({ menu: "scope", stores: team }),
+    "github-repo": open({ menu: "repo" }),
+    "github-chip": open({ menu: "chip", field: "checks", stores: filtered({ checks: "passing", authors: ["mara-k", "theo-r"] }) }),
+    "github-search": open({ stores: { githubText: { repo: STOREFRONT, text: "checkout the" } } }),
+    "github-nomatch": open({ stores: { githubText: { repo: STOREFRONT, text: "nothing like this" } } }),
+    "github-empty": open({ change: withPatch({ status: "empty" }) }),
+    "github-loading": open({ change: withPatch({ status: "loading" }) }),
+    "github-error": open({ change: withPatch({ status: "notConnected", reason: "auth" }) }),
+    "github-failed": open({ change: withPatch({ status: "error", reason: "failed", message: "HTTP 502: Bad Gateway (https://api.github.com/graphql)" }) }),
+    "github-stale": open({ change: (view) => ({ ...view, isRefreshing: true, refreshError: { reason: "failed", message: "HTTP 502: Bad Gateway" } }) }),
+    "github-many": open({ change: withManyRows }),
+    "github-chips": open({ stores: filtered({ labels: ["checkout", "cart", "bug"], sort: "small" }) }),
+  };
+  return Object.fromEntries(Object.entries(scenes).flatMap(([name, run]) => [[name, run], [`${name}-light`, run]]));
+};

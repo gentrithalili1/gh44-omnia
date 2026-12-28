@@ -16,6 +16,7 @@ import { DRAG_SCENES } from "./dragScenes.js";
 import { VIEW_FAST_SCENES } from "./viewFastScenes.js";
 import { DOCK_SCENES } from "./dockScenes.js";
 import { WORKTREE_SCENES } from "./worktreeScenes.js";
+import { getGithubScenes, setGithubScene } from "./githubScenes.js";
 import { closeOverlay } from "herdr";
 import { readStore } from "../io/shared.js";
 import { openPeek, closePeek } from "../io/railPeek.js";
@@ -26,16 +27,17 @@ import { openPeek, closePeek } from "../io/railPeek.js";
 // left open (a dialog, a menu, a lens, a search). Overlays close; transient keys go back to
 // their defaults, settings too (the astronauts scene turns the icons on). Scenes run only in
 // desk-shot's scratch window. Tabs and folds stay.
-const SCENE_OVERLAYS = ["nwOverlay", "settingsOverlay", "menuOverlay", "closeAskOverlay", "viewEditOverlay", "worktreesOverlay"];
+const SCENE_OVERLAYS = ["nwOverlay", "settingsOverlay", "menuOverlay", "closeAskOverlay", "viewEditOverlay", "worktreesOverlay", "githubDetailsOverlay"];
 const SCENE_RESETS = [
   "lens", "side", "search", "searchAsk", "sel", "quick", "namingView", "renaming", "drag",
   "toasts", "treeAsk", "treeReveal", "answerDemo", "menuDemo",
-  "dropDemo", "viewsDemo", "nwDemo", "seenDemo", "settings", "hoverDemo", "sectionH", "panel", "panelCounts",
+  "dropDemo", "viewsDemo", "nwDemo", "seenDemo", "settings", "hoverDemo", "sectionH", "panel", "panelCounts", "githubSkillsDemo",
 ];
 
 /** @param {{ writeStore: SceneTools["writeStore"] }} params */
 export const resetScene = ({ writeStore }) => {
   closePeek();
+  setGithubScene(null);
   for (const name of SCENE_OVERLAYS) {
     const open = readStore(name);
     if (open) closeOverlay(String(open));
@@ -240,4 +242,5 @@ export const SCENES = {
   ...VIEW_FAST_SCENES,
   ...DOCK_SCENES,
   ...WORKTREE_SCENES,
+  ...getGithubScenes(tabs),
 };

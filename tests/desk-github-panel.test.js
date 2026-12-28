@@ -1,0 +1,107 @@
+// The GitHub panel tab's list and menus as they are drawn (model/githubPanel.js, model/githubMenus.js).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { getGithubMessage, getGithubNotes, getGithubStops, getMoreText, getShrinkingPart, getTitlePieces, stepGithubStop } from "../gh44-omnia/mods/gh44-desk/model/githubPanel.js";
+import { getFilterMenu, getFilterOptions, getFirstIndex, getRepoGroups, getScopeGroups, getScopeValue, readScopeValue } from "../gh44-omnia/mods/gh44-desk/model/githubMenus.js";
+import { DESK_GITHUB_DEFAULTS, NO_ASSIGNEE } from "../gh44-omnia/mods/gh44-desk/model/githubFilters.js";
+
+const row = (/** @type {string} */ id) => /** @type {any} */ ({ id });
+const GROUPS = /** @type {any[]} */ ([
+  { id: "needs", label: "Needs you", count: 2, isFolded: false, rows: [row("a"), row("b")] },
+  { id: "wait", label: "Waiting on others", count: 1, isFolded: true, rows: [row("c")] },
+]);
+
+test("the stops are the heads and the rows of open groups; steps hold at the ends", () => {
+  const stops = getGithubStops(GROUPS);
+  assert.deepEqual(stops.map((s) => s.key), ["group:needs", "pr:a", "pr:b", "group:wait"]);
+  const step = (/** @type {string | null} */ at, /** @type {number} */ by) => stepGithubStop({ stops, at, step: by })?.key;
+  assert.equal(step(null, 1), "pr:a", "the first PR, not its head");
+  assert.equal(step(null, -1), "group:wait");
+  assert.equal(step("pr:b", 1), "group:wait");
+  assert.equal(step("group:wait", 1), "group:wait");
+  assert.equal(step("group:needs", -1), "group:needs");
+  assert.equal(step("pr:gone", 1), "pr:a");
+  assert.equal(stepGithubStop({ stops: [], at: null, step: 1 }), null);
+});
+
+test("typed words are marked in a title, any case, special characters too", () => {
+  const cut = (/** @type {string} */ title, /** @type {string[]} */ words) => getTitlePieces({ title, words }).map((p) => (p.isMarked ? `[${p.text}]` : p.text)).join("");
+  assert.equal(cut("Checkout: keep the promo", ["check", "checkout", "promo"]), "[Checkout]: keep the [promo]");
+  assert.equal(cut("Fix (a+b)", ["(a+b)"]), "Fix [(a+b)]");
+  assert.equal(cut("Cart cart", ["cart"]), "[Cart] [cart]");
+  assert.equal(cut("Plain", []), "Plain");
+});
+
+test("the longest piece of a reason gives way, never the age", () => {
+  const at = (/** @type {string[]} */ texts) => getShrinkingPart(texts.map((text) => ({ text })));
+  assert.equal(at(["priya-s", "again", "checks failing", "1h"]), 2);
+  assert.equal(at(["Draft", "a very long age"]), 0);
+  assert.equal(at(["Draft"]), 0);
+});
+
+test("each state says what to do; a list or a load says nothing", () => {
+  const view = { status: /** @type {any} */ ("ready"), reason: /** @type {string | null} */ (null), message: "", groups: /** @type {any[]} */ ([]), isNarrowed: false };
+  assert.equal(getGithubMessage({ ...view, status: "loading" }), null);
+  assert.equal(getGithubMessage({ ...view, groups: GROUPS }), null);
+  assert.equal(getGithubMessage({ ...view, isNarrowed: true })?.action, "clear");
+  assert.equal(getGithubMessage(view)?.action, null);
+  assert.equal(getGithubMessage({ ...view, status: "notConnected", reason: "auth" })?.command, "gh auth login");
+  assert.equal(getGithubMessage({ ...view, status: "notConnected", reason: "missing" })?.command, "brew install gh");
+  assert.equal(getGithubMessage({ ...view, status: "error", reason: "failed", message: "HTTP 502" })?.text, "HTTP 502");
+  assert.equal(getGithubMessage({ ...view, status: "error", reason: "rateLimit" })?.action, "retry");
+  assert.equal(getGithubMessage({ ...view, status: "empty" })?.title, "No open pull requests");
+  assert.equal(getGithubMessage({ ...view, status: "idle", reason: "noRepo" })?.title, "No GitHub repo");
+});
+
+test("notes over the list, and the line under one GitHub has more of", () => {
+  assert.deepEqual(getGithubNotes({ status: "ready", refreshError: { reason: "failed", message: "timeout" }, isPasted: true }).map((n) => [n.id, n.action]), [["refresh", "retry"], ["pasted", null]]);
+  assert.deepEqual(getGithubNotes({ status: "error", refreshError: null, isPasted: true }), []);
+  assert.equal(getMoreText({ status: "ready", hasMore: true, shownCount: 100, total: 240 }), "Showing 100 of 240. Search to find the others.");
+  assert.equal(getMoreText({ status: "ready", hasMore: false, shownCount: 4, total: 4 }), null);
+});
+
+test("the scope menu: scopes, saved sets with a ×, the set in use checked", () => {
+  const scopes = [{ value: "all", label: "Pull requests" }, { value: "mine", label: "Authored by me" }];
+  assert.deepEqual(getScopeGroups({ scopes, sets: [] }).map((g) => g.title), ["Show"]);
+  const [, saved] = getScopeGroups({ scopes, sets: [{ id: "7", name: "Team", isActive: true }] });
+  assert.equal(saved.options[0].isRemovable, true);
+  assert.ok(existsSync(new URL(`../gh44-omnia/mods/gh44-desk/ui/icons/${saved.options[0].icon}.svg`, import.meta.url)));
+  assert.equal(getScopeValue({ scope: "mine", activeSet: { id: "7", name: "Team" } }), saved.options[0].value);
+  assert.deepEqual(readScopeValue(saved.options[0].value), { kind: "set", id: "7" });
+  assert.deepEqual(readScopeValue(getScopeValue({ scope: "mine", activeSet: null })), { kind: "scope", id: "mine" });
+  assert.equal(getRepoGroups({ repos: [{ value: "o/a", label: "a", isActiveSpace: true, isShown: true }] })[0].options[0].hint, "active space");
+});
+
+const names = ["ana", "bo", "cy", "di", "ed", "flo", "gus", "hal"];
+const DEFS = /** @type {any[]} */ ([
+  { title: "Author", field: "authors", isMulti: true, hasAvatars: true, options: names.map((n) => ({ value: n, label: n })) },
+  { title: "Assignee", field: "assignees", isMulti: true, hasAvatars: true, options: [{ value: NO_ASSIGNEE, label: "Assigned to nobody" }] },
+  { title: "CI", field: "checks", isMulti: false, hasAvatars: false, options: [{ value: "any", label: "Any" }, { value: "failing", label: "Failing" }] },
+]);
+
+test("a filter's options: checkboxes and discs for lists, neither for a choice", () => {
+  const filters = { ...DESK_GITHUB_DEFAULTS, authors: ["bo"] };
+  assert.deepEqual(getFilterOptions({ def: DEFS[0], filters, query: "B" }), [{ value: "bo", label: "bo", isChecked: true, avatar: "B" }]);
+  assert.equal(getFilterOptions({ def: DEFS[1], filters, query: "" })[0].avatar, undefined, "nobody is not a person");
+  assert.equal(getFilterOptions({ def: DEFS[2], filters, query: "" })[0].isChecked, undefined);
+});
+
+test("the Filters menu opens one section; ↑ ↓ step through its options and the buttons", () => {
+  const view = { filterDefs: DEFS, filters: { ...DESK_GITHUB_DEFAULTS, checks: "failing" }, pickedCount: 1 };
+  const closed = getFilterMenu({ view, open: null, query: "", isNaming: false });
+  assert.deepEqual(closed.items.map((i) => `${i.kind}:${i.key}`), ["section:authors", "section:assignees", "section:checks", "action:clear", "action:name"]);
+  assert.equal(getFirstIndex({ items: closed.items, open: null }), 0);
+  assert.equal(closed.sections[2].count, 1);
+  const open = getFilterMenu({ view, open: "authors", query: "", isNaming: false });
+  assert.equal(open.sections[0].hasSearch, true, "eight people");
+  assert.equal(open.items.length, 3 + 8 + 2);
+  assert.equal(getFirstIndex({ items: open.items, open: "authors" }), 1);
+  const checks = getFilterMenu({ view, open: "checks", query: "", isNaming: false });
+  assert.equal(checks.sections[2].hasSearch, false);
+  assert.equal(checks.sections[2].value, "failing");
+  const none = getFilterMenu({ view, open: "checks", query: "zz", isNaming: false });
+  assert.equal(getFirstIndex({ items: none.items, open: "checks" }), 2, "no option: the section's head");
+  assert.deepEqual(getFilterMenu({ view, open: null, query: "", isNaming: true }).actions.map((a) => a.label), ["Save"]);
+  assert.deepEqual(getFilterMenu({ view: { ...view, pickedCount: 0 }, open: null, query: "", isNaming: false }).actions, []);
+});

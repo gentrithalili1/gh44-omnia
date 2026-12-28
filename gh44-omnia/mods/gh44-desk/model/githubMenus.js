@@ -1,0 +1,89 @@
+// Pure, so tests/ can load it.
+// The GitHub panel tab's menus (parts/githubMenus.js): the repo picker, the scope menu with its saved
+// sets, and the Filters accordion, over io/github.js's GithubView.
+import { NO_ASSIGNEE, countPicked } from "./githubFilters.js";
+
+/** @typedef {import("./githubFilters.js").GithubFilterDef} GithubFilterDef */
+/** @typedef {import("./githubFilters.js").GithubField} GithubField */
+/** @typedef {import("./githubFilters.js").GithubFilters} GithubFilters */
+/** @typedef {import("../io/github.js").GithubView} GithubView */
+/** @typedef {import("../parts/newWorkSelect.js").NwOption} MenuOption */
+/** @typedef {import("../parts/newWorkSelect.js").AccordionItem} AccordionItem */
+/** @typedef {import("../parts/newWorkSelect.js").AccordionSection} AccordionSection */
+
+// A filter with more options than this gets a search field.
+const SEARCH_FROM = 7;
+const SCOPE_PREFIX = "scope:";
+const SET_PREFIX = "set:";
+
+/** @param {Pick<GithubView, "repos">} view @returns {{ title: string, options: MenuOption[] }[]} */
+export const getRepoGroups = ({ repos }) => [{
+  title: "Repo", options: repos.map((r) => ({ value: r.value, label: r.label, icon: "space", ...(r.isActiveSpace ? { hint: "active space" } : {}) })),
+}];
+
+/** @param {Pick<GithubView, "scopes" | "sets">} view @returns {{ title: string, options: MenuOption[] }[]} */
+export const getScopeGroups = ({ scopes, sets }) => [
+  { title: "Show", options: scopes.map((s) => ({ value: `${SCOPE_PREFIX}${s.value}`, label: s.label })) },
+  ...(sets.length > 0 ? [{ title: "Saved", options: sets.map((s) => ({ value: `${SET_PREFIX}${s.id}`, label: s.name, icon: "star", isRemovable: true })) }] : []),
+];
+
+// The scope menu's checked option: the saved set in use, else the scope.
+/** @param {Pick<GithubView, "scope" | "activeSet">} view */
+export const getScopeValue = ({ scope, activeSet }) => (activeSet ? `${SET_PREFIX}${activeSet.id}` : `${SCOPE_PREFIX}${scope}`);
+
+/** @param {string} value @returns {{ kind: "scope" | "set", id: string }} */
+export const readScopeValue = (value) => (value.startsWith(SET_PREFIX) ? { kind: "set", id: value.slice(SET_PREFIX.length) } : { kind: "scope", id: value.slice(SCOPE_PREFIX.length) });
+
+/** @param {GithubFilterDef} def */
+export const hasOptionSearch = (def) => def.options.length > SEARCH_FROM;
+
+// A filter's options as menu rows, those with the typed text. A list has checkboxes, people a disc.
+/** @param {{ def: GithubFilterDef, filters: GithubFilters, query: string }} params @returns {MenuOption[]} */
+export const getFilterOptions = ({ def, filters, query }) => {
+  const typed = query.trim().toLowerCase();
+  const picked = filters[def.field];
+  return def.options.filter((o) => `${o.label} ${o.value}`.toLowerCase().includes(typed)).map((o) => ({
+    value: o.value, label: o.label,
+    ...(def.isMulti ? { isChecked: picked.includes(o.value) } : {}),
+    ...(def.hasAvatars && o.value !== NO_ASSIGNEE ? { avatar: (o.label[0] ?? "").toUpperCase() } : {}),
+  }));
+};
+
+// A choice's picked value, for its check; a list marks its own.
+/** @param {{ def: GithubFilterDef, filters: GithubFilters }} params @returns {string | null} */
+export const getChosenValue = ({ def, filters }) => (def.isMulti ? null : String(filters[def.field]));
+
+export const FILTER_ACTIONS = { clear: "clear", name: "name", save: "save" };
+
+// The Filters menu: its sections, its buttons, and what ↑ ↓ step through.
+/**
+ * @param {{ view: Pick<GithubView, "filterDefs" | "filters" | "pickedCount">, open: GithubField | null, query: string, isNaming: boolean }} params
+ * @returns {{ sections: AccordionSection[], actions: { key: string, label: string }[], items: AccordionItem[] }}
+ */
+export const getFilterMenu = ({ view, open, query, isNaming }) => {
+  const { filterDefs, filters, pickedCount } = view;
+  const sections = filterDefs.map((def) => {
+    const isOpen = def.field === open;
+    return {
+      key: def.field, title: def.title, count: countPicked({ filters, field: def.field }), isOpen, hasSearch: isOpen && hasOptionSearch(def),
+      options: isOpen ? getFilterOptions({ def, filters, query }) : [], value: getChosenValue({ def, filters }),
+    };
+  });
+  const actions = isNaming
+    ? [{ key: FILTER_ACTIONS.save, label: "Save" }]
+    : pickedCount > 0 ? [{ key: FILTER_ACTIONS.clear, label: "Clear filters" }, { key: FILTER_ACTIONS.name, label: "Save as set…" }] : [];
+  return {
+    sections, actions,
+    items: [
+      ...sections.flatMap((s) => [
+        { kind: /** @type {const} */ ("section"), key: s.key },
+        ...s.options.map((o) => ({ kind: /** @type {const} */ ("option"), key: s.key, value: o.value })),
+      ]),
+      ...actions.map((a) => ({ kind: /** @type {const} */ ("action"), key: a.key })),
+    ],
+  };
+};
+
+// Where the highlight goes once a section opened or its search changed: its first option, else its head.
+/** @param {{ items: AccordionItem[], open: string | null }} params */
+export const getFirstIndex = ({ items, open }) => Math.max(0, items.findIndex((i) => i.kind === "option"), items.findIndex((i) => i.kind === "section" && i.key === open));

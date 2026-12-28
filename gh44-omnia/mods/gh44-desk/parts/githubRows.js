@@ -1,0 +1,209 @@
+// The GitHub panel tab's list: groups by whose move it is, two-line rows with one action each, and
+// what shows in place of a list (loading, a message with its command or button). A click on a row
+// opens the PR's details; its button runs the row's action and nothing else.
+import { div } from "gpui-kit";
+import { v_flex, h_flex } from "gpui-base";
+import { getGithubMessage, getGithubNotes, getMoreText, getShrinkingPart, getTitlePieces } from "../model/githubPanel.js";
+import { clearGithubFilters, refreshGithub, runGithubAction, toggleGithubGroup } from "../io/github.js";
+import { openGithubDetails } from "../io/githubDetailsDialog.js";
+import { button, chevron, hoverLayer, ringLayer, trackHover, isHovered } from "../ui/kit.js";
+import { glyph } from "../ui/glyphs.js";
+import { icon } from "../ui/icons.js";
+
+/** @typedef {import("../ui/kit.js").Ui} Ui */
+/** @typedef {import("../io/github.js").GithubView} GithubView */
+/** @typedef {import("../model/githubList.js").GithubRow} GithubRow */
+/** @typedef {import("../model/githubList.js").GithubPart} GithubPart */
+/** @typedef {import("../model/githubPanel.js").GithubStop} GithubStop */
+/** @typedef {import("./github.js").GithubState} GithubState */
+
+const TITLE_H = 18;
+const LINE_H = 22;
+const LINE_GAP = 3;
+const ICON_GAP = 10;
+// A skill's name can be long: the reason keeps room beside it.
+const ACTION_MAX_W = 132;
+const GROUP_GAP = 12;
+const SKELETON = [0.8, 0.62, 0.74, 0.55, 0.68];
+const SKELETON_LINE = { height: 9, gap: 11, second: 0.45 };
+const SEPARATOR = "·";
+const NBSP = "\u00a0";
+
+/** @param {{ ui: Ui, tone: string | null, fallback: string }} params */
+const toneColor = ({ ui, tone, fallback }) => (tone ? /** @type {Record<string, any>} */ (ui.c)[tone] ?? fallback : fallback);
+
+// A title with its typed words marked. Each piece holds the next in what room it leaves, so the one
+// that reaches the edge ends in … and the rest are gone.
+/** @param {{ ui: Ui, pieces: import("../model/githubPanel.js").TitlePiece[] }} params @returns {any} */
+const titleText = ({ ui, pieces }) => {
+  const [piece, ...rest] = pieces;
+  if (!piece) return div();
+  // GPUI drops a space at a text's edge.
+  const text = rest.length > 0 || piece.isMarked ? piece.text.replace(/^ | $/g, NBSP) : piece.text.replace(/^ /, NBSP);
+  const el = div().max_w_full().truncate().child(text).when(piece.isMarked, (/** @type {any} */ b) => b.bg(ui.c.actionSubtle).rounded(ui.tokens.space.s1));
+  if (rest.length === 0) return el.min_w(0);
+  return h_flex().w_full().min_w(0).overflow_hidden().child(el.flex_none()).child(div().flex_1().min_w(0).overflow_hidden().child(titleText({ ui, pieces: rest })));
+};
+
+/** @param {{ ui: Ui, row: GithubRow }} params */
+const reasonLine = ({ ui, row }) => {
+  const { tokens, c } = ui;
+  const shrinking = getShrinkingPart(row.reason);
+  const isAgent = row.action.kind === "agent" && row.agent !== null;
+  const pieces = row.reason.flatMap((part, i) => {
+    const text = div().text_color(toneColor({ ui, tone: part.tone, fallback: c.textMuted })).child(part.text);
+    const el = i === shrinking ? text.min_w(0).truncate() : text.flex_none().whitespace_nowrap();
+    return i === 0 || isAgent ? [el] : [div().flex_none().child(SEPARATOR), el];
+  });
+  return h_flex().flex_1().min_w(0).h_full().items_center().gap(tokens.space.s2).overflow_hidden().text_size(tokens.type.sm).text_color(c.textMuted)
+    .when(isAgent, (/** @type {any} */ b) => b.gap(tokens.space.s3).child(glyph({ id: `gh-agent-${row.id}`, state: row.agent?.state ?? "idle", tokens, motion: ui.motion, size: tokens.size.iconSm })))
+    .children(pieces);
+};
+
+/** @param {{ gh: GithubState | null, ui: Ui, row: GithubRow, isRowLit: boolean }} params */
+const actionButton = ({ gh, ui, row, isRowLit }) => {
+  const { tokens, c } = ui;
+  const id = `gh-act-${row.id}`;
+  const { kind, label, tip } = row.action;
+  const isStarting = kind === "starting";
+  const isHover = gh?.hoverAct === row.id && !isStarting;
+  const color = isStarting ? c.textSubtle : isHover ? c.onSolid : isRowLit ? c.text : c.textMuted;
+  return h_flex().id(id).flex_none().max_w(ACTION_MAX_W).h(LINE_H).px(tokens.space.s3 + 1).gap(tokens.space.s2 + 1).items_center().rounded(tokens.radius.sm)
+    .bg(isHover ? c.actionSolid : isRowLit ? c.selected : c.surface)
+    .role("button").accessibility_label(tip).tooltip(tip)
+    .text_size(tokens.type.sm).font_weight(500).text_color(color)
+    .when(!isStarting, (/** @type {any} */ b) => b.cursor_pointer())
+    .when(kind === "run", (/** @type {any} */ b) => b.child(icon({ name: "play", size: tokens.size.iconXs, color })))
+    .child(div().min_w(0).truncate().child(label))
+    .when(kind === "open", (/** @type {any} */ b) => b.child(icon({ name: "external", size: tokens.size.iconXs, color })))
+    .on_hover((/** @type {boolean} */ isOn, /** @type {any} */ cx) => {
+      if (!gh) return;
+      gh.hoverAct = isOn ? row.id : gh.hoverAct === row.id ? null : gh.hoverAct;
+      cx.notify();
+    })
+    // The row under it opens the details: neither the press nor the click reaches it.
+    .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => {
+      cx.stop_propagation();
+      if (gh) gh.at = `pr:${row.id}`;
+      runGithubAction({ id: row.id, cx });
+      cx.notify();
+    });
+};
+
+/** @param {{ gh: GithubState | null, ui: Ui, row: GithubRow, words: string[], isAt: boolean }} params */
+const prRow = ({ gh, ui, row, words, isAt }) => {
+  const { tokens, c } = ui;
+  const id = `gh-pr-${row.id}`;
+  const isRowLit = gh?.hoverRow === row.id || isAt;
+  return div().id(id).relative().flex_none().w_full().rounded(tokens.radius.md).cursor_pointer()
+    .role("button").accessibility_label(`#${row.number} ${row.title}`)
+    .child(hoverLayer({ id: `${id}-hover`, ui, isOn: isRowLit, color: c.surface, radius: tokens.radius.md }))
+    .child(ringLayer({ id: `${id}-ring`, ui, isOn: isAt && gh?.isKeyboard === true, radius: tokens.radius.md }))
+    .child(h_flex().relative().w_full().min_w(0).items_start().gap(ICON_GAP).p(tokens.space.s4)
+      .child(div().flex_none().pt(1).child(icon({ name: row.icon, size: tokens.size.iconLg, color: toneColor({ ui, tone: row.tone, fallback: c.textSubtle }) })))
+      .child(v_flex().flex_1().min_w(0).gap(LINE_GAP)
+        .child(h_flex().w_full().min_w(0).h(TITLE_H).items_center().gap(ICON_GAP)
+          .child(div().flex_1().min_w(0).text_size(tokens.type.base).font_weight(500).text_color(c.text).child(titleText({ ui, pieces: getTitlePieces({ title: row.title, words }) })))
+          .child(div().flex_none().font_family(ui.mono).text_size(tokens.type.xs).text_color(c.textSubtle).child(`#${row.number}`)))
+        .child(h_flex().w_full().min_w(0).h(LINE_H).items_center().gap(tokens.space.s4)
+          .child(reasonLine({ ui, row }))
+          .child(actionButton({ gh, ui, row, isRowLit })))))
+    .on_hover((/** @type {boolean} */ isOn, /** @type {any} */ cx) => {
+      if (!gh) return;
+      gh.hoverRow = isOn ? row.id : gh.hoverRow === row.id ? null : gh.hoverRow;
+      cx.notify();
+    })
+    .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => {
+      if (gh) gh.at = `pr:${row.id}`;
+      openGithubDetails({ pr: row.pr });
+      cx.notify();
+    });
+};
+
+/** @param {{ gh: GithubState | null, ui: Ui, group: import("../model/githubList.js").GithubGroup, isFirst: boolean, isAt: boolean }} params */
+const groupHead = ({ gh, ui, group, isFirst, isAt }) => {
+  const { tokens, c } = ui;
+  const id = `gh-group-${group.id}`;
+  const radius = tokens.radius.sm;
+  const isOpen = !group.isFolded;
+  const head = trackHover(div().id(id).relative().w_full().h(tokens.size.rowH).rounded(radius).cursor_pointer()
+    .role("button").accessibility_label(`${group.label}, ${group.count}, ${isOpen ? "open" : "folded"}`)
+    .child(hoverLayer({ id: `${id}-hover`, ui, isOn: isAt || isHovered({ ui, id }), color: c.hover, radius }))
+    .child(ringLayer({ id: `${id}-ring`, ui, isOn: isAt && gh?.isKeyboard === true, radius }))
+    .child(h_flex().relative().size_full().items_center().gap(tokens.space.s3).pl(ICON_GAP).pr(tokens.space.s3)
+      // The label starts where the rows' titles do.
+      .child(div().flex_none().pr(tokens.space.s3).child(chevron({ id: `${id}-chevron`, ui, isOpen })))
+      .child(div().min_w(0).truncate().text_size(tokens.type.base).font_weight(600).text_color(c.text).child(group.label))
+      .child(div().flex_none().font_family(ui.mono).text_size(tokens.type.xs).text_color(c.textSubtle).child(String(group.count))))
+    .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => {
+      if (gh) gh.at = `group:${group.id}`;
+      toggleGithubGroup(group.id);
+      cx.notify();
+    }), { ui, id });
+  return div().flex_none().w_full().when(!isFirst, (/** @type {any} */ el) => el.pt(GROUP_GAP)).child(head);
+};
+
+/** @param {{ ui: Ui }} params */
+const skeleton = ({ ui }) => {
+  const { tokens, c } = ui;
+  const line = (/** @type {number} */ width) => div().h(SKELETON_LINE.height).w(`${width * 100}%`).rounded(tokens.radius.sm).bg(c.surface);
+  return v_flex().id("gh-loading").w_full().accessibility_label("Loading pull requests").children(SKELETON.map((width) => v_flex().w_full().gap(SKELETON_LINE.gap)
+    .pl(tokens.space.s4 + tokens.size.iconLg + ICON_GAP).pr(tokens.space.s4).pt(ICON_GAP).pb(tokens.space.s6 - tokens.space.s1)
+    .child(line(width)).child(line(SKELETON_LINE.second))));
+};
+
+/** @param {{ gh: GithubState | null, ui: Ui, message: import("../model/githubPanel.js").GithubMessage }} params */
+const messageBox = ({ gh, ui, message }) => {
+  const { tokens, c } = ui;
+  const { title, text, command, action } = message;
+  return v_flex().id("gh-message").w_full().px(tokens.space.s7).py(tokens.size.headH).items_center().gap(tokens.space.s2)
+    .child(div().w_full().text_center().text_size(tokens.type.md).font_weight(600).text_color(c.text).child(title))
+    .child(div().w_full().text_center().text_size(tokens.type.base).text_color(c.textMuted).child(text))
+    .when(command !== null, (/** @type {any} */ el) => el.child(div().w_full().mt(tokens.space.s4).p(tokens.space.s4).rounded(tokens.radius.md).bg(c.surface)
+      .text_center().font_family(ui.mono).text_size(tokens.type.xs).text_color(c.text).child(command ?? "")))
+    .when(action !== null, (/** @type {any} */ el) => el.child(div().mt(tokens.space.s5).child(button({
+      id: "gh-message-act", ui, label: action === "retry" ? "Try again" : "Clear filters",
+      onClick: (cx) => {
+        if (action === "retry") refreshGithub();
+        else {
+          gh?.search.set_value("");
+          clearGithubFilters();
+        }
+        cx.notify();
+      },
+    }))));
+};
+
+/** @param {{ ui: Ui, note: import("../model/githubPanel.js").GithubNote }} params */
+const noteLine = ({ ui, note }) => {
+  const { tokens, c } = ui;
+  return h_flex().id(`gh-note-${note.id}`).flex_none().w_full().mb(tokens.space.s4).py(tokens.space.s3).pl(tokens.space.s4).pr(tokens.space.s3).gap(tokens.space.s4).items_center()
+    .rounded(tokens.radius.md).bg(c.surface).text_size(tokens.type.sm).text_color(c.textMuted)
+    .child(div().flex_1().min_w(0).child(note.text))
+    .when(note.action === "retry", (/** @type {any} */ el) => el.child(button({
+      id: `gh-note-${note.id}-act`, ui, label: "Try again", size: "sm", variant: "ghost", onClick: (cx) => {
+        refreshGithub();
+        cx.notify();
+      },
+    })));
+};
+
+// The list's direct children before its first stop, for scroll_to_item.
+/** @param {GithubView} view */
+export const countGithubNotes = (view) => getGithubNotes(view).length;
+
+/** @param {{ gh: GithubState | null, ui: Ui, view: GithubView, stops: GithubStop[], at: string | null }} params at: the stop with the keyboard. */
+export const githubList = ({ gh, ui, view, stops, at }) => {
+  const { tokens, c } = ui;
+  const message = getGithubMessage(view);
+  const more = getMoreText(view);
+  const list = v_flex().id("gh-list").flex_1().min_h(0).w_full().p(tokens.space.s4).overflow_y_scroll().when(gh !== null, (/** @type {any} */ el) => el.track_scroll(gh?.scroll))
+    .children(getGithubNotes(view).map((note) => noteLine({ ui, note })));
+  if (view.status === "loading") return list.child(skeleton({ ui }));
+  if (message) return list.child(messageBox({ gh, ui, message }));
+  return list
+    .children(stops.map((stop, i) => (stop.kind === "group"
+      ? groupHead({ gh, ui, group: stop.group, isFirst: i === 0, isAt: at === stop.key })
+      : prRow({ gh, ui, row: stop.row, words: view.markedWords, isAt: at === stop.key }))))
+    .when(more !== null, (/** @type {any} */ el) => el.child(div().flex_none().w_full().px(tokens.space.s4).pt(tokens.space.s5).pb(tokens.space.s3).text_size(tokens.type.sm).text_color(c.textSubtle).child(more ?? "")));
+};

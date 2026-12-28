@@ -7,8 +7,10 @@
 // count after it while folded (the New agent box's repo menu). Its rows step in under its name, and in a menu with
 // folders so do every titled group's (Pinned), so all icons line up.
 // The New picker (parts/newPicker.js) adds onTab (tab, and a button on the lit row) and a footer line.
-// Presentational: parts/newWork.js and parts/newPicker.js own the state (the highlight, the search
-// and scroll handles) and pass the handlers.
+// The GitHub tab (parts/githubMenus.js) adds checkboxes, avatars and a × per row, and accordionMenu:
+// sections that open one at a time, over a row of buttons.
+// Presentational: the parts own the state (the highlight, the search and scroll handles) and pass
+// the handlers.
 import { div } from "gpui-kit";
 import { v_flex, h_flex, Input } from "gpui-base";
 import { hoverLayer, trackHover, isHovered } from "../ui/kit.js";
@@ -16,7 +18,9 @@ import { icon } from "../ui/icons.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
 /** @typedef {import("../model/newWork.js").NwGroup} NwGroup */
-/** @typedef {import("../model/newWork.js").NwOption} NwOption */
+// isChecked: a list of several, with a checkbox before the row in place of the check after it.
+// avatar: the letter on a person's disc. isRemovable: a × at the row's end (onRemove).
+/** @typedef {import("../model/newWork.js").NwOption & { isChecked?: boolean, avatar?: string, isRemovable?: boolean }} NwOption */
 
 export const MENU_CONTEXT = "DeskNwMenu";
 // A menu of lists side by side (columnsMenu): ← → go to the other list.
@@ -26,6 +30,11 @@ const MENU_ROWS = 9;
 const TITLE_H = 24;
 // The pin button: a square a little smaller than the row.
 const PIN_BOX = 22;
+// A checkbox, its line and its check; a person's disc and the letter on it.
+const CHECK_BOX = { size: 14, radius: 3, line: 1.5, check: 10 };
+const AVATAR = { size: 16, type: 9 };
+// Options an open section of accordionMenu shows before they scroll.
+const SECTION_ROWS = 8;
 
 const MENU_ACTIONS = [
   { keystroke: "up", action: "nw-menu-prev" },
@@ -103,6 +112,42 @@ const tabButton = ({ id, ui, label, onClick }) => {
     .child(label);
 };
 
+/** @param {{ ui: Ui, isChecked: boolean }} params */
+const checkBox = ({ ui, isChecked }) => {
+  const { c } = ui;
+  return div().flex_none().size(CHECK_BOX.size).flex().items_center().justify_center().rounded(CHECK_BOX.radius)
+    .border(CHECK_BOX.line).border_color(isChecked ? c.actionSolid : c.textSubtle)
+    .when(isChecked, (/** @type {any} */ b) => b.bg(c.actionSolid).child(icon({ name: "check", size: CHECK_BOX.check, color: c.onSolid })));
+};
+
+/** @param {{ ui: Ui, letter: string }} params */
+const avatarDisc = ({ ui, letter }) => div().flex_none().size(AVATAR.size).rounded(AVATAR.size / 2).flex().items_center().justify_center()
+  .bg(ui.c.border).text_size(AVATAR.type).font_weight(600).text_color(ui.c.text).child(letter);
+
+// A removable row's ×; no hover of its own, as the pin.
+/** @param {{ id: string, ui: Ui, label: string, isRowLit: boolean, onClick: (cx: any) => void }} params */
+const removeButton = ({ id, ui, label, isRowLit, onClick }) => div().id(id).flex_none().size(PIN_BOX).flex().items_center().justify_center().cursor_pointer()
+  .role("button").accessibility_label(label).tooltip(label)
+  .child(icon({ name: "x", size: ui.tokens.size.iconSm, color: isRowLit ? ui.c.textMuted : ui.c.textSubtle }))
+  .on_mouse_down("left", (/** @type {any} */ _e, /** @type {any} */ cx) => cx.stop_propagation())
+  .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => {
+    cx.stop_propagation();
+    onClick(cx);
+  });
+
+/** @param {{ id: string, ui: Ui, search: any, placeholder: string }} params */
+const searchBox = ({ id, ui, search, placeholder }) => {
+  const { tokens, c } = ui;
+  return h_flex().id(id).relative().flex_none().h(tokens.size.ctlH).mb(tokens.space.s2).px(tokens.space.s4).gap(tokens.space.s3).items_center()
+    .rounded(tokens.radius.md).bg(c.island).border(1).border_color(c.fieldFocus)
+    .child(icon({ name: "search", size: tokens.size.iconSm, color: c.textSubtle }))
+    .child(div().relative().flex_1().min_w(0)
+      .when(search.value() === "", (/** @type {any} */ b) => b.child(div().absolute().top(0).left(0).text_size(tokens.type.sm).text_color(c.textSubtle).whitespace_nowrap().child(placeholder)))
+      .child(Input.new(search).w_full().text_size(tokens.type.sm).text_color(c.text)));
+};
+
+const GOLD_ICONS = ["crown", "star"];
+
 // A group's title; a folder's folds on a click (chevron, and its count while folded).
 /** @param {{ id: string, ui: Ui, item: MenuTitle, onFold: ((fold: string, cx: any) => void) | null }} params */
 const titleRow = ({ id, ui, item, onFold }) => {
@@ -126,12 +171,13 @@ const titleRow = ({ id, ui, item, onFold }) => {
  *   emptyText: string, focus: any, scroll: any, width: number, onMove: (step: number, cx: any) => void, onPick: (value: string, cx: any) => void,
  *   onClose: (cx: any) => void, onMouseDownOut: (cx: any) => void, onPin?: ((repo: string, cx: any) => void) | null, pinCopy?: { pin: string, unpin: string },
  *   onFold?: ((fold: string, cx: any) => void) | null,
- *   onTab?: ((value: string, cx: any) => void) | null, tabAction?: { label: string, isShown: (value: string) => boolean } | null, maxRows?: number, footer?: string }} params
+ *   onTab?: ((value: string, cx: any) => void) | null, tabAction?: { label: string, isShown: (value: string) => boolean } | null, maxRows?: number, footer?: string,
+ *   hasIconColumn?: boolean, onRemove?: ((value: string, cx: any) => void) | null, removeTip?: string }} params hasIconColumn false: a row without an icon keeps no room for one.
  */
 export const selectMenu = ({
   id, ui, groups, value, index, search, searchPlaceholder = "", emptyText, focus, scroll, width, onMove, onPick, onClose, onMouseDownOut,
   onPin = null, pinCopy = { pin: "Pin", unpin: "Unpin" }, onFold = null,
-  onTab = null, tabAction = null, maxRows = MENU_ROWS, footer = "",
+  onTab = null, tabAction = null, maxRows = MENU_ROWS, footer = "", hasIconColumn = true, onRemove = null, removeTip = "Delete",
 }) => {
   const { tokens, c } = ui;
   const { items, options } = getMenuItems(groups);
@@ -147,28 +193,24 @@ export const selectMenu = ({
       .child(h_flex().relative().size_full().min_w(0).items_center().gap(tokens.space.s4).px(tokens.space.s4).text_size(tokens.type.sm)
         // Past the chevron of a folder's title.
         .when(isInset, (/** @type {any} */ b) => b.pl(tokens.space.s4 + tokens.size.iconXs + tokens.space.s2))
-        .child(div().flex_none().size(tokens.size.icon)
-          .when(Boolean(option.icon), (/** @type {any} */ b) => b.child(icon({ name: option.icon ?? "folder", size: tokens.size.icon, color: option.icon === "crown" ? c.crown : c.textMuted }))))
+        .when(option.isChecked !== undefined, (/** @type {any} */ b) => b.child(checkBox({ ui, isChecked: option.isChecked === true })))
+        .when(option.avatar !== undefined, (/** @type {any} */ b) => b.child(avatarDisc({ ui, letter: option.avatar ?? "" })))
+        .when(hasIconColumn || Boolean(option.icon), (/** @type {any} */ b) => b.child(div().flex_none().size(tokens.size.icon)
+          .when(Boolean(option.icon), (/** @type {any} */ x) => x.child(icon({ name: option.icon ?? "folder", size: tokens.size.icon, color: GOLD_ICONS.includes(option.icon ?? "") ? c.crown : c.textMuted })))))
         .child(div().flex_1().min_w(0).truncate().text_color(c.text).when(isChosen, (/** @type {any} */ b) => b.font_weight(600)).child(option.label))
         .when(Boolean(option.hint), (/** @type {any} */ b) => b.child(div().flex_none().max_w(120).truncate().text_size(tokens.type.xs).text_color(c.textSubtle).child(option.hint ?? "")))
         .when(isLit && Boolean(onTab && tabAction?.isShown(option.value)), (/** @type {any} */ b) => b.child(tabButton({
           id: `${rowId}-tab`, ui, label: tabAction?.label ?? "", onClick: (cx) => onTab?.(option.value, cx),
         })))
         .when(Boolean(option.pin && onPin), (/** @type {any} */ b) => b.child(pinButton({ id: `${rowId}-pin`, ui, repo: option.pin ?? "", isPinned: Boolean(option.isPinned), isRowLit: isLit, onPin, pinCopy })))
-        .child(div().flex_none().size(tokens.size.icon)
-          .when(isChosen, (/** @type {any} */ b) => b.child(icon({ name: "check", size: tokens.size.icon, color: c.action })))))
+        .when(option.isChecked === undefined, (/** @type {any} */ b) => b.child(div().flex_none().size(tokens.size.icon)
+          .when(isChosen, (/** @type {any} */ x) => x.child(icon({ name: "check", size: tokens.size.icon, color: c.action })))))
+        .when(Boolean(option.isRemovable && onRemove), (/** @type {any} */ b) => b.child(removeButton({ id: `${rowId}-remove`, ui, label: `${removeTip} ${option.label}`, isRowLit: isLit, onClick: (cx) => onRemove?.(option.value, cx) }))))
       .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => onPick(option.value, cx)), { ui, id: rowId });
   });
   const titles = items.length - options.length;
   const listH = Math.min(options.length * tokens.size.rowH + titles * TITLE_H, maxRows * tokens.size.rowH + 2 * TITLE_H);
-  const searchField = search
-    ? h_flex().id(`${id}-search`).relative().flex_none().h(tokens.size.ctlH).mb(tokens.space.s2).px(tokens.space.s4).gap(tokens.space.s3).items_center()
-      .rounded(tokens.radius.md).bg(c.island).border(1).border_color(c.fieldFocus)
-      .child(icon({ name: "search", size: tokens.size.iconSm, color: c.textSubtle }))
-      .child(div().relative().flex_1().min_w(0)
-        .when(search.value() === "", (/** @type {any} */ b) => b.child(div().absolute().top(0).left(0).text_size(tokens.type.sm).text_color(c.textSubtle).whitespace_nowrap().child(searchPlaceholder)))
-        .child(Input.new(search).w_full().text_size(tokens.type.sm).text_color(c.text)))
-    : null;
+  const searchField = search ? searchBox({ id: `${id}-search`, ui, search, placeholder: searchPlaceholder }) : null;
   return v_flex().id(id).mt(tokens.space.s2).w(width).p(tokens.space.s2)
     .bg(c.surface).border(1).border_color(c.border).rounded(tokens.radius.lg).shadow_lg()
     .key_context(MENU_CONTEXT).track_focus(focus)
@@ -235,4 +277,87 @@ export const columnsMenu = ({ id, ui, columns, column, index, focus, width, foot
     .child(h_flex().w_full().items_stretch().children(lists))
     .child(h_flex().flex_none().h(tokens.size.rowH).px(tokens.space.s5).items_center().border_t(1).border_color(c.border)
       .text_size(tokens.type.xs).text_color(c.textSubtle).whitespace_nowrap().child(footer));
+};
+
+/** @typedef {{ kind: "section", key: string } | { kind: "option", key: string, value: string } | { kind: "action", key: string }} AccordionItem */
+/** @typedef {{ key: string, title: string, count: number, isOpen: boolean, options: NwOption[], value: string | null, hasSearch: boolean }} AccordionSection */
+/**
+ * Sections that open one at a time, each with its options (checkboxes, or a check on the chosen one),
+ * its search when long, and how many are picked; then a row of buttons, or a field to name something
+ * in. index: the highlight, over items (every section, the open one's options, the buttons, in order).
+ * @param {{ id: string, ui: Ui, sections: AccordionSection[], actions: { key: string, label: string }[], items: AccordionItem[], index: number,
+ *   note: string, emptyText: string, search: any, searchPlaceholder: string, naming: { input: any, placeholder: string } | null, focus: any, scroll: any, width: number,
+ *   onMove: (step: number, cx: any) => void, onPick: (item: AccordionItem, cx: any) => void, onEnter: (cx: any) => void, onTab: (cx: any) => void,
+ *   onClose: (cx: any) => void, onMouseDownOut: (cx: any) => void }} params note: the last row's text when there is no button.
+ */
+export const accordionMenu = ({
+  id, ui, sections, actions, items, index, note, emptyText, search, searchPlaceholder, naming, focus, scroll, width,
+  onMove, onPick, onEnter, onTab, onClose, onMouseDownOut,
+}) => {
+  const { tokens, c } = ui;
+  const { rowH } = tokens.size;
+  const lit = items[index] ?? null;
+  /** @param {AccordionItem} item */
+  const isSame = (item) => lit?.kind === item.kind && lit.key === item.key && (item.kind !== "option" || (lit.kind === "option" && lit.value === item.value));
+  // One row of any kind: the hover and highlight look of selectMenu's rows.
+  /** @param {{ item: AccordionItem, rowId: string, children: any[] }} params */
+  const menuRow = ({ item, rowId, children }) => trackHover(div().id(rowId).relative().flex_none().h(rowH).w_full().rounded(tokens.radius.sm).cursor_pointer()
+    .child(hoverLayer({ id: `${rowId}-hover`, ui, isOn: (naming === null && isSame(item)) || isHovered({ ui, id: rowId }), color: c.hover, radius: tokens.radius.sm }))
+    .child(h_flex().relative().size_full().min_w(0).items_center().gap(tokens.space.s4).px(tokens.space.s4).text_size(tokens.type.sm).children(children))
+    .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => onPick(item, cx)), { ui, id: rowId });
+  /** @param {AccordionSection} section */
+  const sectionHead = (section) => menuRow({
+    item: { kind: "section", key: section.key }, rowId: `${id}-${section.key}`,
+    children: [
+      div().flex_none().text_color(section.count > 0 || section.isOpen ? c.text : c.textMuted).when(section.isOpen, (/** @type {any} */ b) => b.font_weight(600)).child(section.title),
+      div().flex_1().min_w(0).font_family(ui.mono).text_size(tokens.type.xs).text_color(c.textSubtle).child(section.count > 0 ? String(section.count) : ""),
+      icon({ name: section.isOpen ? "down" : "right", size: tokens.size.iconSm, color: c.textSubtle }),
+    ],
+  });
+  /** @param {AccordionSection} section */
+  const sectionBody = (section) => v_flex().id(`${id}-${section.key}-body`).flex_none().pl(tokens.space.s4).pt(tokens.space.s1).pb(tokens.space.s3)
+    .when(section.hasSearch, (/** @type {any} */ el) => el.child(searchBox({ id: `${id}-search`, ui, search, placeholder: searchPlaceholder })))
+    .child(section.options.length === 0
+      ? div().h(rowH).px(tokens.space.s4).flex().items_center().text_size(tokens.type.sm).text_color(c.textMuted).child(emptyText)
+      : v_flex().id(`${id}-${section.key}-list`).h(Math.min(section.options.length, SECTION_ROWS) * rowH).overflow_y_scroll().track_scroll(scroll)
+        .children(section.options.map((option, n) => menuRow({
+          item: { kind: "option", key: section.key, value: option.value }, rowId: `${id}-${section.key}-${n}`,
+          children: [
+            ...(option.isChecked === undefined ? [] : [checkBox({ ui, isChecked: option.isChecked })]),
+            ...(option.avatar === undefined ? [] : [avatarDisc({ ui, letter: option.avatar })]),
+            div().flex_1().min_w(0).truncate().text_color(c.text).when(option.value === section.value, (/** @type {any} */ b) => b.font_weight(600)).child(option.label),
+            ...(option.value === section.value ? [icon({ name: "check", size: tokens.size.icon, color: c.action })] : []),
+          ],
+        }))));
+  /** @param {{ key: string, label: string }} action */
+  const actionButton = ({ key, label }) => {
+    const buttonId = `${id}-do-${key}`;
+    const isLit = (naming === null && isSame({ kind: "action", key })) || isHovered({ ui, id: buttonId });
+    return trackHover(div().id(buttonId).relative().flex_none().h(tokens.size.ctlHSm).rounded(tokens.radius.sm).cursor_pointer()
+      .child(hoverLayer({ id: `${buttonId}-hover`, ui, isOn: isLit, color: c.selected, radius: tokens.radius.sm }))
+      .child(h_flex().relative().h_full().px(tokens.space.s4).items_center().text_size(tokens.type.sm).font_weight(500).text_color(c.text).whitespace_nowrap().child(label))
+      .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => onPick({ kind: "action", key }, cx)), { ui, id: buttonId });
+  };
+  const foot = h_flex().flex_none().h(tokens.size.ctlH + tokens.space.s3).pt(tokens.space.s2).mt(tokens.space.s2).items_center().justify_between().gap(tokens.space.s2)
+    .border_t(1).border_color(c.border);
+  const on = (/** @type {(cx: any) => void} */ run) => (/** @type {any} */ _e, /** @type {any} */ cx) => run(cx);
+  return v_flex().id(id).mt(tokens.space.s2).w(width).p(tokens.space.s2)
+    .bg(c.surface).border(1).border_color(c.border).rounded(tokens.radius.lg).shadow_lg()
+    .key_context(MENU_CONTEXT).track_focus(focus)
+    .on_action("nw-menu-prev", on((cx) => onMove(-1, cx)))
+    .on_action("nw-menu-next", on((cx) => onMove(1, cx)))
+    .on_action("nw-menu-pick", on(onEnter))
+    .on_action("nw-menu-tab", on(onTab))
+    .on_action("nw-menu-close", on(onClose))
+    .on_mouse_down_out(on(onMouseDownOut))
+    .children(sections.flatMap((section) => (section.isOpen ? [sectionHead(section), sectionBody(section)] : [sectionHead(section)])))
+    .child(naming
+      ? foot.child(h_flex().flex_1().min_w(0).h(tokens.size.ctlH).px(tokens.space.s4).items_center().rounded(tokens.radius.md).bg(c.island).border(1).border_color(c.fieldFocus)
+        .child(div().relative().flex_1().min_w(0)
+          .when(naming.input.value() === "", (/** @type {any} */ b) => b.child(div().absolute().top(0).left(0).text_size(tokens.type.sm).text_color(c.textSubtle).whitespace_nowrap().child(naming.placeholder)))
+          .child(Input.new(naming.input).w_full().text_size(tokens.type.sm).text_color(c.text))))
+        .children(actions.map(actionButton))
+      : actions.length === 0
+        ? foot.px(tokens.space.s4).text_size(tokens.type.xs).text_color(c.textSubtle).child(note)
+        : foot.children(actions.map(actionButton)));
 };

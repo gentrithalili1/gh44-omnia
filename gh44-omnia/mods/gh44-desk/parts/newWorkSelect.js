@@ -11,10 +11,10 @@
 // of several (PickStrip), and accordionMenu: sections that open one at a time, over a row of buttons.
 // Presentational: the parts own the state (the highlight, the search and scroll handles) and pass
 // the handlers.
-import { div } from "gpui-kit";
+import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Input } from "gpui-base";
 import { checkboxMark, hoverLayer, trackHover, isHovered, radioMark } from "../ui/kit.js";
-import { icon } from "../ui/icons.js";
+import { icon, iconPath } from "../ui/icons.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
 /** @typedef {import("../model/newWork.js").NwGroup} NwGroup */
@@ -30,8 +30,8 @@ const COLUMNS_CONTEXT = "DeskNwColumns";
 // Rows the list shows before it scrolls; a group title's height.
 const MENU_ROWS = 9;
 const TITLE_H = 24;
-// The pin button: a square a little smaller than the row.
-const PIN_BOX = 22;
+// A row's button (pin, pencil, ×): a square as the view menu's pen (parts/menu.js TRAIL_BOX).
+const ROW_BUTTON = 20;
 // A person's disc and the letter on it.
 const AVATAR = { size: 16, type: 9 };
 // Options an open section of accordionMenu shows before they scroll.
@@ -89,20 +89,35 @@ export const getMenuItems = (groups) => {
 /** @param {{ groups: NwGroup[], n: number }} params */
 export const getMenuChild = ({ groups, n }) => getMenuItems(groups).items.findIndex((i) => i.kind === "option" && i.n === n);
 
-// A row's pin: the accent while pinned, else shown on the lit row only. No hover of its own: the
-// row keeps the one hover (ui.pointer), so the row stays lit under it.
-/** @param {{ id: string, ui: Ui, repo: string, isPinned: boolean, isRowLit: boolean, onPin: any, pinCopy: { pin: string, unpin: string } }} params */
-const pinButton = ({ id, ui, repo, isPinned, isRowLit, onPin, pinCopy }) => {
+// A small button at a row's end, drawn as the view menu's pen (parts/menu.js trailButton). color null:
+// its icon is not shown, but it can still be pressed.
+/** @param {{ id: string, ui: Ui, iconName: string, color: string | null, tip: string, label?: string, onClick: (cx: any) => void }} params label: what VoiceOver says, else the tip. */
+const rowButton = ({ id, ui, iconName, color, tip, label = tip, onClick }) => {
   const { tokens, c } = ui;
-  const color = isPinned ? c.action : isRowLit ? c.textMuted : null;
-  return div().id(id).relative().flex_none().size(PIN_BOX).flex().items_center().justify_center().rounded(tokens.radius.sm).cursor_pointer()
-    .tooltip(isPinned ? pinCopy.unpin : pinCopy.pin)
-    .when(color !== null, (/** @type {any} */ b) => b.child(icon({ name: "pin", size: tokens.size.iconSm, color: color ?? c.textMuted })))
+  return div().id(id).flex_none().size(ROW_BUTTON).flex().items_center().justify_center().rounded(tokens.radius.sm).cursor_pointer()
+    .text_color(color ?? c.textMuted).hover((/** @type {any} */ s) => s.bg(c.border).when(color !== c.action, (/** @type {any} */ x) => x.text_color(c.text)))
+    .role("button").accessibility_label(label).tooltip(tip)
     .on_mouse_down("left", (/** @type {any} */ _e, /** @type {any} */ cx) => cx.stop_propagation())
     .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => {
       cx.stop_propagation();
-      onPin(repo, cx);
-    });
+      onClick(cx);
+    })
+    .when(color !== null, (/** @type {any} */ b) => b.child(svg(iconPath(iconName)).size(tokens.size.iconSm)));
+};
+
+// The buttons of a row: the pin (the accent while pinned, else on the lit row only), a saved row's pencil and ×.
+/** @param {{ id: string, ui: Ui, option: NwOption, isRowLit: boolean, pinCopy: { pin: string, unpin: string }, removeTip: string, onPin: any, onRename: ((value: string, cx: any) => void) | null, onRemove: ((value: string, cx: any) => void) | null }} params */
+const rowButtons = ({ id, ui, option, isRowLit, pinCopy, removeTip, onPin, onRename, onRemove }) => {
+  const { c } = ui;
+  const buttons = [
+    ...(option.pin && onPin ? [rowButton({
+      id: `${id}-pin`, ui, iconName: "pin", color: option.isPinned ? c.action : isRowLit ? c.textMuted : null, tip: option.isPinned ? pinCopy.unpin : pinCopy.pin,
+      onClick: (cx) => onPin(option.pin, cx),
+    })] : []),
+    ...(option.isRenamable && onRename ? [rowButton({ id: `${id}-edit`, ui, iconName: "pencil", color: c.textMuted, tip: "Rename", label: `Rename ${option.label}`, onClick: (cx) => onRename(option.value, cx) })] : []),
+    ...(option.isRemovable && onRemove ? [rowButton({ id: `${id}-remove`, ui, iconName: "x", color: c.textMuted, tip: removeTip, label: `${removeTip} ${option.label}`, onClick: (cx) => onRemove(option.value, cx) })] : []),
+  ];
+  return buttons.length === 0 ? [] : [h_flex().flex_none().items_center().gap(ui.tokens.space.s1).children(buttons)];
 };
 
 // The lit row's second action (tab's), as a small text button; no hover of its own, as the pin.
@@ -159,17 +174,6 @@ const pickStrip = ({ id, ui, strip }) => {
 /** @param {{ ui: Ui, letter: string }} params */
 const avatarDisc = ({ ui, letter }) => div().flex_none().size(AVATAR.size).rounded(AVATAR.size / 2).flex().items_center().justify_center()
   .bg(ui.c.border).text_size(AVATAR.type).font_weight(600).text_color(ui.c.text).child(letter);
-
-// A saved row's pencil or ×; no hover of its own, as the pin.
-/** @param {{ id: string, ui: Ui, iconName: string, label: string, isRowLit: boolean, onClick: (cx: any) => void }} params */
-const rowButton = ({ id, ui, iconName, label, isRowLit, onClick }) => div().id(id).flex_none().size(PIN_BOX).flex().items_center().justify_center().cursor_pointer()
-  .role("button").accessibility_label(label).tooltip(label)
-  .child(icon({ name: iconName, size: ui.tokens.size.iconSm, color: isRowLit ? ui.c.textMuted : ui.c.textSubtle }))
-  .on_mouse_down("left", (/** @type {any} */ _e, /** @type {any} */ cx) => cx.stop_propagation())
-  .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => {
-    cx.stop_propagation();
-    onClick(cx);
-  });
 
 /** @typedef {{ value: string, input: any, error: string | null }} RowRename */
 // A row while its name is edited in place, over why the name was refused.
@@ -251,9 +255,7 @@ export const selectMenu = ({
         .when(isLit && Boolean(onTab && tabAction?.isShown(option.value)), (/** @type {any} */ b) => b.child(tabButton({
           id: `${rowId}-tab`, ui, label: tabAction?.label ?? "", onClick: (cx) => onTab?.(option.value, cx),
         })))
-        .when(Boolean(option.pin && onPin), (/** @type {any} */ b) => b.child(pinButton({ id: `${rowId}-pin`, ui, repo: option.pin ?? "", isPinned: Boolean(option.isPinned), isRowLit: isLit, onPin, pinCopy })))
-        .when(Boolean(option.isRenamable && onRename), (/** @type {any} */ b) => b.child(rowButton({ id: `${rowId}-edit`, ui, iconName: "pencil", label: `Rename ${option.label}`, isRowLit: isLit, onClick: (cx) => onRename?.(option.value, cx) })))
-        .when(Boolean(option.isRemovable && onRemove), (/** @type {any} */ b) => b.child(rowButton({ id: `${rowId}-remove`, ui, iconName: "x", label: `${removeTip} ${option.label}`, isRowLit: isLit, onClick: (cx) => onRemove?.(option.value, cx) }))))
+        .children(rowButtons({ id: rowId, ui, option, isRowLit: isLit, pinCopy, removeTip, onPin, onRename, onRemove })))
       .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => onPick(option.value, cx)), { ui, id: rowId });
   });
   const titles = items.length - options.length;

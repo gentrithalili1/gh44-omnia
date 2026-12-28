@@ -71,7 +71,7 @@ const isOnIt = (agent) => agent !== null && agent.state !== "done";
 
 // Whose move a PR is. An approved PR whose checks still run waits, as in the old GitHub tab.
 /** @param {{ pr: GithubPr, login: string | null, teams: string[], agent: GithubAgent | null }} params @returns {GithubGroupId} */
-export const getGithubGroupId = ({ pr, login, teams, agent }) => {
+const getGithubGroupId = ({ pr, login, teams, agent }) => {
   if (isOnIt(agent)) return "agent";
   if (pr.isDraft) return "draft";
   const typeId = getGithubTypeId({ pr, login });
@@ -133,7 +133,7 @@ const getTypeReason = ({ pr, login, typeId }) => {
 
 // The newest reply to me: a replied PR opens there, not at its top.
 /** @param {{ pr: GithubPr, login: string | null, typeId: GithubTypeId }} params */
-export const getOpenUrl = ({ pr, login, typeId }) => {
+const getOpenUrl = ({ pr, login, typeId }) => {
   if (typeId !== "othersReplied") return pr.url;
   const replies = getReplies({ pr, login }).flatMap((t) => (t.last ? [t.last] : []));
   return replies.sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]?.url || pr.url;
@@ -184,10 +184,10 @@ export const PR_LABEL = "link.pr";
 const AGENT_RANK = ["needs", "blocked", "done", "working", "quiet", "idle"];
 
 // The agent on a PR: labelled with it, or on its branch in a worktree of the PR's repo. One in the main
-// checkout works on whatever it was asked, so its branch says nothing. worktreeOf: the repo its folder is
+// checkout works on whatever it was asked, so its branch says nothing; nor does a fork's branch name, often main. worktreeOf: the repo its folder is
 // a linked worktree of, else null.
 /**
- * @param {{ pr: Pick<GithubPr, "url" | "branch">, repo: string,
+ * @param {{ pr: Pick<GithubPr, "url" | "branch" | "isFork">, repo: string,
  *   members: { id: string, name: string, state: string, since: number | null, space: string | null, branch: string | null, worktreeOf: string | null, labels: Record<string, string> }[] }} params
  * @returns {GithubAgent | null}
  */
@@ -197,7 +197,7 @@ export const getPrAgent = ({ pr, repo, members }) => {
     const linked = m.labels[PR_LABEL];
     // An agent linked to another PR works on that one, whatever branch its folder is on.
     if (linked && linked !== "none") return linked.replace(/\/+$/, "").toLowerCase() === pr.url.toLowerCase();
-    return Boolean(pr.branch) && m.branch === pr.branch && m.worktreeOf === repo;
+    return !pr.isFork && Boolean(pr.branch) && m.branch === pr.branch && m.worktreeOf === repo;
   };
   const [first] = members.filter(isOnPr).sort((a, b) => AGENT_RANK.indexOf(a.state) - AGENT_RANK.indexOf(b.state));
   return first ? { id: first.id, name: first.name, state: first.state, since: first.since, space: first.space } : null;

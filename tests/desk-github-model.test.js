@@ -13,7 +13,7 @@ import {
 } from "../gh44-omnia/mods/gh44-desk/model/githubFilters.js";
 import { getAgentDetails, getStatusDetails } from "../gh44-omnia/mods/gh44-desk/model/githubDetails.js";
 import { getBranchCheckout, getBranchProblem, getForkUrl, getGitFolder, getGithubRepos, getPlaceKey, getRepoOptions, getShownRepo, getStartedText, isRemoteOf, toShownRepo } from "../gh44-omnia/mods/gh44-desk/model/githubRepos.js";
-import { getGithubFailure, getNeedsQuery, getRetryMs, getSearchDocument, withThreads } from "../gh44-omnia/mods/gh44-desk/model/githubQuery.js";
+import { getGithubFailure, getNeedsQuery, getRetryMs, getSearchDocument, withForks, withThreads } from "../gh44-omnia/mods/gh44-desk/model/githubQuery.js";
 import * as oldSets from "../gh44-omnia/mods/gh44-omnia/saved-filters.js";
 import * as oldFilters from "../gh44-omnia/mods/gh44-omnia/filters.js";
 import { saveFilterSet } from "../gh44-omnia/mods/gh44-desk/lib/omnia/saved-filters.js";
@@ -94,6 +94,9 @@ test("an agent is on a PR by its label, else by its branch in a worktree of the 
   assert.equal(find([member]), "t1");
   assert.equal(find([{ ...member, worktreeOf: "o/other" }]), null);
   assert.equal(find([{ ...member, worktreeOf: null }]), null, "in the main checkout");
+  const fork = { ...pr, isFork: true };
+  assert.equal(getPrAgent({ pr: fork, repo: REPO, members: [member] }), null, "a fork's branch only shares the name");
+  assert.equal(getPrAgent({ pr: fork, repo: REPO, members: [{ ...member, labels: { "link.pr": pr.url } }] })?.id, "t1");
   assert.equal(find([{ ...member, worktreeOf: null, labels: { "link.pr": pr.url } }]), "t1");
   assert.equal(find([{ ...member, labels: { "link.pr": byNumber(1277).url } }]), null);
   assert.equal(find([{ ...member, space: "s2", branch: null, labels: { "link.pr": `${pr.url}/` } }]), "t1");
@@ -286,6 +289,12 @@ test("gh failures get a reason, and wait longer each time", () => {
   assert.equal(reason("HTTP 502"), "failed");
   assert.deepEqual([1, 2, 9].map((failures) => getRetryMs({ reason: "failed", failures })), [5_000, 10_000, 120_000]);
   assert.ok(getRetryMs({ reason: "rateLimit", failures: 1 }) > 120_000);
+});
+
+test("a PR from a fork is known by GitHub's own field", () => {
+  for (const hasComments of [true, false]) assert.match(getSearchDocument({ hasComments }), /isCrossRepository/);
+  const [a, b] = PRS;
+  assert.deepEqual(withForks({ prs: [a, b], nodes: [{ url: a.url, isCrossRepository: true }, { url: b.url, isCrossRepository: false }] }).map((p) => p.isFork), [true, false]);
 });
 
 test("the list query leaves comments out; the second query's threads join it", () => {

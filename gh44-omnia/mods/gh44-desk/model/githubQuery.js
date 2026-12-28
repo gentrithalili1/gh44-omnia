@@ -15,7 +15,7 @@ const THREAD_COMMENTS_FETCHED = 30;
 
 // lib/omnia/github.js toPullRequest reads these fields.
 /** @param {{ hasComments: boolean }} params */
-const getFields = ({ hasComments }) => `number title url isDraft createdAt additions deletions reviewDecision headRefName mergeable
+const getFields = ({ hasComments }) => `number title url isDraft createdAt additions deletions reviewDecision headRefName isCrossRepository mergeable
   author { login avatarUrl(size: 40) }
   assignees(first: 5) { nodes { login } }
   labels(first: 5) { nodes { name color } }
@@ -42,6 +42,13 @@ export const getSearchDocument = ({ hasComments }) => `query($q: String!, $first
 // The open PRs that can need me: mine, those that ask me, and those I reviewed (a reply, or a commit since).
 /** @param {string} repo */
 export const getNeedsQuery = (repo) => `repo:${repo} is:pr is:open (author:@me OR user-review-requested:@me OR reviewed-by:@me) sort:updated-desc`;
+
+// lib/omnia/github.js leaves out which PRs come from a fork: read from GitHub's own nodes.
+/** @param {{ prs: Omit<GithubPr, "isFork">[], nodes: { url?: string, isCrossRepository?: boolean }[] }} params @returns {GithubPr[]} */
+export const withForks = ({ prs, nodes }) => {
+  const forks = new Set(nodes.filter((n) => n.isCrossRepository).map((n) => n.url));
+  return prs.map((pr) => ({ ...pr, isFork: forks.has(pr.url) }));
+};
 
 // The list's PRs with the threads the second query read; a PR it does not have needs no one's names.
 /** @param {{ prs: GithubPr[], detailed: GithubPr[] }} params @returns {GithubPr[]} */

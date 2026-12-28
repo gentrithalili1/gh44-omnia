@@ -9,7 +9,7 @@ import { toMessage } from "../lib/omnia/guards.js";
 import { where } from "../lib/spaces/spaceGit.js";
 import { LIST_SKILLS, readSkills } from "../lib/agents/skills.js";
 import { getGithubListQuery, isGithubQuery } from "../model/githubFilters.js";
-import { GITHUB_LIST_MAX, GITHUB_PAGE_SIZE, getGithubFailure, getNeedsQuery, getRetryMs, getSearchDocument } from "../model/githubQuery.js";
+import { GITHUB_LIST_MAX, GITHUB_PAGE_SIZE, getGithubFailure, getNeedsQuery, getRetryMs, getSearchDocument, withForks } from "../model/githubQuery.js";
 import { getGithubRepos, getPlaceKey } from "../model/githubRepos.js";
 import { readRepoPlace } from "./git.js";
 import { keepForRun } from "./runCache.js";
@@ -177,7 +177,7 @@ const loadPrs = async ({ query, hasComments }) => {
       login = data.viewer?.login ?? login;
       const page = toPullRequestPage(data);
       const seen = new Set(prs.map((pr) => pr.id));
-      prs.push(.../** @type {GithubPr[]} */ (page.items).filter((pr) => !seen.has(pr.id)));
+      prs.push(...withForks({ prs: page.items, nodes: data.search.nodes }).filter((pr) => !seen.has(pr.id)));
       if (!page.hasMore || prs.length >= GITHUB_LIST_MAX) return { status: "success", prs, total: page.total, hasMore: page.hasMore };
       after = page.cursor;
     } catch (error) {

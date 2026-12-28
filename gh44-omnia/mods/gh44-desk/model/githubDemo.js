@@ -73,7 +73,7 @@ const toPr = ({ sample: s, now }) => {
   const at = (hours) => new Date(now - hours * HOUR_MS).toISOString();
   return {
     id: url, number: s.number, title: s.title, url, author: s.author, authorAvatarUrl: null, assignees: s.author === DEMO_LOGIN ? [DEMO_LOGIN] : [],
-    branch: s.branch, isDraft: s.isDraft === true, hasConflicts: s.hasConflicts === true, labels: s.labels ?? [], labelColors: {},
+    branch: s.branch, isFork: false, isDraft: s.isDraft === true, hasConflicts: s.hasConflicts === true, labels: s.labels ?? [], labelColors: {},
     ci: s.ci ?? "passing", failingChecks: s.failing ? [s.failing] : [], requestedUsers: s.users ?? [],
     requestedTeams: (s.teams ?? []).map((label) => ({ value: `${OWNER}/${label}`, label })),
     reviewers: (s.reviews ?? []).map((r) => r.author), reviews: (s.reviews ?? []).map((r) => ({ author: r.author, state: r.state, submittedAt: at(r.hours) })),

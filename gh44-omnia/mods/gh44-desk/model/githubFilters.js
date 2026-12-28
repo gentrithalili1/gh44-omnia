@@ -19,7 +19,7 @@ export { GITHUB_SCOPES, NO_ASSIGNEE, isGithubQuery };
 export const DESK_GITHUB_DEFAULTS = { ...GITHUB_DEFAULTS, scope: "all" };
 // GitHub's search has no sort by size: the loaded PRs are sorted here.
 export const SMALLEST_SORT = "small";
-export const GITHUB_SORT_OPTIONS = [...SORT_OPTIONS, { value: SMALLEST_SORT, label: "Smallest" }];
+const GITHUB_SORT_OPTIONS = [...SORT_OPTIONS, { value: SMALLEST_SORT, label: "Smallest" }];
 
 const LIST_FIELDS = /** @type {const} */ (["authors", "labels", "teams", "assignees"]);
 const CHOICE_FIELDS = /** @type {const} */ (["reviews", "checks", "sort"]);

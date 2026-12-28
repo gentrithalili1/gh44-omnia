@@ -212,7 +212,7 @@ export const readGithubDetails = (id) => {
   if (!found) return null;
   const { row, repo } = found;
   const now = Date.now();
-  const worktree = repo.spaces.find((s) => s.isLinked && s.branch === row.pr.branch)?.folder ?? null;
+  const worktree = row.pr.isFork ? null : repo.spaces.find((s) => s.isLinked && s.branch === row.pr.branch)?.folder ?? null;
   return {
     row, repo: repo.name, typeLabel: row.typeLabel, status: getStatusDetails({ pr: row.pr, now }), agent: getAgentDetails({ agent: row.agent, worktree, now }),
     ...readChoice({ typeId: row.typeId, repo }),

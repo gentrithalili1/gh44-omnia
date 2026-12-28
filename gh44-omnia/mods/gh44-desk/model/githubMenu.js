@@ -1,7 +1,7 @@
 // Pure, so tests/ can load it.
 // The ▾ menu of a row in the GitHub panel tab: its agent, the skills that fit the PR's type with the
 // picked one first, the other skills, links and copies, then Details.
-import { OPEN_CHOICE, OPEN_LABEL, isReviewType } from "./githubTypes.js";
+import { OPEN_CHOICE, OPEN_LABEL, isOthersType } from "./githubTypes.js";
 
 /** @typedef {"agent" | "open" | "copyId" | "copyLink" | "copyBranch" | "details"} GithubMenuActId */
 // id: a GithubMenuActId, or "skill:<name>". icon: a file in ui/icons.
@@ -9,9 +9,8 @@ import { OPEN_CHOICE, OPEN_LABEL, isReviewType } from "./githubTypes.js";
 /** @typedef {{ id: "agent" | "fits" | "other" | "links" | "more", title: string | null, items: GithubMenuItem[] }} GithubMenuSection */
 
 const SKILL_ID = "skill:";
-// The skills made for one side's PRs: on the other side's they have nothing to do.
+// The skills made for my PRs: on someone else's they have nothing to do, nor have the review skills on mine.
 const MY_SKILLS = ["gh44-address-review", "gh44-resolve-conflicts"];
-const REVIEW_SKILLS = ["gh44-code-review"];
 
 // The skill an item runs; null for the other items.
 /** @param {string} id */
@@ -22,15 +21,15 @@ const toItem = ({ id, label, icon, tip = null }) => ({ id, label, icon, tip, isD
 
 // skills: the installed ones; null while they are not listed, and then only those that fit show. choice: what the type runs.
 /**
- * @param {{ row: import("./githubList.js").GithubRow, choice: string, skills: { name: string, description?: string }[] | null, isStarting: boolean }} params
+ * @param {{ row: import("./githubList.js").GithubRow, choice: string, skills: { name: string, description?: string }[] | null, reviewSkills: string[], isStarting: boolean }} params
  * @returns {GithubMenuSection[]}
  */
-export const getGithubMenu = ({ row, choice, skills, isStarting }) => {
+export const getGithubMenu = ({ row, choice, skills, reviewSkills, isStarting }) => {
   const { pr, agent } = row;
-  const isReview = isReviewType(row.typeId);
+  const isOthers = isOthersType(row.typeId);
   const isInstalled = (/** @type {string} */ name) => !skills || skills.some((s) => s.name === name);
-  const fits = [...new Set([choice, ...(isReview ? REVIEW_SKILLS : MY_SKILLS)])].filter((name) => name !== OPEN_CHOICE && isInstalled(name));
-  const unfit = isReview ? MY_SKILLS : REVIEW_SKILLS;
+  const fits = [...new Set([choice, ...(isOthers ? reviewSkills : MY_SKILLS)])].filter((name) => name !== OPEN_CHOICE && isInstalled(name));
+  const unfit = isOthers ? MY_SKILLS : reviewSkills;
   const others = (skills ?? []).map((s) => s.name).filter((name) => !fits.includes(name) && !unfit.includes(name));
   /** @param {string} name @returns {GithubMenuItem} */
   const toSkill = (name) => ({

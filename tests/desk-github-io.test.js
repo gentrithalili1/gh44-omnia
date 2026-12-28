@@ -164,6 +164,46 @@ test("live: a double click starts one agent in the repo's space, labels it with 
   assert.equal(github.readGithubDetails(id)?.row.action.kind, "run");
 });
 
+test("live: on someone else's PR a review runs in the main checkout, any other skill in the PR's worktree, from the button and the menu", async () => {
+  const before = { agents: state.agents, runs: state.runs };
+  const choices = readStore("githubSkills");
+  let prs = [rawPr(3, { author: { login: "ana" } })];
+  state.exec = async (cmd, args) => {
+    const line = [cmd, ...args].join(" ");
+    if (line.includes("q=")) return answer(prs);
+    if (line.includes("pr view")) return ok(JSON.stringify({ headRefName: "b3", headRefOid: "c3", isCrossRepository: false }));
+    if (line.includes("--git-common-dir")) return ok("/code/shop/.git\n");
+    if (line.includes("worktree list")) return ok("worktree /code/shop\nHEAD c1\nbranch refs/heads/main\n\nworktree /wt/b3\nHEAD c3\nbranch refs/heads/b3\n");
+    if (cmd === "sh") return ok("/h/.claude/skills/gh44-code-review/\tReviews\n/h/.claude/skills/fix-it/\tFixes\n");
+    return ok("");
+  };
+  github.refreshGithub();
+  for (let i = 0; i < 3; i++) { await tick(); await settle(200); }
+  const id = "https://github.com/o/shop/pull/3";
+  const getFolder = async (start) => {
+    state.runs = [];
+    start();
+    for (let i = 0; i < 3 && state.runs.length === 0; i++) { await settle(300); await tick(); }
+    const [, params] = state.runs[0];
+    state.agents = [{ address: `r${params.folder}${params.task}`, space: params.space ?? "new", tab_name: params.name ?? params.tab, status: "working" }];
+    for (let i = 0; i < 3; i++) { await tick(); await settle(200); }
+    state.agents = [];
+    return [params.folder, params.task.split(" ")[0]];
+  };
+  const pick = (item) => () => github.runGithubMenuItem({ id, item, cx });
+  const press = () => github.runGithubAction({ id, cx });
+  assert.deepEqual(await getFolder(pick("skill:gh44-code-review")), ["/code/shop", "/gh44-code-review"]);
+  assert.deepEqual(await getFolder(pick("skill:fix-it")), ["/wt/b3", "/fix-it"]);
+  writeStore({ name: "githubSkills", value: { othersPullRequest: "fix-it" } });
+  await settle();
+  assert.deepEqual(await getFolder(press), ["/wt/b3", "/fix-it"], "picked in Settings, still no review skill");
+  writeStore({ name: "githubSkills", value: choices });
+  Object.assign(state, before);
+  prs = [rawPr(1, { mergeable: "CONFLICTING" }), rawPr(2)];
+  github.refreshGithub();
+  for (let i = 0; i < 3; i++) { await tick(); await settle(200); }
+});
+
 test("live: the panel follows the active agent's repo, at once, and keeps the last one when it has none", async () => {
   const saved = { ...state };
   const REPO_OF = { "/code/shop": "shop", "/wt/shop-b": "shop", "/code/api": "api" };

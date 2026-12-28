@@ -28,7 +28,7 @@ import {
   isNarrowed, pickFilter, pickScope, toSetFilters,
 } from "../model/githubFilters.js";
 import { getGithubGroups, getGithubRow, makePrAgentFinder } from "../model/githubList.js";
-import { GITHUB_TYPES, getChoiceOptions, getTypeChoice, isReviewType, setTypeChoice } from "../model/githubTypes.js";
+import { GITHUB_TYPES, getChoiceOptions, getReviewSkills, getTypeChoice, isReviewRun, setTypeChoice } from "../model/githubTypes.js";
 import { getAgentDetails, getStatusDetails } from "../model/githubDetails.js";
 import { getRepoOptions, getShownRepo, toShownRepo } from "../model/githubRepos.js";
 import { getGithubMenu, getMenuSkill } from "../model/githubMenu.js";
@@ -74,6 +74,8 @@ import { showToast } from "./toasts.js";
  */
 
 const TAB = "github";
+// gh44-omnia's own settings (its panel-data.js); read only.
+const OMNIA_SETTINGS_STORE = "omnia.settings";
 // The demo's PRs keep their times while it runs, or news once seen would be new again a moment later.
 const DEMO_NOW = Date.now();
 
@@ -396,10 +398,11 @@ export const openGithubUrl = ({ url, cx }) => {
   else cx.open_url(url);
 };
 
+const readReviewSkills = () => getReviewSkills(shared(OMNIA_SETTINGS_STORE));
 /** @param {{ row: GithubRow, skill: string, cx: any }} params */
 const startSkill = ({ row, skill, cx }) => {
   const { repos, active } = readRepos();
-  startPrAgent({ pr: row.pr, skill, isReview: isReviewType(row.typeId), repos, activeSpace: active.space, cx });
+  startPrAgent({ pr: row.pr, skill, isReview: isReviewRun({ typeId: row.typeId, skill, reviewSkills: readReviewSkills() }), repos, activeSpace: active.space, cx });
 };
 /** @param {import("../model/githubList.js").GithubAgent | null} agent */
 const goToAgent = (agent) => {
@@ -440,7 +443,7 @@ export const readGithubMenu = (id) => {
   if (!found) return null;
   const { row, repo } = found;
   return { sections: getGithubMenu({
-    row, choice: getTypeChoice({ saved: readStore(choicesStore()), typeId: row.typeId }), skills: repo.machine ? null : readSkillList(repo), isStarting: isStarting(row.pr.url),
+    row, choice: getTypeChoice({ saved: readStore(choicesStore()), typeId: row.typeId }), skills: repo.machine ? null : readSkillList(repo), reviewSkills: readReviewSkills(), isStarting: isStarting(row.pr.url),
   }) };
 };
 

@@ -1,6 +1,6 @@
 // Starting an agent on a PR from the GitHub panel tab: Claude with `/<skill> <PR url>` in the
-// background: on my own PR in its worktree, which is opened or made when there is none, and on someone
-// else's in the repo's main checkout, as it only reads (io/githubWorktree.js). The
+// background, in the PR's worktree, which is opened or made when there is none. Only a review of someone
+// else's PR runs in the repo's main checkout, as it just reads (io/githubWorktree.js). The
 // agent gets the link.pr label (model/githubList.js PR_LABEL), which puts its PR under Agents on it, and
 // a Desk tab that does not take the stage. Demo mode adds an agent to the demo world only. Thin.
 import { run, agents, terminals } from "herdr";

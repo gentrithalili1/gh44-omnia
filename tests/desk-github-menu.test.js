@@ -49,11 +49,11 @@ test("an agent on the PR comes first; a start under way turns the skills off; on
   const busy = rows().find((r) => r.agent);
   assert.deepEqual(github.readGithubMenu(busy.id).sections[0].items[0].id, "agent");
   const row = byType("myConflicts");
-  const all = getGithubMenu({ row, choice: "gone", skills: [{ name: "gh44-address-review" }, { name: "x", description: "Does x" }], isStarting: true });
+  const all = getGithubMenu({ reviewSkills: ["gh44-code-review"], row, choice: "gone", skills: [{ name: "gh44-address-review" }, { name: "x", description: "Does x" }], isStarting: true });
   assert.deepEqual(ids(all).fits, ["skill:gh44-address-review"]);
   assert.ok(all.every((s) => s.items.every((i) => i.isDisabled === i.id.startsWith("skill:"))));
-  assert.equal(getGithubMenu({ row, choice: "a", skills: [{ name: "a", description: "Does a" }], isStarting: false })[0].items[0].tip, "Does a");
-  assert.deepEqual(ids(getGithubMenu({ row, choice: "a", skills: null, isStarting: false })).other, undefined, "not listed yet");
+  assert.equal(getGithubMenu({ reviewSkills: ["gh44-code-review"], row, choice: "a", skills: [{ name: "a", description: "Does a" }], isStarting: false })[0].items[0].tip, "Does a");
+  assert.deepEqual(ids(getGithubMenu({ reviewSkills: ["gh44-code-review"], row, choice: "a", skills: null, isStarting: false })).other, undefined, "not listed yet");
   assert.equal(github.readGithubMenu("https://github.com/o/r/pull/1"), null);
 });
 

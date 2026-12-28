@@ -58,9 +58,25 @@ export const getGithubType = (id) => {
   return type;
 };
 
-// Someone else's PR: its agent only reads, so it needs no worktree.
 /** @param {GithubTypeId} id */
-export const isReviewType = (id) => id === "othersReadyToApprove" || id === "othersReplied" || id === "othersPullRequest";
+export const isOthersType = (id) => id === "othersReadyToApprove" || id === "othersReplied" || id === "othersPullRequest";
+
+// The skills that only read someone else's PR, by gh44-omnia's rule (settings.js getReviewSkills): the
+// built-in one, and the first its Settings show for "Someone else's PR". A pick in Desk's own Settings adds none.
+const BUILT_IN_REVIEW_SKILL = "gh44-code-review";
+// Its entries that are no skill: "(open)", "(checks)" and the like, and Ask.
+const NO_SKILL = /^(\(.*\)|ask)$/;
+/** @param {unknown} omniaSettings what gh44-omnia saved. @returns {string[]} */
+export const getReviewSkills = (omniaSettings) => {
+  const { order, hidden } = toRecord(toRecord(toRecord(toRecord(toRecord(omniaSettings).skills).github).cases).othersPullRequest);
+  const first = Array.isArray(order) ? order.find((name) => !(Array.isArray(hidden) && hidden.includes(name))) : null;
+  return [...new Set([...(typeof first === "string" && !NO_SKILL.test(first) ? [first] : []), BUILT_IN_REVIEW_SKILL])];
+};
+
+// Whether a skill runs in the repo's main checkout: a review of someone else's PR. Any other may change
+// files, so it gets the PR's worktree.
+/** @param {{ typeId: GithubTypeId, skill: string, reviewSkills: string[] }} params */
+export const isReviewRun = ({ typeId, skill, reviewSkills }) => isOthersType(typeId) && reviewSkills.includes(skill);
 
 /** @param {GithubTypeId} id */
 export const getGithubTypeRank = (id) => GITHUB_TYPES.findIndex((t) => t.id === id);

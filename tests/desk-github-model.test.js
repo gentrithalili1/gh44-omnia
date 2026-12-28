@@ -362,3 +362,19 @@ test("a row, its news and the people in the filters carry a picture's path, or n
   for (const field of ["authors", "assignees"]) assert.ok(defs.find((d) => d.field === field)?.options.filter((o) => o.value !== oldFilters.NO_ASSIGNEE).every((o) => o.avatarUrl === getAvatar(o.value)));
   assert.equal(defs.find((d) => d.field === "authors")?.options.find((o) => o.value === "theo-r")?.avatarUrl, "data/hub/avatars/theo-r.png");
 });
+
+test("a review run: gh44-omnia's own review skills on someone else's PR, nothing else", async () => {
+  const { getReviewSkills, isReviewRun } = await import("../gh44-omnia/mods/gh44-desk/model/githubTypes.js");
+  const old = await import("../gh44-omnia/mods/gh44-omnia/settings.js");
+  const list = [{ name: "team-review", key: null }, { name: "gh44-code-review", key: null }, { name: "ask", key: null }];
+  const saved = (order, hidden = []) => ({ skills: { github: { list, cases: { othersPullRequest: { order, hidden, rules: [], where: "default", afterDone: null } } } } });
+  const cases = [undefined, {}, saved(["team-review", "gh44-code-review", "(open)"]), saved(["team-review", "gh44-code-review", "(open)"], ["team-review"]), saved(["(open)", "team-review"]), saved(["ask", "team-review"])];
+  for (const settings of cases) {
+    const { others } = old.getReviewSkills({ skills: old.getSettings({ saved: settings }).skills, tab: "github" });
+    assert.deepEqual(getReviewSkills(settings), [...new Set(others)], JSON.stringify(settings));
+  }
+  const reviewSkills = getReviewSkills(undefined);
+  assert.equal(isReviewRun({ typeId: "othersPullRequest", skill: "gh44-code-review", reviewSkills }), true);
+  assert.equal(isReviewRun({ typeId: "othersPullRequest", skill: "fix-it", reviewSkills }), false);
+  assert.equal(isReviewRun({ typeId: "myPullRequest", skill: "gh44-code-review", reviewSkills }), false);
+});

@@ -144,6 +144,8 @@ export const STORE = {
   githubSetsDemo: { key: "omnia.desk.githubSetsDemo", initial: /** @type {Record<string, unknown> | null} */ (null) },
   // Bumped when gh answered or a start moved on (io/githubLoad.js keeps the data), so every copy draws again
   githubRev: { key: "omnia.desk.githubRev", initial: 0 },
+  // The open PR details dialog's overlay id, so a second open replaces it: string | null
+  githubDetailsOverlay: { key: "omnia.desk.githubDetailsOverlay", initial: null },
 };
 
 export const STORE_NAMES = Object.keys(STORE);

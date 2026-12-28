@@ -102,3 +102,16 @@ test("lists loaded ahead slow down with their cost", () => {
   assert.equal(getOthersMaxAge(20), 900_000);
   assert.equal(getOthersMaxAge(150), 1_800_000);
 });
+
+test("many open repos load once each, not again and again as they push each other out", async () => {
+  const fresh = await import("../gh44-omnia/mods/gh44-desk/io/githubLoad.js?many");
+  const { filters } = github.readGithub();
+  const others = Array.from({ length: 20 }, (_, i) => ({ repo: `o/many${i}`, filters }));
+  state.exec = async (_cmd, args) => (args.some((a) => String(a).startsWith("q=")) ? ok(JSON.stringify({ data: { viewer: { login: "me" }, rateLimit: { cost: 4 }, search: { issueCount: 0, pageInfo: { hasNextPage: false }, nodes: [] } } })) : ok(""));
+  const before = searches().length;
+  const copy = openCopy();
+  fresh.startGithubLoads({ cx: copy.cx, onLook: () => {}, readWanted: () => ({ isOn: true, isOpen: false, active: null, repo: null, search: { filters, text: "" }, others }) });
+  await settle();
+  for (let i = 0; i < 80; i++) await copy.tick();
+  assert.equal(searches().length - before, 40);
+});

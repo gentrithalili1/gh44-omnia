@@ -39,6 +39,7 @@ const NO_REPO_RETRY_MS = 60_000;
 const SKILLS_REFRESH_MS = 300_000;
 const GH_TIMEOUT_MS = 60_000;
 const SKILLS_TIMEOUT_MS = 10_000;
+// Lists of a search or of filters no longer on that are kept.
 const CACHE_LIMIT = 30;
 // Teams, labels and people change rarely.
 const OPTIONS_REFRESH_MS = 6 * 3_600_000;
@@ -179,14 +180,14 @@ export const getListEntry = (params) => {
 
 // ── Loading ──
 
+// Every repo's own two lists stay whatever the limit: one that went would load again at once and push out the next.
 /** @param {string} key @param {GithubEntry} entry */
 const keep = (key, entry) => {
   cache.delete(key);
   cache.set(key, entry);
-  for (const old of cache.keys()) {
-    if (cache.size <= CACHE_LIMIT) return;
-    if (!old.startsWith("needs|")) cache.delete(old);
-  }
+  const own = new Set(savedKeys.values());
+  const spare = [...cache.keys()].filter((k) => !k.startsWith("needs|") && !own.has(k));
+  for (const old of spare.slice(0, Math.max(0, spare.length - CACHE_LIMIT))) cache.delete(old);
 };
 
 // Every PR of a query, a page at a time, up to GITHUB_LIST_MAX.

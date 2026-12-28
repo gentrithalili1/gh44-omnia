@@ -33,8 +33,10 @@ const SEARCH_CLEAR_W = 20;
 // Where more chips are past an edge they fade into the panel, in steps: a background here has no gradient.
 const FADE = { steps: 8, stepW: 3 };
 const SCOPE_MAX_W = 142;
-// On a panel narrower than this Filters drops its word and the scope gives way, so the field stays usable.
+// On a panel narrower than this Filters and the rows' skills drop their words and the scope gives way.
 const NARROW_W = 340;
+/** @param {GithubState | null} gh */
+export const isNarrowPanel = (gh) => gh !== null && gh.width > 0 && gh.width < NARROW_W;
 // "Pull requests" whole.
 const NARROW_SCOPE_W = 124;
 
@@ -163,7 +165,7 @@ const chipLine = ({ gh, ui, view }) => {
 /** @param {{ gh: GithubState | null, ui: Ui, view: GithubView, onList: (cx: any) => void, onEscape: (cx: any) => void, onClear: (cx: any) => void, onStep: (step: 1 | -1, cx: any) => void }} params onClear: the field's ×. onStep: Tab from the field. */
 export const githubBar = ({ gh, ui, view, onList, onEscape, onClear, onStep }) => {
   const { tokens, c } = ui;
-  const isNarrow = gh !== null && gh.width > 0 && gh.width < NARROW_W;
+  const isNarrow = isNarrowPanel(gh);
   const bar = h_flex().id("gh-bar").flex_none().w_full().rounded(tokens.radius.md).border(1)
     .border_color(gh?.isSearchFocused ? getFieldLine({ ui, isHover: false, isFocused: true }) : c.border)
     .child(withGithubMenu({ gh, ui, view, kind: "scope", trigger: scopeButton({ gh, ui, view, isNarrow }) }))

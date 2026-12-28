@@ -2,6 +2,8 @@
 // What parts/github*.js draw and step through, over io/github.js's GithubView: the list's children
 // in order, the keyboard's stops, a title cut at its marked words, and what shows in place of a list.
 
+import { getAge } from "./githubList.js";
+
 /** @typedef {import("./githubList.js").GithubGroup} GithubGroup */
 /** @typedef {import("./githubList.js").GithubRow} GithubRow */
 /** @typedef {{ kind: "group", key: string, group: GithubGroup } | { kind: "pr", key: string, row: GithubRow }} GithubStop */
@@ -38,6 +40,30 @@ export const getTitlePieces = ({ title, words }) => {
 export const getShrinkingPart = (parts) => {
   const able = parts.length > 1 ? parts.slice(0, -1) : parts;
   return able.reduce((best, p, i) => (p.text.length > able[best].text.length ? i : best), 0);
+};
+
+/** @type {Record<import("./githubNews.js").GithubNewsKind, string>} */
+const NEWS_WORDS = {
+  asked: "asked you", askedAgain: "asked again", commented: "commented", replied: "replied", approved: "approved", changesRequested: "wants changes",
+};
+const isMine = (/** @type {string} */ typeId) => typeId.startsWith("my");
+
+// A row's second line. With news it says that, with its own time, beside the state of the PR (the toned
+// parts of its reason: conflicts, checks failing); on a PR an agent has, only until it is seen.
+// shrinking: the part that gives way when it is too narrow, never the state or the time.
+/** @param {{ row: GithubRow, now: number }} params @returns {{ parts: import("./githubList.js").GithubPart[], shrinking: number, isAgent: boolean, isNew: boolean }} */
+export const getRowLine = ({ row, now }) => {
+  const { news, reason, typeId, action } = row;
+  const isAgent = action.kind === "agent" && row.agent !== null;
+  if (!news || (isAgent && !news.isNew)) return { parts: reason, shrinking: getShrinkingPart(reason), isAgent, isNew: false };
+  // The news is the state: said once, in its color.
+  const isState = (typeId === "myApproved" && news.kind === "approved") || (typeId === "myChangesRequested" && news.kind === "changesRequested");
+  const toned = isAgent ? [] : reason.filter((p) => p.tone !== null);
+  const states = [...(isState ? [] : toned), ...(typeId === "myApproved" && row.pr.ci === "pending" ? [{ text: "checks running", tone: null }] : [])];
+  const said = { text: `${news.by} ${news.team ? `asked ${news.team}` : NEWS_WORDS[news.kind]}`, tone: isState ? toned[0]?.tone ?? null : null };
+  const parts = isMine(typeId) && !isState ? [...states, said] : [said, ...states];
+  const age = getAge({ iso: news.at, now });
+  return { parts: [...parts, ...(age ? [{ text: age, tone: null }] : [])], shrinking: parts.indexOf(said), isAgent: false, isNew: news.isNew };
 };
 
 /** @typedef {{ title: string, text: string, command: string | null, action: "retry" | "clear" | null }} GithubMessage */

@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { getGithubMessage, getGithubNotes, getGithubStops, getMoreText, getShrinkingPart, getTitlePieces, stepGithubStop } from "../gh44-omnia/mods/gh44-desk/model/githubPanel.js";
+import { getGithubMessage, getGithubNotes, getGithubStops, getMoreText, getRowLine, getShrinkingPart, getTitlePieces, stepGithubStop } from "../gh44-omnia/mods/gh44-desk/model/githubPanel.js";
 import { getFilterMenu, getFilterOptions, getFirstIndex, getRepoGroups, getPickStrip, getScopeGroups, getScopeValue, getShownChips, readScopeValue, stepFoot } from "../gh44-omnia/mods/gh44-desk/model/githubMenus.js";
 import { DESK_GITHUB_DEFAULTS, NO_ASSIGNEE } from "../gh44-omnia/mods/gh44-desk/model/githubFilters.js";
 
@@ -38,6 +38,29 @@ test("the longest piece of a reason gives way, never the age", () => {
   assert.equal(at(["priya-s", "again", "checks failing", "1h"]), 2);
   assert.equal(at(["Draft", "a very long age"]), 0);
   assert.equal(at(["Draft"]), 0);
+});
+
+test("a row says its news with its own time, beside the PR's state; an agent's row only while it is new", () => {
+  const now = Date.parse("2026-01-10T12:00:00Z");
+  const red = { text: "Conflicts", tone: "blockedText" };
+  const age = { text: "4d", tone: null };
+  /** @param {Record<string, any>} rest @param {Record<string, any> | null} news */
+  const line = (rest, news) => getRowLine({ now, row: /** @type {any} */ ({ typeId: "myConflicts", reason: [red, age], agent: null, action: { kind: "run" }, pr: { ci: "passing" }, news: news && { by: "ines-m", at: "2026-01-10T11:50:00Z", team: null, isNew: true, ...news }, ...rest }) });
+  const said = (/** @type {ReturnType<typeof getRowLine>} */ l) => l.parts.map((p) => p.text).join(" · ");
+  assert.equal(said(line({}, null)), "Conflicts · 4d");
+  const mine = line({}, { kind: "commented" });
+  assert.equal(said(mine), "Conflicts · ines-m commented · 10m");
+  assert.equal(mine.shrinking, 1, "the state stays whole");
+  assert.equal(mine.isNew, true);
+  const others = { typeId: "othersPullRequest", reason: [{ text: "ines-m", tone: null }, { text: "checks failing", tone: "blockedText" }, age] };
+  assert.equal(said(line(others, { kind: "askedAgain" })), "ines-m asked again · checks failing · 10m");
+  assert.equal(said(line(others, { kind: "asked", team: "web" })), "ines-m asked web · checks failing · 10m");
+  const refused = line({ typeId: "myChangesRequested", reason: [{ text: "Changes requested", tone: "blockedText" }, age] }, { kind: "changesRequested" });
+  assert.deepEqual(refused.parts[0], { text: "ines-m wants changes", tone: "blockedText" });
+  assert.equal(said(line({ typeId: "myApproved", reason: [{ text: "Approved", tone: "done" }, { text: "checks running", tone: null }, age], pr: { ci: "pending" } }, { kind: "approved" })), "ines-m approved · checks running · 10m");
+  const onIt = { agent: { state: "working" }, action: { kind: "agent" }, reason: [{ text: "fixer", tone: null }, { text: "working 5m", tone: "working" }] };
+  assert.equal(said(line(onIt, { kind: "commented", isNew: false })), "fixer · working 5m");
+  assert.equal(said(line(onIt, { kind: "commented" })), "ines-m commented · 10m");
 });
 
 test("each state says what to do; a list or a load says nothing", () => {

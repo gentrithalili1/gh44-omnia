@@ -1,9 +1,12 @@
 // Render-check scenes of Settings (slice 6.2), spread into parts/scenes.js. All on the demo world:
 // the comp's three tabs with Omnia redesign shown, settings at their defaults, then the dialog on
-// one section; the desk with logos, and with astronaut icons.
+// one section; the desk with logos, and with astronaut icons. And the GitHub tab's PR details dialog
+// over its open panel: a PR a skill runs on, and one with an agent.
 import { openTeam } from "../model/tabs.js";
 import { getStoreDefault } from "../store.js";
 import { openSettings, closeSettings } from "../io/settings.js";
+import { openGithubDetails, closeGithubDetails } from "../io/githubDetailsDialog.js";
+import { DEMO_GITHUB_REPOS, getDemoPrs } from "../model/githubDemo.js";
 
 /** @typedef {import("./scenes.js").SceneTools} SceneTools */
 
@@ -11,6 +14,8 @@ import { openSettings, closeSettings } from "../io/settings.js";
 /** @param {SceneTools} tools */
 const base = ({ run, writeStore }) => {
   closeSettings();
+  closeGithubDetails();
+  writeStore({ name: "githubSkillsDemo", value: {} });
   writeStore({ name: "collapsed", value: false });
   run("layout.select", { stack: "side", child: "sidebar" });
   const state = ["t41", "t51", "t61"].reduce((s, root) => openTeam({ ...s, root }), { tabs: /** @type {any[]} */ ([]), active: null });
@@ -44,10 +49,23 @@ const logos = (tools) => {
   tools.writeStore({ name: "settings", value: { ...getStoreDefault("settings"), icons: "logos" } });
 };
 
+/** @param {{ number: number, skills?: Record<string, string> }} params @returns {(tools: SceneTools) => void} */
+const details = ({ number, skills = {} }) => (tools) => {
+  base(tools);
+  tools.writeStore({ name: "panel", value: "github" });
+  tools.writeStore({ name: "githubSkillsDemo", value: skills });
+  const pr = getDemoPrs({ repo: DEMO_GITHUB_REPOS[0].repo, now: Date.now() }).find((p) => p.number === number);
+  if (!pr) throw new Error(`no demo PR ${number}`);
+  openGithubDetails({ pr });
+};
+
 /** @type {Record<string, (tools: SceneTools) => void>} */
 export const SETTINGS_SCENES = Object.fromEntries([
   ...["general", "sidebar", "panel", "newwork", "keyboard", "appearance"]
     .flatMap((tab) => [[`settings-${tab}`, onTab(tab)], [`settings-${tab}-light`, onTab(tab)]]),
+  ...[["github-details", details({ number: 1281 })], ["github-details-agent", details({ number: 1284 })]]
+    .flatMap(([name, scene]) => [[name, scene], [`${name}-light`, scene]]),
+  ["github-details-missing", details({ number: 1277, skills: { myConflicts: "gh44-old-resolver" } })],
   ["logos", logos],
   ["logos-light", logos],
   ["astronauts", astronauts],

@@ -1,0 +1,50 @@
+// Pure, so tests/ can load it.
+// The skill picker the PR details dialog and Settings › GitHub share (parts/githubSkillPicker.js), and
+// the dialog's main button. The options and choices are model/githubTypes.js's.
+import { OPEN_CHOICE, getGithubType } from "./githubTypes.js";
+
+/** @typedef {{ value: string, label: string, description: string }} ChoiceOption */
+/** @typedef {import("./githubTypes.js").GithubTypeId} GithubTypeId */
+
+export const SKILL_PICKER_COPY = { search: "Search skills", noMatch: "No matches", missing: "not installed" };
+
+// getChoiceOptions's note on a chosen skill that is gone.
+const MISSING_NOTE = "Not installed";
+
+/** @param {{ options: ChoiceOption[], choice: string }} params */
+export const isChoiceMissing = ({ options, choice }) => options.some((o) => o.value === choice && o.description === MISSING_NOTE);
+
+// The menu's rows for what is typed. A skill is found by its full name too ("gh44-debug" shows as "debug").
+/** @param {{ options: ChoiceOption[], choice: string, query: string }} params @returns {import("./newWork.js").NwGroup[]} */
+export const getPickerGroups = ({ options, choice, query }) => {
+  const q = query.trim().toLowerCase();
+  const isMissing = isChoiceMissing({ options, choice });
+  const shown = options.filter((o) => `${o.label} ${o.value}`.toLowerCase().includes(q)).map((o) => ({
+    value: o.value, label: o.label, icon: o.value === OPEN_CHOICE ? "external" : "skill", hint: isMissing && o.value === choice ? SKILL_PICKER_COPY.missing : "",
+  }));
+  return shown.length > 0 ? [{ title: null, options: shown }] : [];
+};
+
+// The types that do not run their default: what Reset to defaults changes.
+/** @template {{ id: GithubTypeId, choice: string }} T @param {T[]} types @returns {T[]} */
+export const getChangedTypes = (types) => types.filter((t) => t.choice !== getGithubType(t.id).defaultSkill);
+
+// The dialog's main button, or null when Open on GitHub, always there, is all it does.
+/** @param {import("./githubList.js").GithubAction} action @returns {{ label: string, iconName: string | null, isDisabled: boolean } | null} */
+export const getMainButton = (action) => {
+  switch (action.kind) {
+    case "agent":
+      return { label: action.label, iconName: null, isDisabled: false };
+    case "run":
+      return { label: `Run ${action.label}`, iconName: "play", isDisabled: false };
+    case "starting":
+      return { label: action.label, iconName: null, isDisabled: true };
+    case "open":
+      return null;
+    default: {
+      /** @type {never} */
+      const unknownKind = action.kind;
+      throw new Error(`unknown PR action: ${unknownKind}`);
+    }
+  }
+};

@@ -5,8 +5,8 @@ import { readStore, writeStore } from "./shared.js";
 
 /** @typedef {{ id: string, number: number, title: string, url: string }} PrRef */
 
-// The dialog's panel is this wide; it is as tall as its rows, up to the box, and scrolls past it.
-export const GITHUB_DETAILS_BOX = { width: 560, height: 640 };
+// The dialog's box: its panel (parts/githubDetails.js) is centered in it, with room for its shadow.
+const GITHUB_DETAILS_BOX = { width: 680, height: 760 };
 
 // pr: a row of the list or its PR. The dialog reads the rest live by its id, and shows these until
 // then. A second open replaces the first.

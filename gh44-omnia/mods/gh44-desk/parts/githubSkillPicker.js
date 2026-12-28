@@ -100,6 +100,8 @@ export const skillPicker = ({ id, ui, picker, handle, typeId, choice, options })
       picker.open = null;
       picker.closed = typeId;
       picker.closedAt = Date.now();
+      // The keyboard would go with the menu; what the press lands on may still take it.
+      handle?.focus();
       cx.notify();
     },
   }));

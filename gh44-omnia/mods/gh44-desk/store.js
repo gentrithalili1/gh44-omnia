@@ -153,6 +153,8 @@ export const STORE = {
   // Bumped when gh answered or a start moved on (io/githubLoad.js keeps the data), so every copy draws again
   githubRev: { key: "omnia.desk.githubRev", initial: 0 },
   // The open PR details dialog's overlay id, so a second open replaces it: string | null
+  // The PR details dialog closed and gives the keyboard back to the GitHub list: { at, id: the PR } (parts/github.js)
+  githubFocusAsk: { key: "omnia.desk.githubFocusAsk", initial: null },
   githubDetailsOverlay: { key: "omnia.desk.githubDetailsOverlay", initial: null },
 };
 

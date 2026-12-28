@@ -10,6 +10,7 @@ import { CLOSE_ASK_COPY } from "../model/menus.js";
 import { queueRowAction, forgetCloseAsk } from "../io/rowActions.js";
 import { button } from "../ui/kit.js";
 import { pop, enter, isEntered } from "../ui/motion.js";
+import { getEscapeKeys } from "./dialogKeys.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
 /** @typedef {"cancel" | "close"} AskStop */
@@ -20,7 +21,12 @@ const PANEL_W = 400;
 // A long list of names scrolls past this.
 const DETAIL_MAX_H = 120;
 const STAGE_KEY = "panel";
-const STEP_KEYS = ["tab", "left", "right"];
+const CONTEXT = "DeskCloseAsk";
+// Tab bound here too: unbound, it is the window's and takes the keyboard out of the dialog.
+const KEYS = [
+  ...getEscapeKeys({ context: CONTEXT, action: "ask-cancel" }),
+  ...["tab", "shift-tab", "left", "right"].map((keystroke) => ({ keystroke, action: "ask-step", context: CONTEXT })),
+];
 
 /** @param {any} view @returns {AskState | null} */
 const stateOf = (view) => view.closeAskUi ?? null;
@@ -35,6 +41,7 @@ export const init = ({ view, cx }) => {
     title: String(p.ask?.title ?? ""), detail: String(p.ask?.detail ?? ""), action: p.action ?? null, stop: "close", stages: {},
   };
   view.closeAskUi = ask;
+  cx.bind_keys(KEYS);
   ask.handle.focus();
   enter({ stages: ask.stages, key: STAGE_KEY, cx, motion: view.motion });
 };
@@ -66,13 +73,15 @@ export const render = ({ view, ui }) => {
       .child(button({ id: "ask-cancel", ui, label: CLOSE_ASK_COPY.cancel, variant: "ghost", kbdText: "esc", isFocused: stop === "cancel", onClick: () => handleAnswer({ ask, stop: "cancel" }) }))
       .child(button({ id: "ask-close", ui, label: CLOSE_ASK_COPY.close, variant: "danger", kbdText: "↵", onClick: () => handleAnswer({ ask, stop: "close" }) })));
   if (ask) {
-    panel = panel.track_focus(ask.handle).on_key_down((/** @type {any} */ e, /** @type {any} */ cx) => {
-      if (e.key === "enter" || e.key === "space") handleAnswer({ ask, stop: ask.stop });
-      else if (e.key === "escape") handleAnswer({ ask, stop: "cancel" });
-      else if (STEP_KEYS.includes(e.key)) {
+    panel = panel.key_context(CONTEXT).track_focus(ask.handle)
+      .on_action("ask-cancel", () => handleAnswer({ ask, stop: "cancel" }))
+      .on_action("ask-step", (/** @type {any} */ _e, /** @type {any} */ cx) => {
         ask.stop = ask.stop === "close" ? "cancel" : "close";
         cx.notify();
-      } else return;
+      })
+      .on_key_down((/** @type {any} */ e, /** @type {any} */ cx) => {
+      if (e.key === "enter" || e.key === "space") handleAnswer({ ask, stop: ask.stop });
+      else return;
       cx.stop_propagation();
     });
   }

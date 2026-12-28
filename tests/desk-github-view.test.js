@@ -102,6 +102,31 @@ test("a click on a row opens its details; its button runs the action and stops t
   assert.match(t.text(t.byId(actId(1277))), /Go to agent/);
 });
 
+test("the details dialog closed: the keyboard is back on its PR's row; an old ask and another PR's move nothing", async () => {
+  const t = await start();
+  await t.press("j");
+  await t.press("j");
+  await t.press("space");
+  const pr = state.overlays.at(-1).props.pr;
+  const elsewhere = makeHandle();
+  /** @param {{ at: number, id: string }} ask */
+  const close = (ask) => {
+    elsewhere.focus();
+    writeStore({ name: "githubFocusAsk", value: ask });
+    timers.length = 0;
+    t.draw();
+    for (const f of timers.splice(0)) f(cx);
+    return state.focus !== elsewhere;
+  };
+  assert.equal(close({ at: Date.now(), id: "another" }), false);
+  assert.equal(close({ at: Date.now() - 60_000, id: pr.id }), false);
+  assert.equal(close({ at: Date.now() + 1, id: pr.id }), true);
+  assert.equal(t.gh.at, `pr:${pr.id}`);
+  const before = t.gh.at;
+  await t.press("j");
+  assert.notEqual(t.gh.at, before);
+});
+
 test("keys: ↓ j ↑ k move, space opens details, ↵ runs, a head folds, a chord and an unknown key pass", async () => {
   const t = await start();
   assert.equal(await t.press("down"), true);

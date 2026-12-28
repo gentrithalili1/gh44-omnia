@@ -8,10 +8,11 @@ import { v_flex, h_flex } from "gpui-base";
 import { props, closeOverlay, checking } from "herdr";
 import { getMainButton } from "../model/githubPicker.js";
 import { openGithubUrl, readGithubDetails, requestGithubSkills, runGithubAction } from "../io/github.js";
-import { forgetGithubDetails } from "../io/githubDetailsDialog.js";
+import { forgetGithubDetails, askGithubListFocus } from "../io/githubDetailsDialog.js";
 import { button, iconButton } from "../ui/kit.js";
 import { icon } from "../ui/icons.js";
 import { pop, enter, isEntered } from "../ui/motion.js";
+import { getEscapeKeys } from "./dialogKeys.js";
 import { createSkillPicker, skillPicker } from "./githubSkillPicker.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
@@ -19,7 +20,7 @@ import { createSkillPicker, skillPicker } from "./githubSkillPicker.js";
 /** @typedef {NonNullable<ReturnType<typeof readGithubDetails>>} GithubDetails */
 /** @typedef {import("../model/githubDetails.js").GithubDetail} GithubDetail */
 /** @typedef {"github" | "main" | "skill" | "close"} DetailsStop */
-/** @typedef {{ overlay: string | null, pr: PrRef, last: GithubDetails | null, handles: Record<DetailsStop, any>,
+/** @typedef {{ overlay: string | null, pr: PrRef, last: GithubDetails | null, root: any, handles: Record<DetailsStop, any>,
  *   picker: import("./githubSkillPicker.js").SkillPickerState, stages: Record<string, "from" | "to"> }} DetailsState */
 
 const COPY = {
@@ -30,7 +31,7 @@ const DIALOG_CONTEXT = "DeskGhDetails";
 const KEYS = [
   { keystroke: "tab", action: "ghd-next", context: DIALOG_CONTEXT },
   { keystroke: "shift-tab", action: "ghd-prev", context: DIALOG_CONTEXT },
-  { keystroke: "escape", action: "ghd-close", context: DIALOG_CONTEXT },
+  ...getEscapeKeys({ context: DIALOG_CONTEXT, action: "ghd-close" }),
 ];
 const STAGE_KEY = "panel";
 // The panel is as tall as its rows up to the box less this room for its shadow; then the rows scroll.
@@ -49,7 +50,7 @@ export const init = ({ view, cx }) => {
   const p = props() ?? {};
   /** @type {DetailsState} */
   const dlg = {
-    overlay: typeof p.overlay === "string" ? p.overlay : null, pr: { ...NO_PR, ...p.pr }, last: null,
+    overlay: typeof p.overlay === "string" ? p.overlay : null, pr: { ...NO_PR, ...p.pr }, last: null, root: cx.focus_handle(),
     handles: { github: cx.focus_handle(), main: cx.focus_handle(), skill: cx.focus_handle(), close: cx.focus_handle() },
     picker: createSkillPicker({ cx }), stages: {},
   };
@@ -63,11 +64,13 @@ export const init = ({ view, cx }) => {
 /** @param {{ view: any }} params */
 export const close = ({ view }) => forgetGithubDetails(stateOf(view)?.overlay ?? null);
 
-/** @param {DetailsState | null} dlg */
-const closeDialog = (dlg) => {
+// The list gets the keyboard back, unless the dialog goes to an agent.
+/** @param {DetailsState | null} dlg @param {{ isToAgent?: boolean }} [how] */
+const closeDialog = (dlg, { isToAgent = false } = {}) => {
   if (!dlg?.overlay) return;
   forgetGithubDetails(dlg.overlay);
   closeOverlay(dlg.overlay);
+  if (!isToAgent) askGithubListFocus(dlg.pr.id);
 };
 
 // ── Handlers ──
@@ -76,7 +79,7 @@ const closeDialog = (dlg) => {
 /** @param {{ dlg: DetailsState | null, cx: any }} params */
 const handleRun = ({ dlg, cx }) => {
   if (!dlg) return;
-  closeDialog(dlg);
+  closeDialog(dlg, { isToAgent: dlg.last?.row.action.kind === "agent" });
   runGithubAction({ id: dlg.pr.id, cx });
 };
 
@@ -86,6 +89,18 @@ const handleStep = ({ dlg, stops, step, cx }) => {
   const at = stops.findIndex((s) => dlg.handles[s].is_focused());
   dlg.picker.open = null;
   dlg.handles[stops[(Math.max(0, at) + step + stops.length) % stops.length]].focus();
+  cx.notify();
+};
+
+// esc: the open skill menu first, then the dialog.
+/** @param {{ dlg: DetailsState | null, cx: any }} params */
+const handleEscape = ({ dlg, cx }) => {
+  if (!dlg?.picker.open) {
+    closeDialog(dlg);
+    return;
+  }
+  dlg.picker.open = null;
+  dlg.handles.skill.focus();
   cx.notify();
 };
 
@@ -195,8 +210,9 @@ export const render = ({ view, ui }) => {
     .child(footer);
   const isIn = dlg ? isEntered({ stages: dlg.stages, key: STAGE_KEY }) : true;
   return div().id("ghd-root").size_full().py(SHADOW_PAD).flex().items_center().justify_center().key_context(DIALOG_CONTEXT)
+    .when(dlg !== null, (/** @type {any} */ el) => el.track_focus(dlg?.root))
     .on_action("ghd-next", (/** @type {any} */ _e, /** @type {any} */ cx) => handleStep({ dlg, stops, step: 1, cx }))
     .on_action("ghd-prev", (/** @type {any} */ _e, /** @type {any} */ cx) => handleStep({ dlg, stops, step: -1, cx }))
-    .on_action("ghd-close", () => closeDialog(dlg))
+    .on_action("ghd-close", (/** @type {any} */ _e, /** @type {any} */ cx) => handleEscape({ dlg, cx }))
     .child(pop(v_flex().id("ghd-pop").relative().w(PANEL_W).max_h_full().child(panel), { isIn, motion: ui.motion }));
 };

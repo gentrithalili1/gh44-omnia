@@ -778,12 +778,16 @@ const handleCancel = ({ view, cx = null }) => {
   closeDialog(nw);
 };
 
-// esc: keeps writing from the close bar, leaves full screen, else closes as Cancel does.
+// esc: closes an open menu, keeps writing from the close bar, leaves full screen, else closes as Cancel does.
 /** @param {{ view: any, cx: any }} params */
 const handleEscape = ({ view, cx }) => {
   const nw = stateOf(view);
   if (!nw) return;
-  if (!nw.isConfirm && nw.isFull) handleFull({ view });
+  // An open menu first, wherever the keyboard is.
+  if (nw.menu === "plus") closePlus({ view, cx });
+  else if (nw.menu === "model") closeModel({ view, cx });
+  else if (nw.menu !== null) closeMenu({ view, key: /** @type {PickerKey} */ (nw.menu), value: null, cx });
+  else if (!nw.isConfirm && nw.isFull) handleFull({ view });
   else handleCancel({ view, cx });
 };
 
@@ -1370,6 +1374,8 @@ const menu = ({ view, ui, key, groups, value, isSearchable, searchPlaceholder })
       nw.menu = null;
       nw.closedMenu = key;
       nw.closedAt = Date.now();
+      // The keyboard would go with the menu; what the press lands on may still take it.
+      nw.handles[key]?.focus();
       cx.notify();
     },
   });
@@ -1452,6 +1458,7 @@ const plusMenu = ({ view, ui }) => {
         nw.menu = null;
         nw.closedMenu = "plus";
         nw.closedAt = Date.now();
+        nw.input.focus();
         cx.notify();
       },
     }));
@@ -1475,6 +1482,7 @@ const plusMenu = ({ view, ui }) => {
       nw.plusMode = "list";
       nw.closedMenu = "plus";
       nw.closedAt = Date.now();
+      nw.input.focus();
       cx.notify();
     })
     .child(div().px(tokens.space.s2).text_size(tokens.type.xs).text_color(c.textSubtle).child(isDocs ? NEW_WORK_COPY.docsTitle : NEW_WORK_COPY.instructionsTitle))
@@ -1531,6 +1539,7 @@ const modelMenu = ({ view, ui }) => {
       nw.menu = null;
       nw.closedMenu = "model";
       nw.closedAt = Date.now();
+      nw.input.focus();
       cx.notify();
     },
   }));

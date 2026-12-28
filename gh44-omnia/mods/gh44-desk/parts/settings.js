@@ -23,6 +23,7 @@ import { NEW_WORK_COPY } from "../model/newWork.js";
 import { getChangedTypes } from "../model/githubPicker.js";
 import { getGithubType } from "../model/githubTypes.js";
 import { readGithubTypes, requestGithubSkills, setGithubChoice } from "../io/github.js";
+import { getEscapeKeys } from "./dialogKeys.js";
 import { createSkillPicker, skillPicker } from "./githubSkillPicker.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
@@ -51,6 +52,7 @@ const DIALOG_CONTEXT = "DeskSet";
 const NAV_CONTEXT = "DeskSetNav";
 const MENU_CONTEXT = "DeskSetMenu";
 const KEYS = [
+  ...getEscapeKeys({ context: DIALOG_CONTEXT, action: "set-close" }),
   { keystroke: "tab", action: "set-next", context: DIALOG_CONTEXT },
   { keystroke: "shift-tab", action: "set-prev", context: DIALOG_CONTEXT },
   { keystroke: "up", action: "set-nav-prev", context: NAV_CONTEXT },
@@ -80,7 +82,7 @@ const stateOf = (view) => view.settingsUi ?? null;
 export const init = ({ view, cx }) => {
   if (checking() || view.part !== "settings") return;
   const p = props() ?? {};
-  const names = [...SETTINGS_NAV.map((n) => `nav-${n.id}`), ...Array.from({ length: MAX_CONTROLS }, (_, i) => `ctl-${i}`), "reset", "close", "menu"];
+  const names = [...SETTINGS_NAV.map((n) => `nav-${n.id}`), ...Array.from({ length: MAX_CONTROLS }, (_, i) => `ctl-${i}`), "reset", "close", "menu", "root"];
   /** @type {SetState} */
   const set = {
     overlay: typeof p.overlay === "string" ? p.overlay : null,
@@ -113,6 +115,22 @@ const closeDialog = (set) => {
   if (!set?.overlay) return;
   forgetSettings(set.overlay);
   closeOverlay(set.overlay);
+};
+
+// esc: an open menu first, then the dialog.
+/** @param {{ set: SetState | null, cx: any }} params */
+const handleEscape = ({ set, cx }) => {
+  if (!set) return;
+  if (set.menu === null && set.skills.open === null) {
+    closeDialog(set);
+    return;
+  }
+  const rows = getControlRows(readTab());
+  const at = rows.findIndex((r) => r.key === set.menu || (r.control.kind === "skill" && r.control.typeId === set.skills.open));
+  set.menu = null;
+  set.skills.open = null;
+  set.handles[at < 0 ? `nav-${readTab()}` : `ctl-${at}`]?.focus();
+  cx.notify();
 };
 
 // ── Handlers ──
@@ -242,6 +260,8 @@ const menu = ({ view, ui, key, options, value, stop }) => {
       set.menu = null;
       set.closedMenu = key;
       set.closedAt = Date.now();
+      // The keyboard would go with the menu; what the press lands on may still take it.
+      set.handles[stop]?.focus();
       cx.notify();
     })
     .children(options.map((option, index) => {
@@ -477,6 +497,8 @@ export const render = ({ view, ui }) => {
     ],
   });
   return root.key_context(DIALOG_CONTEXT)
+    .when(set !== null, (/** @type {any} */ el) => el.track_focus(set?.handles.root))
+    .on_action("set-close", (/** @type {any} */ _e, /** @type {any} */ cx) => handleEscape({ set, cx }))
     .on_action("set-next", (/** @type {any} */ _e, /** @type {any} */ cx) => handleFocusStep({ view, step: 1, cx }))
     .on_action("set-prev", (/** @type {any} */ _e, /** @type {any} */ cx) => handleFocusStep({ view, step: -1, cx }))
     .child(pop(div().id("set-pop").relative().w(SETTINGS_BOX.width).h(SETTINGS_BOX.height).max_h_full().child(panel), { isIn, motion: ui.motion }));

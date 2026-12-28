@@ -2,6 +2,7 @@
 // active agent's repo, by who has to act. This file holds the head, the state and the keys; the
 // search bar is githubBar.js, the menus githubMenus.js, the list githubRows.js, the data io/github.js.
 // The keys work only while the panel has the keyboard (a click in it, or Herdr's pane.go).
+import { readStore } from "../io/shared.js";
 import { div } from "gpui-kit";
 import { v_flex, InputState, ScrollHandle } from "gpui-base";
 import { checking, settings } from "herdr";
@@ -31,7 +32,7 @@ import { readGithubScene } from "./githubScenes.js";
 // it last, so its ring shows. chipsDrawn: the chips as last drawn. usedSet: the saved set the list came
 // from, still known once a filter changed. hoverRow, hoverAct: the row and the button under the pointer, by row id.
 /**
- * @typedef {{ usedSet: { repo: string, id: string } | null, handle: any, handles: Record<string, any>, order: string[], tabAt: number, menuHandle: any, search: any, menuSearch: any, name: any, scroll: any, menuScroll: any, chipScroll: any, chipsDrawn: string, searchBox: import("./githubSearchText.js").SearchBox, isSearchFocused: boolean,
+ * @typedef {{ usedSet: { repo: string, id: string } | null, focusAskAt: number, handle: any, handles: Record<string, any>, order: string[], tabAt: number, menuHandle: any, search: any, menuSearch: any, name: any, scroll: any, menuScroll: any, chipScroll: any, chipsDrawn: string, searchBox: import("./githubSearchText.js").SearchBox, isSearchFocused: boolean,
  *   isKeyboard: boolean, at: string | null, hoverRow: string | null, hoverAct: string | null, width: number, menu: import("./githubMenus.js").GithubMenu | null,
  *   closedMenu: string | null, closedAt: number, isSyncing: boolean, syncedText: string, isFollowing: boolean, scene: number }} GithubState
  */
@@ -39,6 +40,8 @@ import { readGithubScene } from "./githubScenes.js";
 const CONTEXT = "DeskGithub";
 const OPEN_LABEL = "Pull requests on GitHub";
 const FOLLOW_MS = 50;
+// A PR details dialog that closed longer ago than this no longer moves the keyboard.
+const FOCUS_ASK_MS = 1000;
 const KEYS = [{ keystroke: "escape", action: "gh-escape", context: CONTEXT }, { keystroke: "tab", action: "gh-next", context: CONTEXT }, { keystroke: "shift-tab", action: "gh-prev", context: CONTEXT }, ...SEARCH_KEYS, ...MENU_KEYS];
 
 /** @param {any} view @returns {GithubState | null} */
@@ -51,7 +54,7 @@ export const init = ({ view, cx }) => {
   const gh = {
     handle: cx.focus_handle(), handles: makeFocusHandles(cx), order: [], tabAt: 0, menuHandle: cx.focus_handle(), search: InputState.new({ value: readGithub().text }), menuSearch: InputState.new({ value: "" }), name: InputState.new({ value: "" }),
     scroll: ScrollHandle.new(), menuScroll: ScrollHandle.new(), chipScroll: ScrollHandle.new(), chipsDrawn: "", searchBox: makeSearchBox(), isSearchFocused: false, isKeyboard: false, at: null, hoverRow: null, hoverAct: null, width: 0,
-    usedSet: null, menu: null, closedMenu: null, closedAt: 0, isSyncing: false, syncedText: readGithub().text, isFollowing: false, scene: 0,
+    usedSet: null, focusAskAt: 0, menu: null, closedMenu: null, closedAt: 0, isSyncing: false, syncedText: readGithub().text, isFollowing: false, scene: 0,
   };
   view.github = gh;
   cx.bind_keys(KEYS);
@@ -149,6 +152,26 @@ const goTo = ({ gh, stop }) => {
   gh.scroll.scroll_to_item(countGithubNotes(view) + getGithubStops(view.groups).findIndex((s) => s.key === stop.key));
 };
 
+// The PR details dialog closed (io/githubDetailsDialog.js): the keyboard is back on its row, also where
+// the PR moved to once its news was seen.
+/** @param {{ view: any, gh: GithubState }} params */
+const takeFocusBack = ({ view, gh }) => {
+  const ask = /** @type {{ at: number, id: string } | null} */ (readStore("githubFocusAsk"));
+  if (!ask || ask.at === gh.focusAskAt) return;
+  gh.focusAskAt = ask.at;
+  // Another window's panel opened it.
+  if (gh.at !== `pr:${ask.id}` || Date.now() - ask.at >= FOCUS_ASK_MS) return;
+  view.asyncCx.timer.after(0, (/** @type {any} */ cx) => {
+    const isKeyboard = gh.isKeyboard;
+    const stop = getGithubStops(readView().groups).find((s) => s.key === gh.at) ?? null;
+    if (stop) goTo({ gh, stop });
+    else gh.handle.focus();
+    // After a click there is no ring.
+    gh.isKeyboard = isKeyboard;
+    cx.notify();
+  });
+};
+
 // ↓ or ↵ in the search: the list takes the keyboard, on its first PR or where it was.
 /** @param {{ gh: GithubState | null, cx: any }} params */
 const handleToList = ({ gh, cx }) => {
@@ -211,10 +234,13 @@ const handleClearSearch = ({ gh, cx }) => {
   cx.notify();
 };
 
-/** @param {{ stop: GithubStop, isDetails: boolean, cx: any }} params */
-const handleStop = ({ stop, isDetails, cx }) => {
+/** @param {{ gh: GithubState, stop: GithubStop, isDetails: boolean, cx: any }} params */
+const handleStop = ({ gh, stop, isDetails, cx }) => {
   if (stop.kind === "group") toggleGithubGroup(stop.group.id);
-  else if (isDetails) openGithubDetails({ pr: stop.row.pr });
+  else if (isDetails) {
+    gh.at = stop.key;
+    openGithubDetails({ pr: stop.row.pr });
+  }
   else runGithubAction({ id: stop.row.id, cx });
 };
 
@@ -243,7 +269,7 @@ const handleKey = ({ gh, e, cx }) => {
       return true;
     case "space":
     case "enter":
-      if (stop) handleStop({ stop, isDetails: e.key === "space", cx });
+      if (stop) handleStop({ gh, stop, isDetails: e.key === "space", cx });
       return true;
     case "o":
       if (stop?.kind === "pr") openGithubUrl({ url: stop.row.url, cx });
@@ -340,6 +366,7 @@ export const render = ({ view: copy, ui, tab }) => {
     if (view.activeSet && view.repo) gh.usedSet = { repo: view.repo.repo, id: view.activeSet.id };
     syncText({ view: copy, gh, text: view.text });
     followSearch({ view: copy, gh });
+    takeFocusBack({ view: copy, gh });
     // The line's edges fade by its layout, known only once these chips are drawn.
     const chipsDrawn = view.chips.map((c) => `${c.title}${c.text}`).join("|");
     if (chipsDrawn !== gh.chipsDrawn) {

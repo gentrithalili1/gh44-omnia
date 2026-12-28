@@ -29,6 +29,11 @@ export const closeGithubDetails = () => {
   writeStore({ name: "githubDetailsOverlay", value: null });
 };
 
+// The GitHub list takes the keyboard again: Herdr itself gives it to its own focused pane, which is
+// the terminal unless pane.go went onto the panel.
+/** @param {string} id the PR's */
+export const askGithubListFocus = (id) => writeStore({ name: "githubFocusAsk", value: { at: Date.now(), id } });
+
 // The dialog went (×, esc, its action): forget its id if it is still this one.
 /** @param {string | null} id */
 export const forgetGithubDetails = (id) => {

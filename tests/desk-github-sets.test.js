@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
-import { moveSets } from "../gh44-omnia/mods/gh44-desk/model/githubSets.js";
+import { hasNoRoom, moveSets } from "../gh44-omnia/mods/gh44-desk/model/githubSets.js";
 
 // Saved sets by repo, and the one move out of gh44-omnia's shared list.
 const set = (id, name, filters = {}) => ({ id, name, filters });
@@ -28,7 +28,15 @@ test("a repo's own set of the same name stays, and the moved one gets a number",
   assert.deepEqual(names(sets), { "acme/web": ["thunder prs", "Thunder PRs 2"] });
 });
 
-const state = { shared: {}, calls: [], files: new Map() };
+test("a move past the limit keeps every set; then only a name the repo has can be saved", () => {
+  const many = (from, count) => Array.from({ length: count }, (_, i) => set(`${from}${i}`, `${from} ${i}`));
+  const { sets, waiting } = moveSets({ old: { github: many("old", 20) }, stored: { "acme/web": many("own", 5) }, waiting: null, repos: ["acme/web"] });
+  assert.deepEqual([sets["acme/web"].length, waiting.length], [25, 0]);
+  const has = (saved, name) => hasNoRoom({ saved, repo: "acme/web", name });
+  assert.deepEqual([has(sets, "New"), has(sets, " OWN 0 "), has({ "acme/web": many("a", 19) }, "New"), has({ "acme/web": many("a", 20) }, "New")], [true, false, false, true]);
+});
+
+const state = { shared: {}, calls: [], notes: [], files: new Map() };
 globalThis.__herdr = state;
 state.spaces = [{ id: "web", active: true, folder: "/code/web", branch: "main", tabs: [] }, { id: "notes", active: false, folder: "/code/notes", branch: "main", tabs: [] }];
 const HERDR = `const h = globalThis.__herdr;
@@ -39,7 +47,7 @@ export const exec = (cmd, args, options) => { h.calls.push([cmd, args]); return 
 export const run = () => {}; export const readTextFile = async (p) => h.files.get(p) ?? null;
 export const writeTextFile = async (p, text, before) => { if ((h.files.get(p) ?? null) !== before) throw new Error("stale"); h.files.set(p, text); };
 export const theme = () => ({}); export const props = () => ({}); export const home = () => "/h"; export const keys = () => []; export const layoutOptions = () => ({});
-export const nextCommand = () => null; export const updates = () => null; export const focused = () => null; export const notify = () => {}; export const openOverlay = () => {};
+export const nextCommand = () => null; export const updates = () => null; export const focused = () => null; export const notify = (n) => { h.notes.push(n); }; export const openOverlay = () => {};
 export const closeOverlay = () => {}; export const pickFiles = async () => null; export const pickFolder = async () => null; export const hc = async () => ({ code: 0, stdout: "", stderr: "" });`;
 registerHooks({ resolve: (s, c, next) => (s === "herdr" ? { url: `data:text/javascript,${encodeURIComponent(HERDR)}`, shortCircuit: true } : next(s, c)) });
 const github = await import("../gh44-omnia/mods/gh44-desk/io/github.js");
@@ -100,4 +108,23 @@ test("the move waits until git answered for every open repo, runs once and never
   await show("acme/new");
   assert.deepEqual(shownNames(), [], "a new repo starts empty");
   assert.deepEqual(state.shared["omnia.savedFilters"], old);
+});
+
+test("a full repo says so and keeps all its sets; one over an old name, or after a remove, is saved", async () => {
+  await show("me/notes");
+  const saved = () => readStore("githubSets")["me/notes"];
+  const clock = Date.now;
+  let now = clock();
+  Date.now = () => (now += 1);
+  for (let i = saved().length; i < 20; i++) assert.equal(github.saveGithubSet(`Set ${i}`), true);
+  const before = structuredClone(saved());
+  assert.equal(github.saveGithubSet("One more"), false);
+  assert.deepEqual(saved(), before);
+  assert.match(JSON.stringify(state.notes), /Not saved: a repo keeps 20 saved filters/);
+  assert.equal(github.saveGithubSet("set 5"), true);
+  assert.equal(saved().length, 20);
+  github.removeGithubSet(before[0].id);
+  assert.equal(github.saveGithubSet("One more"), true);
+  Date.now = clock;
+  assert.equal(saved().length, 20);
 });

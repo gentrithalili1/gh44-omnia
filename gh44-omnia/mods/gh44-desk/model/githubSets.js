@@ -1,7 +1,7 @@
 // Pure, so tests/ can load it.
 // The GitHub panel tab's saved sets live by repo, { ["owner/name"]: sets }, in Desk's own store. Before,
 // all repos shared gh44-omnia's list: its sets move over once, and that list is only read.
-import { MAX_SET_NAME, getFilterSets } from "../lib/omnia/saved-filters.js";
+import { MAX_SET_NAME, MAX_SETS_PER_TAB, getFilterSets } from "../lib/omnia/saved-filters.js";
 import { toRecord } from "../lib/omnia/guards.js";
 
 /** @typedef {import("../lib/omnia/saved-filters.js").FilterSet} FilterSet */
@@ -32,8 +32,18 @@ const getFreeName = ({ name, sets }) => {
   }
 };
 
+// Whether a repo has no room for a set of this name: the lib's save would drop its oldest. A name it has
+// already is replaced, so that one always fits.
+/** @param {{ saved: unknown, repo: string, name: string }} params */
+export const hasNoRoom = ({ saved, repo, name }) => {
+  const sets = getFilterSets({ saved, tab: toSetsKey(repo) });
+  const title = name.trim().slice(0, MAX_SET_NAME).toLowerCase();
+  return sets.length >= MAX_SETS_PER_TAB && !sets.some((s) => s.name.toLowerCase() === title);
+};
+
 // The sets after a move, and those still waiting for a repo they fit. waiting null: nothing moved yet,
-// so the old list is read. Every set ends up in a repo or keeps waiting; none is dropped.
+// so the old list is read. Every set ends up in a repo or keeps waiting; none is dropped,
+// so a repo can get more than the limit: they stay, and a new one waits for room (hasNoRoom).
 /** @param {{ old: unknown, stored: unknown, waiting: FilterSet[] | null, repos: string[] }} params repos: all known now. @returns {{ sets: RepoSets, waiting: FilterSet[] }} */
 export const moveSets = ({ old, stored, waiting, repos }) => {
   const sets = /** @type {RepoSets} */ ({ ...toRecord(stored) });

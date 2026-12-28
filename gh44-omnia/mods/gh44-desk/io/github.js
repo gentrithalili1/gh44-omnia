@@ -20,7 +20,7 @@
 //   runGithubAction({ id, cx })  openGithubUrl({ url, cx })
 //   markGithubSeen(id)          its news is seen; the three ways to open a PR call it (these two and openGithubDetails)
 import { shared, spaces } from "herdr";
-import { SAVED_FILTERS_STORE, removeFilterSet, renameFilterSet, saveFilterSet } from "../lib/omnia/saved-filters.js";
+import { MAX_SETS_PER_TAB, SAVED_FILTERS_STORE, removeFilterSet, renameFilterSet, saveFilterSet } from "../lib/omnia/saved-filters.js";
 import { GITHUB_URL } from "../lib/omnia/github.js";
 import { toRecord } from "../lib/omnia/guards.js";
 import {
@@ -32,7 +32,7 @@ import { GITHUB_TYPES, getChoiceOptions, getReviewSkills, getTypeChoice, isRevie
 import { getAgentDetails, getStatusDetails } from "../model/githubDetails.js";
 import { getRepoOptions, getShownRepo, toShownRepo } from "../model/githubRepos.js";
 import { getGithubMenu, getMenuSkill } from "../model/githubMenu.js";
-import { moveSets, toSetsKey } from "../model/githubSets.js";
+import { hasNoRoom, moveSets, toSetsKey } from "../model/githubSets.js";
 import { getSeen, markSeen } from "../model/githubNews.js";
 import { withDetails } from "../model/githubQuery.js";
 import { DEMO_GITHUB_REPOS, DEMO_LOGIN, DEMO_PR_AGENTS, DEMO_SAVED_SETS, DEMO_SKILLS, DEMO_SPACE_REPOS, DEMO_TEAMS, getDemoPrs, searchDemoPrs } from "../model/githubDemo.js";
@@ -325,11 +325,15 @@ export const clearGithubFilters = () => {
   changeFilters(clearFilters);
 };
 
-// The scope, the filters and the search's text under a name, for the shown repo; the same name (any case) is replaced. false: no name given.
+// The scope, the filters and the search's text under a name, for the shown repo; the same name (any case) is replaced. false: no name given, or no room for one more, which a toast says.
 /** @param {string} name */
 export const saveGithubSet = (name) => {
   const repo = readShownName();
   if (!repo || !name.trim()) return false;
+  if (hasNoRoom({ saved: readSavedSets(), repo, name })) {
+    showToast({ text: `Not saved: a repo keeps ${MAX_SETS_PER_TAB} saved filters. Remove one first` });
+    return false;
+  }
   writeSavedSets(saveFilterSet({ saved: readSavedSets(), tab: toSetsKey(repo), name, filters: toSetFilters({ filters: readFilters(repo), text: readText(repo) }), id: `${Date.now()}` }));
   return true;
 };

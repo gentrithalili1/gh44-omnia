@@ -10,7 +10,10 @@ import { toRecord } from "../lib/omnia/guards.js";
 /** @typedef {import("./githubTypes.js").GithubPr} GithubPr */
 /** @typedef {{ scope: string, authors: string[], labels: string[], teams: string[], reviews: string, assignees: string[], checks: string, sort: string }} GithubFilters */
 /** @typedef {"authors" | "labels" | "teams" | "reviews" | "assignees" | "checks" | "sort"} GithubField */
-/** @typedef {{ title: string, field: GithubField, isMulti: boolean, hasAvatars: boolean, options: { value: string, label: string }[] }} GithubFilterDef */
+// Whether a filter's list is here. ready: all of it, so no options means there are none. loading and
+// error (tried again soon): the options are only those the shown PRs carry and the picked ones.
+/** @typedef {"ready" | "loading" | "error"} OptionsStatus */
+/** @typedef {{ title: string, field: GithubField, isMulti: boolean, hasAvatars: boolean, optionsStatus: OptionsStatus, options: { value: string, label: string }[] }} GithubFilterDef */
 
 export { GITHUB_SCOPES, NO_ASSIGNEE, isGithubQuery };
 
@@ -71,23 +74,23 @@ export const isNarrowed = ({ filters, text }) => text.trim() !== "" || countAllP
 // loaded; what the shown PRs carry and what is picked is always there.
 /**
  * @param {{ prs: GithubPr[], filters: GithubFilters, users: { login: string, name: string }[], labels: string[],
- *   teams: { value: string, label: string, isMine: boolean }[] }} params
+ *   teams: { value: string, label: string, isMine: boolean }[], statuses: Record<"teams" | "labels" | "people", OptionsStatus> }} params
  * @returns {GithubFilterDef[]}
  */
-export const getGithubFilterDefs = ({ prs, filters, users, labels, teams }) => [
-  { title: "Author", field: "authors", isMulti: true, hasAvatars: true, options: getUserOptions({ users, logins: [...prs.map((p) => p.author), ...filters.authors] }) },
-  { title: "Label", field: "labels", isMulti: true, hasAvatars: false, options: toOptions([...labels, ...prs.flatMap((p) => p.labels), ...filters.labels]) },
-  { title: "Team", field: "teams", isMulti: true, hasAvatars: false, options: getTeamOptions({ teams, picked: filters.teams }) },
-  { title: "Reviews", field: "reviews", isMulti: false, hasAvatars: false, options: REVIEW_OPTIONS },
+export const getGithubFilterDefs = ({ prs, filters, users, labels, teams, statuses }) => [
+  { title: "Author", field: "authors", isMulti: true, hasAvatars: true, optionsStatus: statuses.people, options: getUserOptions({ users, logins: [...prs.map((p) => p.author), ...filters.authors] }) },
+  { title: "Label", field: "labels", isMulti: true, hasAvatars: false, optionsStatus: statuses.labels, options: toOptions([...labels, ...prs.flatMap((p) => p.labels), ...filters.labels]) },
+  { title: "Team", field: "teams", isMulti: true, hasAvatars: false, optionsStatus: statuses.teams, options: getTeamOptions({ teams, picked: filters.teams }) },
+  { title: "Reviews", field: "reviews", isMulti: false, hasAvatars: false, optionsStatus: "ready", options: REVIEW_OPTIONS },
   {
-    title: "Assignee", field: "assignees", isMulti: true, hasAvatars: true,
+    title: "Assignee", field: "assignees", isMulti: true, hasAvatars: true, optionsStatus: statuses.people,
     options: [
       { value: NO_ASSIGNEE, label: "Assigned to nobody" },
       ...getUserOptions({ users, logins: [...prs.flatMap((p) => p.assignees), ...filters.assignees.filter((a) => a !== NO_ASSIGNEE)] }),
     ],
   },
-  { title: "CI", field: "checks", isMulti: false, hasAvatars: false, options: CI_OPTIONS },
-  { title: "Sort", field: "sort", isMulti: false, hasAvatars: false, options: GITHUB_SORT_OPTIONS },
+  { title: "CI", field: "checks", isMulti: false, hasAvatars: false, optionsStatus: "ready", options: CI_OPTIONS },
+  { title: "Sort", field: "sort", isMulti: false, hasAvatars: false, optionsStatus: "ready", options: GITHUB_SORT_OPTIONS },
 ];
 
 // The chips under the search bar: "Author: ana, bo", "Label: any of 3".

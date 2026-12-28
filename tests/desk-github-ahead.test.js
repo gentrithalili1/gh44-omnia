@@ -88,11 +88,11 @@ test("after a restart the last list shows before GitHub answers", async () => {
 
 test("a stored file is read only whole, of this version and repo", () => {
   const entry = { prs: [], total: 0, hasMore: false, at: 5, cost: 4 };
-  const stored = { login: "me", teams: { teams: [], at: 1 }, needs: entry, list: { key: "list|o/r|q", entry } };
+  const stored = { login: "me", options: { teams: { items: [], at: 1 }, labels: { items: ["bug"], at: 1 }, people: null }, needs: entry, list: { key: "list|o/r|q", entry } };
   const text = toStoredText({ repo: "o/r", ...stored });
   assert.deepEqual(readStoredText({ repo: "o/r", text }), stored);
   assert.equal(readStoredText({ repo: "o/other", text }), null);
-  for (const bad of [null, "", "{", "[]", text.replace('"version":1', '"version":0')]) assert.equal(readStoredText({ repo: "o/r", text: bad }), null);
+  for (const bad of [null, "", "{", "[]", text.replace('"version":2', '"version":0')]) assert.equal(readStoredText({ repo: "o/r", text: bad }), null);
   assert.equal(readStoredText({ repo: "o/r", text: text.replace('"prs":[]', '"prs":3') })?.needs, null);
   assert.equal(toStoredText({ repo: "o/r", ...stored, needs: { ...entry, prs: [{ title: "x".repeat(1_000_000) }] } }), null, "longer than Herdr reads");
   assert.equal(getStoredName("O/r.js"), "o__r.js.json");

@@ -8,6 +8,7 @@
 //   readGithubTypes()           Settings: each PR type with its choice and the picker's options
 //   readNeedsCount()            the number on the icon (the watch writes it to panelCounts.github)
 // Act:
+//   retryGithubOptions(field)   a filter whose options did not load (filterDefs[].optionsStatus "error")
 //   refreshGithub()  pickGithubRepo(repo)  setGithubText(text)  toggleGithubGroup(id)
 //   pickGithubScope(scope)  pickGithubFilter({ field, value })  clearGithubFilter(field)  clearGithubFilters()
 //   saveGithubSet(name)  useGithubSet(id)  removeGithubSet(id)  renameGithubSet({ id, name })  updateGithubSet(id)
@@ -33,7 +34,7 @@ import { isPanelTabOn } from "../model/panelTabs.js";
 import { getShellTerm, getStageMember } from "../model/tabs.js";
 import { getMember } from "../model/world.js";
 import {
-  forgetFresh, getGithubLogin, getListEntry, getNeedsEntry, getPlace, getRepoMeta, getSkills, getTeams, getWorktreeOf, lookNow, markTyped, readFolderOf, readFolderOfSpace, readFolderRepos, requestSkills, startGithubLoads,
+  forgetFresh, getGithubLogin, getListEntry, getNeedsEntry, getOptionsStatus, getPlace, getRepoMeta, getSkills, getTeams, getWorktreeOf, lookNow, markTyped, readFolderOf, readFolderOfSpace, readFolderRepos, requestSkills, retryOptions, startGithubLoads,
 } from "./githubLoad.js";
 import { readSettings } from "./settings.js";
 import { isStarting, startPrAgent } from "./githubRun.js";
@@ -171,6 +172,13 @@ const readList = (repo) => {
   };
 };
 
+/** @param {string} repo @returns {Record<"teams" | "labels" | "people", import("../model/githubFilters.js").OptionsStatus>} */
+const readOptionStatuses = (repo) => {
+  /** @param {"teams" | "labels" | "people"} field */
+  const get = (field) => (isDemo() ? "ready" : getOptionsStatus({ repo, field }));
+  return { teams: get("teams"), labels: get("labels"), people: get("people") };
+};
+
 /** @returns {GithubView} */
 export const readGithub = () => keepForRun("github", () => {
   const { repos, shown, agentRepo } = readRepos();
@@ -184,7 +192,7 @@ export const readGithub = () => keepForRun("github", () => {
   const meta = isDemo() ? { users: [], labels: [] } : getRepoMeta(name);
   // The options come from every PR known here, so picking one author leaves the others to pick.
   const known = shown ? [...prs, ...(readNeedsPrs(shown) ?? [])] : [];
-  const filterDefs = getGithubFilterDefs({ prs: known, filters, ...meta, teams: isDemo() ? DEMO_TEAMS : getTeams(name) });
+  const filterDefs = getGithubFilterDefs({ prs: known, filters, ...meta, teams: isDemo() ? DEMO_TEAMS : getTeams(name), statuses: readOptionStatuses(name) });
   const isEmpty = list.status === "ready" && prs.length === 0 && !narrowed && filters.scope === "all";
   return {
     ...list, status: isEmpty ? "empty" : list.status,
@@ -248,6 +256,15 @@ const changeFilters = (change) => {
 export const refreshGithub = () => {
   const repo = readShownName();
   if (repo && !isDemo()) forgetFresh({ repo });
+};
+
+// Which list a filter's options come from.
+const OPTIONS_OF = /** @type {const} */ ({ authors: "people", assignees: "people", labels: "labels", teams: "teams" });
+// Reads a filter's options again, now (its def's optionsStatus is "error").
+/** @param {import("../model/githubFilters.js").GithubField} field */
+export const retryGithubOptions = (field) => {
+  const repo = readShownName();
+  if (repo && !isDemo() && field in OPTIONS_OF) retryOptions({ repo, field: OPTIONS_OF[/** @type {keyof typeof OPTIONS_OF} */ (field)] });
 };
 
 // Shows another repo until another agent is active, or for good when the tab does not follow it; the active agent's own is no pick.

@@ -5,15 +5,16 @@
 // then, one after another, the lists of every other open repo, so a first switch shows its list at
 // once. The last lists are also on disk (model/githubStored.js), for a restart. Nothing runs in demo mode or under `herdr-app check`. Thin.
 import { exec, spaces, panes, terminals, checking, appHome, readTextFile, writeTextFile } from "herdr";
-import { loadOrgTeams, loadRepoLabels, loadRepoName, loadRepoUsers, toPullRequestPage } from "../lib/omnia/github.js";
+import { loadRepoName, toPullRequestPage } from "../lib/omnia/github.js";
 import { toMessage } from "../lib/omnia/guards.js";
 import { where } from "../lib/spaces/spaceGit.js";
 import { LIST_SKILLS, readSkills } from "../lib/agents/skills.js";
 import { getGithubListQuery, isGithubQuery } from "../model/githubFilters.js";
 import { GITHUB_LIST_MAX, GITHUB_PAGE_SIZE, getGithubFailure, getNeedsMaxAge, getNeedsPageSize, getNeedsQuery, getOthersMaxAge, getRetryMs, getSearchDocument, withNodes } from "../model/githubQuery.js";
-import { getStoredName, readStoredText, toStoredText } from "../model/githubStored.js";
+import { OPTION_FIELDS, getStoredName, readStoredText, toStoredText } from "../model/githubStored.js";
 import { getGithubRepos, getPlaceKey } from "../model/githubRepos.js";
 import { readRepoPlace } from "./git.js";
+import { loadLabels, loadPeople, loadTeams } from "./githubOptions.js";
 import { keepForRun } from "./runCache.js";
 import { readStore, writeStore } from "./shared.js";
 import { isDemo, readWorld } from "./live.js";
@@ -39,9 +40,8 @@ const SKILLS_REFRESH_MS = 300_000;
 const GH_TIMEOUT_MS = 60_000;
 const SKILLS_TIMEOUT_MS = 10_000;
 const CACHE_LIMIT = 30;
-// My teams change rarely; an empty answer may be a failed one, so it is asked again sooner.
-const TEAMS_REFRESH_MS = 6 * 3_600_000;
-const NO_TEAMS_RETRY_MS = 600_000;
+// Teams, labels and people change rarely.
+const OPTIONS_REFRESH_MS = 6 * 3_600_000;
 const STORED_DIR = "data/gh44-desk/github";
 
 /** @type {Map<string, GithubEntry>} */
@@ -50,10 +50,9 @@ const cache = new Map();
 const inflight = new Set();
 /** @type {Record<string, import("../model/githubRepos.js").RepoPlace & { at: number }>} */
 const places = {};
-/** @type {Map<string, { users: { login: string, name: string }[], labels: string[] }>} */
-const repoMeta = new Map();
-/** @type {Map<string, import("../model/githubStored.js").OrgTeams>} */
-const orgTeams = new Map();
+// The filters' lists, by getOptionsKey. items null: never read; failures: failed reads since the last good one.
+/** @type {Map<string, { items: any[] | null, at: number, failures: number }>} */
+const optionLists = new Map();
 // skills null: read, and it failed.
 /** @type {Map<string, { skills: { name: string, description: string }[] | null, at: number }>} */
 const skillLists = new Map();
@@ -89,10 +88,23 @@ const getListKey = (repo, query) => `list|${repo}|${query}`;
 // ── What is known, for reading ──
 
 export const getGithubLogin = () => login;
-/** @param {string} repo */
-export const getTeams = (repo) => orgTeams.get(repo.split("/")[0])?.teams ?? [];
-/** @param {string} repo */
-export const getRepoMeta = (repo) => repoMeta.get(repo) ?? { users: [], labels: [] };
+/** @typedef {"teams" | "labels" | "people"} OptionsField */
+// Teams are the org's, so its repos share them.
+/** @param {{ repo: string, field: OptionsField }} params */
+const getOptionsKey = ({ repo, field }) => `${field}|${field === "teams" ? repo.split("/")[0] : repo}`;
+/** @param {string} repo @returns {import("./githubOptions.js").TeamOption[]} */
+export const getTeams = (repo) => optionLists.get(getOptionsKey({ repo, field: "teams" }))?.items ?? [];
+/** @param {string} repo @returns {{ users: import("./githubOptions.js").PersonOption[], labels: string[] }} */
+export const getRepoMeta = (repo) => ({
+  users: optionLists.get(getOptionsKey({ repo, field: "people" }))?.items ?? [], labels: optionLists.get(getOptionsKey({ repo, field: "labels" }))?.items ?? [],
+});
+// ready: read, now or before a failure, so an empty list is really empty. error: never read yet, and tried again soon.
+/** @param {{ repo: string, field: OptionsField }} params @returns {import("../model/githubFilters.js").OptionsStatus} */
+export const getOptionsStatus = ({ repo, field }) => {
+  const list = optionLists.get(getOptionsKey({ repo, field }));
+  if (list?.items) return "ready";
+  return list ? "error" : "loading";
+};
 /** @param {string} repo @returns {GithubEntry | null} */
 export const getNeedsEntry = (repo) => cache.get(getNeedsKey(repo)) ?? null;
 /** @param {GithubRepo | null} repo null: not listed yet. */
@@ -270,9 +282,12 @@ const ensureStored = ({ cx, repo }) => {
         storedTexts.set(repo, text);
         const stored = readStoredText({ repo, text });
         if (!stored) return;
-        const org = repo.split("/")[0];
         login ??= stored.login;
-        if (stored.teams && !orgTeams.has(org)) orgTeams.set(org, stored.teams);
+        for (const field of OPTION_FIELDS) {
+          const key = getOptionsKey({ repo, field });
+          const list = stored.options[field];
+          if (list && !optionLists.get(key)?.items) optionLists.set(key, { ...list, failures: 0 });
+        }
         for (const [key, entry] of /** @type {const} */ ([[getNeedsKey(repo), stored.needs], [stored.list?.key, stored.list?.entry]])) {
           if (key && entry && !cache.has(key)) keep(key, { ...entry, error: null, failures: 0 });
         }
@@ -285,13 +300,19 @@ const ensureStored = ({ cx, repo }) => {
   return false;
 };
 
+/** @param {{ repo: string, field: OptionsField }} params */
+const toKeptOptions = ({ repo, field }) => {
+  const list = optionLists.get(getOptionsKey({ repo, field }));
+  return list?.items ? { items: list.items, at: list.at } : null;
+};
+
 /** @param {string} repo */
 const writeStored = async (repo) => {
   const key = savedKeys.get(repo);
   /** @param {GithubEntry | undefined} entry */
   const toKept = (entry) => (entry?.prs ? { prs: entry.prs, total: entry.total, hasMore: entry.hasMore, at: entry.at, cost: entry.cost } : null);
   const list = toKept(key ? cache.get(key) : undefined);
-  const text = toStoredText({ repo, login, teams: orgTeams.get(repo.split("/")[0]) ?? null, needs: toKept(cache.get(getNeedsKey(repo))), list: key && list ? { key, entry: list } : null });
+  const text = toStoredText({ repo, login, options: Object.fromEntries(OPTION_FIELDS.map((field) => [field, toKeptOptions({ repo, field })])), needs: toKept(cache.get(getNeedsKey(repo))), list: key && list ? { key, entry: list } : null });
   if (text === null) return;
   const path = getStoredPath(repo);
   const before = storedTexts.get(repo) ?? null;
@@ -360,46 +381,62 @@ const ensureSkills = ({ cx, repo }) => {
   });
 };
 
-// The people and labels the filters offer, once per repo.
+// One of the filters' lists, again when it is old. A failed read keeps the last one and is tried again
+// soon, later after each failure.
+/** @param {{ cx: any, repo: string, key: string, load: () => Promise<any[]> }} params */
+const ensureOptions = ({ cx, repo, key, load }) => {
+  const known = optionLists.get(key);
+  const lasts = known && known.failures > 0 ? getRetryMs({ reason: "failed", failures: known.failures }) : OPTIONS_REFRESH_MS;
+  if (known && Date.now() - known.at < lasts) return;
+  ensureOnce({
+    cx, key,
+    load: async () => {
+      try {
+        optionLists.set(key, { items: await load(), at: Date.now(), failures: 0 });
+        save({ cx, repo });
+      } catch (error) {
+        optionLists.set(key, { items: known?.items ?? null, at: Date.now(), failures: (known?.failures ?? 0) + 1 });
+        throw error;
+      }
+    },
+  });
+};
+
 /** @param {{ cx: any, repo: string }} params */
-const ensureRepoMeta = ({ cx, repo }) => {
-  const at = readFolderRepos().find((r) => r.repo === repo)?.at;
-  if (!repoMeta.has(repo) && at) {
-    ensureOnce({
-      cx, key: `meta|${repo}`,
-      load: async () => {
-        const [labels, users] = await Promise.all([loadRepoLabels({ folder: at.folder, machine: at.machine ?? undefined }), loadRepoUsers({ repo, machine: undefined })]);
-        repoMeta.set(repo, { labels, users });
-      },
-    });
-  }
+const ensureRepoOptions = ({ cx, repo }) => {
+  ensureOptions({ cx, repo, key: getOptionsKey({ repo, field: "labels" }), load: () => loadLabels(repo) });
+  ensureOptions({ cx, repo, key: getOptionsKey({ repo, field: "people" }), load: () => loadPeople(repo) });
 };
 
 // The org's teams, mine marked: whose requests are for me, and "For your team".
 /** @param {{ cx: any, repo: string }} params */
 const ensureTeams = ({ cx, repo }) => {
-  const org = repo.split("/")[0];
   const me = login;
-  const known = orgTeams.get(org);
-  if (!me || (known && Date.now() - known.at < (known.teams.length > 0 ? TEAMS_REFRESH_MS : NO_TEAMS_RETRY_MS))) return;
-  ensureOnce({
-    cx, key: `teams|${org}`,
-    load: async () => {
-      const teams = await loadOrgTeams({ org, login: me });
-      // A failed read answers none: the last ones stay.
-      orgTeams.set(org, { teams: teams.length > 0 ? teams : known?.teams ?? [], at: Date.now() });
-    },
-  });
+  if (me) ensureOptions({ cx, repo, key: getOptionsKey({ repo, field: "teams" }), load: () => loadTeams({ org: repo.split("/")[0], login: me }) });
 };
 
 // ── Asked for by a click ──
+
+// Read again at the next look. The last good list stays until the new one is here.
+/** @param {{ repo: string, field: OptionsField }} params */
+const forgetOptions = ({ repo, field }) => {
+  const key = getOptionsKey({ repo, field });
+  const items = optionLists.get(key)?.items;
+  if (items) optionLists.set(key, { items, at: 0, failures: 0 });
+  else optionLists.delete(key);
+};
+/** @param {{ repo: string, field: OptionsField }} params */
+export const retryOptions = (params) => {
+  forgetOptions(params);
+  bumpGithub();
+  lookNow();
+};
 
 // Everything the shown repo has is loaded again at the next look, now.
 /** @param {{ repo: string }} params */
 export const forgetFresh = ({ repo }) => {
   for (const [key, entry] of cache) if (key.startsWith(`list|${repo}|`) || key === getNeedsKey(repo)) cache.set(key, { ...entry, error: null, at: 0 });
-  repoMeta.delete(repo);
-  orgTeams.delete(repo.split("/")[0]);
+  for (const field of OPTION_FIELDS) forgetOptions({ repo, field });
   skillLists.clear();
   lookNow();
 };
@@ -466,7 +503,7 @@ export const startGithubLoads = ({ cx, readWanted, onLook }) => {
     const entry = cache.get(wanted.key);
     if (entry?.prs) lastList = { repo: name, entry };
     if (!wanted.isTextInQuery || Date.now() - typedAt > TYPING_MS) ensurePrs({ cx, repo: name, key: wanted.key, query: wanted.query, hasComments: false, maxAge });
-    ensureRepoMeta({ cx, repo: name });
+    ensureRepoOptions({ cx, repo: name });
     loadAhead({ cx, repos: others });
   };
   // The last owner's loads ended with its copy, and may not have said so.

@@ -4,12 +4,15 @@
 import { toRecord } from "../lib/omnia/guards.js";
 
 /** @typedef {{ prs: import("./githubTypes.js").GithubPr[], total: number, hasMore: boolean, at: number, cost: number }} StoredEntry */
-/** @typedef {{ teams: { value: string, label: string, isMine: boolean }[], at: number }} OrgTeams */
+// The filters' lists; people: who can be assigned.
+export const OPTION_FIELDS = /** @type {const} */ (["teams", "labels", "people"]);
+/** @typedef {{ items: any[], at: number }} StoredOptions */
+/** @typedef {Partial<Record<(typeof OPTION_FIELDS)[number], StoredOptions | null>>} StoredOptionLists */
 // list: the one of the repo's saved filters, with the key it is cached under.
-/** @typedef {{ login: string | null, teams: OrgTeams | null, needs: StoredEntry | null, list: { key: string, entry: StoredEntry } | null }} StoredRepo */
+/** @typedef {{ login: string | null, options: StoredOptionLists, needs: StoredEntry | null, list: { key: string, entry: StoredEntry } | null }} StoredRepo */
 
-// Changes with a PR's shape (githubTypes.js GithubPr), so an older file is not read.
-const VERSION = 1;
+// Changes with the file's shape or a PR's (githubTypes.js GithubPr), so an older file is not read.
+const VERSION = 2;
 // Herdr reads files up to 1 MiB.
 const TEXT_LIMIT = 900_000;
 
@@ -21,8 +24,8 @@ const toStoredEntry = (entry) => entry && { prs: entry.prs, total: entry.total, 
 
 // null: too long to be read again.
 /** @param {{ repo: string } & StoredRepo} params */
-export const toStoredText = ({ repo, login, teams, needs, list }) => {
-  const text = JSON.stringify({ version: VERSION, repo, login, teams, needs: toStoredEntry(needs), list: list && { key: list.key, entry: toStoredEntry(list.entry) } });
+export const toStoredText = ({ repo, login, options, needs, list }) => {
+  const text = JSON.stringify({ version: VERSION, repo, login, options, needs: toStoredEntry(needs), list: list && { key: list.key, entry: toStoredEntry(list.entry) } });
   return text.length > TEXT_LIMIT ? null : text;
 };
 
@@ -31,6 +34,12 @@ const readEntry = (value) => {
   const { prs, total, hasMore, at, cost } = toRecord(value);
   if (!Array.isArray(prs) || typeof at !== "number") return null;
   return { prs, total: typeof total === "number" ? total : prs.length, hasMore: hasMore === true, at, cost: typeof cost === "number" ? cost : 0 };
+};
+
+/** @param {unknown} value @returns {StoredOptions | null} */
+const readOptions = (value) => {
+  const { items, at } = toRecord(value);
+  return Array.isArray(items) && typeof at === "number" ? { items, at } : null;
 };
 
 // null: no file, a broken one, or one of another version or repo.
@@ -48,10 +57,10 @@ export const readStoredText = ({ repo, text }) => {
   if (saved.version !== VERSION || saved.repo !== repo) return null;
   const { key, entry } = toRecord(saved.list);
   const list = readEntry(entry);
-  const { teams, at } = toRecord(saved.teams);
+  const options = toRecord(saved.options);
   return {
     login: typeof saved.login === "string" ? saved.login : null,
-    teams: Array.isArray(teams) && typeof at === "number" ? { teams, at } : null,
+    options: Object.fromEntries(OPTION_FIELDS.map((field) => [field, readOptions(options[field])])),
     needs: readEntry(saved.needs), list: typeof key === "string" && list ? { key, entry: list } : null,
   };
 };

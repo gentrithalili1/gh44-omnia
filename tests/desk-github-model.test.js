@@ -118,7 +118,7 @@ test("filters start at Pull requests, are kept per repo and survive junk", () =>
 
 test("chips name the picked values, any of n for many", () => {
   const filters = { ...DESK_GITHUB_DEFAULTS, authors: ["theo-r"], labels: ["cart", "bug", "search"] };
-  const defs = getGithubFilterDefs({ prs: PRS, filters, users: [], labels: [], teams: DEMO_TEAMS });
+  const defs = getGithubFilterDefs({ statuses: { teams: "ready", labels: "ready", people: "ready" }, prs: PRS, filters, users: [], labels: [], teams: DEMO_TEAMS });
   const chips = getGithubChips({ defs, filters });
   assert.deepEqual(chips.map((c) => c.field), ["authors", "labels"]);
   assert.match(JSON.stringify(chips[0]), /theo-r/);

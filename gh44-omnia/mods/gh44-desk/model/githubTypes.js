@@ -73,8 +73,10 @@ export const getReviewSkills = (omniaSettings) => {
   return [...new Set([...(typeof first === "string" && !NO_SKILL.test(first) ? [first] : []), BUILT_IN_REVIEW_SKILL])];
 };
 
-// More skills that only read someone else's PR: none checks out a branch or edits files.
-const READING_SKILLS = ["review-pr", "code-review", "security-review"];
+// More skills that read the PR by its link and leave the folder they start in as it is; the join ones work
+// in worktrees of their own. Not here: security-review reviews the branch checked out, and join-review
+// writes its report into the folder.
+const READING_SKILLS = ["review-pr", "code-review", "join-code-review", "join-code-rereview"];
 
 // Whether a skill runs in the repo's main checkout: a review of someone else's PR. Any other may change
 // files, so it gets the PR's worktree.

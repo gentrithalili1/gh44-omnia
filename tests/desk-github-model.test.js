@@ -375,8 +375,8 @@ test("a review run: gh44-omnia's own review skills and the known reading ones on
   }
   const reviewSkills = getReviewSkills(undefined);
   const isRun = (skill) => isReviewRun({ typeId: "othersPullRequest", skill, reviewSkills });
-  assert.deepEqual(["gh44-code-review", "review-pr", "code-review", "security-review"].map(isRun), [true, true, true, true]);
-  assert.deepEqual(["gh44-address-review", "gh44-resolve-conflicts", "resolve-pr-review", "fix-it"].map(isRun), [false, false, false, false]);
+  for (const skill of ["gh44-code-review", "review-pr", "code-review", "join-code-review", "join-code-rereview"]) assert.equal(isRun(skill), true, skill);
+  for (const skill of ["security-review", "join-review", "gh44-address-review", "gh44-resolve-conflicts", "resolve-pr-review", "fix-it"]) assert.equal(isRun(skill), false, skill);
   assert.equal(isReviewRun({ typeId: "othersPullRequest", skill: "team-review", reviewSkills: getReviewSkills(saved(["team-review"])) }), true);
   assert.equal(isReviewRun({ typeId: "myPullRequest", skill: "review-pr", reviewSkills }), false);
   assert.equal(isReviewRun({ typeId: "myPullRequest", skill: "gh44-code-review", reviewSkills }), false);

@@ -81,6 +81,7 @@ export const getGithubScenes = (base) => {
     "github-options-loading": open({ menu: "chip", field: "teams", stores: team, change: withOptions("loading") }),
     "github-options-failed": open({ menu: "filters", field: "teams", stores: team, change: withOptions("error") }),
     "github-search": open({ stores: { githubText: { repo: STOREFRONT, text: "checkout the" } } }),
+    "github-query": open({ hasKeyboard: true, stores: { githubText: { repo: STOREFRONT, text: `is:open label:"ready for review" -label:bug author:ines-m foo:bar cart` } } }),
     "github-nomatch": open({ stores: { githubText: { repo: STOREFRONT, text: "nothing like this" } } }),
     "github-empty": open({ change: withPatch({ status: "empty" }) }),
     "github-loading": open({ change: withPatch({ status: "loading" }) }),

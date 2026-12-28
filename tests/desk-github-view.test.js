@@ -28,7 +28,7 @@ const make = () => { const el = { kids: [], calls: {}, on: {} };
 export const div = make; export const svg = make; export const image = make; export const v_flex = make; export const h_flex = make; export class View {}
 export const Input = { new: (s) => make().input(s) }; export const Textarea = Input; export const HoverCard = { new: () => make() }; export const Popup = { new: (id, trigger) => make().id(id).child(trigger) };
 export const InputState = { new: ({ value = "" } = {}) => { const on = {}; let v = value; const s = { value: () => v, on: (e, f) => { on[e] = f; }, fire: (e) => on[e]?.({}, h.cx),
-  set_value: (n) => { v = n; }, focus: () => { const old = h.focus; h.focus = s; if (old !== s) { old?.fire?.("blur"); s.fire("focus"); } }, blur: () => {}, set_selected_range: (r) => { s.range = r; } }; return s; } };
+  set_value: (n) => { v = n; }, focus: () => { const old = h.focus; h.focus = s; if (old !== s) { old?.fire?.("blur"); s.fire("focus"); } }, blur: () => {}, set_selected_range: (r) => { s.range = r; }, selected_range: () => s.range ?? { start: v.length, end: v.length } }; return s; } };
 export const TextareaState = InputState; export const ScrollHandle = { new: () => ({ at: null, scroll_to_item(i) { this.at = i; }, offset: () => ({ x: 0, y: 0 }), content_size: () => ({ width: 0, height: 0 }), viewport_size: () => ({ width: 0, height: 0 }) }) };
 export const h_resizable = make; export const canvas = make; export const img = make; export const TextView = { markdown: make, html: make };`;
 /** @type {Record<string, string>} */
@@ -490,4 +490,27 @@ test("a set in use and changed since offers Update, which keeps its name; anothe
   await t.click(t.byId("gh-menu-scope-row-1"));
   await t.click(t.byId("gh-filters"));
   assert.equal(t.byId(updateId), undefined);
+});
+
+test("a query's field is watched while it has the keyboard, and a letter being composed is not overwritten", async () => {
+  const t = await start();
+  t.gh.search.focus();
+  await t.type(t.gh.search, "is:open caf");
+  timers.length = 0;
+  t.gh.isFollowing = false;
+  t.draw();
+  assert.equal(timers.length, 1, "one watch, not one per draw");
+  t.draw();
+  assert.equal(timers.length, 1);
+  // Composing: the field has a letter it sent no change for.
+  t.gh.search.set_value("is:open caf\u00b4");
+  let isRedrawn = false;
+  timers.shift()({ ...cx, notify: () => { isRedrawn = true; } });
+  assert.equal(isRedrawn, true);
+  t.draw();
+  assert.equal(t.gh.search.value(), "is:open caf\u00b4");
+  assert.equal(t.gh.isSyncing, false, "nothing is about to write the field");
+  t.gh.search.fire("blur");
+  timers.shift()(cx);
+  assert.equal(timers.length, 0, "it ends with the keyboard");
 });

@@ -5,10 +5,12 @@ import { div } from "gpui-kit";
 import { v_flex, h_flex, Input } from "gpui-base";
 import { clearGithubFilter } from "../io/github.js";
 import { SEARCH_CLEAR_STOP, chipStop, clearStop, getChipField } from "../model/githubFocus.js";
+import { hasQueryValue } from "../model/githubQueryText.js";
 import { withAlpha } from "../model/tokens.js";
 import { getFieldLine, hoverLayer, isHovered, ringLayer, trackHover } from "../ui/kit.js";
 import { icon } from "../ui/icons.js";
 import { asStop, getFocusedStop, hasRing } from "./githubFocus.js";
+import { highlightedInput } from "./githubSearchText.js";
 import { isGithubMenuOpen, toggleGithubMenu, withGithubMenu } from "./githubMenus.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
@@ -95,7 +97,7 @@ const searchField = ({ gh, ui, text, isNarrow, onList, onEscape, onClear, onStep
     .child(icon({ name: "search", size: tokens.size.icon, color: c.textSubtle }))
     .child(div().relative().flex_1().min_w(0).overflow_hidden().accessibility_label(SEARCH_LABEL)
       .when(value === "", (/** @type {any} */ b) => b.child(div().absolute().top(0).left(0).w_full().truncate().text_size(tokens.type.sm).text_color(c.textSubtle).child(isNarrow ? NARROW_PLACEHOLDER : PLACEHOLDER)))
-      .when(gh !== null, (/** @type {any} */ b) => b.child(Input.new(gh?.search).w_full().text_size(tokens.type.sm).text_color(c.text))))
+      .when(gh !== null, (/** @type {any} */ b) => b.child(hasQueryValue(value) ? highlightedInput({ gh: /** @type {GithubState} */ (gh), ui }) : Input.new(gh?.search).w_full().text_size(tokens.type.sm).text_color(c.text))))
     .when(value !== "", (/** @type {any} */ el) => el.child(asStop(trackHover(div().id(clearId).relative().flex_none().h(SEARCH_CLEAR_W).w(SEARCH_CLEAR_W).flex().items_center().justify_center().rounded(tokens.radius.sm).cursor_pointer()
       .role("button").accessibility_label("Clear search").tooltip("Clear search")
       .child(hoverLayer({ id: `${clearId}-hover`, ui, isOn: isClearHover, color: c.hover, radius: tokens.radius.sm }))

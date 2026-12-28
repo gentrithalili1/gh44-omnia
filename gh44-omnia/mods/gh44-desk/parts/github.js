@@ -5,6 +5,7 @@
 import { div } from "gpui-kit";
 import { v_flex, InputState, ScrollHandle } from "gpui-base";
 import { checking, settings } from "herdr";
+import { hasQueryValue } from "../model/githubQueryText.js";
 import { SEARCH_STOP, getChipField, getFocusOrder, getStopAt, getStopName, stepFocus } from "../model/githubFocus.js";
 import { getShownChips } from "../model/githubMenus.js";
 import { getGithubStops, stepGithubStop } from "../model/githubPanel.js";
@@ -16,6 +17,7 @@ import { closePanel } from "../io/panel.js";
 import { panelClose } from "./panelClose.js";
 import { MENU_KEYS } from "./newWorkSelect.js";
 import { SEARCH_KEYS, githubBar } from "./githubBar.js";
+import { makeSearchBox } from "./githubSearchText.js";
 import { asStop, focusStop, getFocusedStop, hasRing, makeFocusHandles } from "./githubFocus.js";
 import { closeGithubMenu, handleMenuSearch, isGithubMenuOpen, makeGithubMenu, stepMenuFoot, toggleGithubMenu, withGithubMenu } from "./githubMenus.js";
 import { countGithubNotes, githubList } from "./githubRows.js";
@@ -29,13 +31,14 @@ import { readGithubScene } from "./githubScenes.js";
 // it last, so its ring shows. chipsDrawn: the chips as last drawn. usedSet: the saved set the list came
 // from, still known once a filter changed. hoverRow, hoverAct: the row and the button under the pointer, by row id.
 /**
- * @typedef {{ usedSet: { repo: string, id: string } | null, handle: any, handles: Record<string, any>, order: string[], tabAt: number, menuHandle: any, search: any, menuSearch: any, name: any, scroll: any, menuScroll: any, chipScroll: any, chipsDrawn: string, isSearchFocused: boolean,
+ * @typedef {{ usedSet: { repo: string, id: string } | null, handle: any, handles: Record<string, any>, order: string[], tabAt: number, menuHandle: any, search: any, menuSearch: any, name: any, scroll: any, menuScroll: any, chipScroll: any, chipsDrawn: string, searchBox: import("./githubSearchText.js").SearchBox, isSearchFocused: boolean,
  *   isKeyboard: boolean, at: string | null, hoverRow: string | null, hoverAct: string | null, width: number, menu: import("./githubMenus.js").GithubMenu | null,
- *   closedMenu: string | null, closedAt: number, isSyncing: boolean, scene: number }} GithubState
+ *   closedMenu: string | null, closedAt: number, isSyncing: boolean, syncedText: string, isFollowing: boolean, scene: number }} GithubState
  */
 
 const CONTEXT = "DeskGithub";
 const OPEN_LABEL = "Pull requests on GitHub";
+const FOLLOW_MS = 50;
 const KEYS = [{ keystroke: "escape", action: "gh-escape", context: CONTEXT }, { keystroke: "tab", action: "gh-next", context: CONTEXT }, { keystroke: "shift-tab", action: "gh-prev", context: CONTEXT }, ...SEARCH_KEYS, ...MENU_KEYS];
 
 /** @param {any} view @returns {GithubState | null} */
@@ -47,13 +50,14 @@ export const init = ({ view, cx }) => {
   /** @type {GithubState} */
   const gh = {
     handle: cx.focus_handle(), handles: makeFocusHandles(cx), order: [], tabAt: 0, menuHandle: cx.focus_handle(), search: InputState.new({ value: readGithub().text }), menuSearch: InputState.new({ value: "" }), name: InputState.new({ value: "" }),
-    scroll: ScrollHandle.new(), menuScroll: ScrollHandle.new(), chipScroll: ScrollHandle.new(), chipsDrawn: "", isSearchFocused: false, isKeyboard: false, at: null, hoverRow: null, hoverAct: null, width: 0,
-    usedSet: null, menu: null, closedMenu: null, closedAt: 0, isSyncing: false, scene: 0,
+    scroll: ScrollHandle.new(), menuScroll: ScrollHandle.new(), chipScroll: ScrollHandle.new(), chipsDrawn: "", searchBox: makeSearchBox(), isSearchFocused: false, isKeyboard: false, at: null, hoverRow: null, hoverAct: null, width: 0,
+    usedSet: null, menu: null, closedMenu: null, closedAt: 0, isSyncing: false, syncedText: readGithub().text, isFollowing: false, scene: 0,
   };
   view.github = gh;
   cx.bind_keys(KEYS);
   gh.search.on("change", (/** @type {any} */ _e, /** @type {any} */ cx) => {
-    if (gh.search.value() !== readGithub().text) setGithubText(gh.search.value());
+    gh.syncedText = gh.search.value();
+    if (gh.syncedText !== readGithub().text) setGithubText(gh.syncedText);
     cx.notify();
   });
   for (const event of /** @type {const} */ (["focus", "blur"])) {
@@ -83,16 +87,36 @@ const readView = () => {
 };
 
 // The text went from outside the field (another repo, Clear filters): the field follows it, a tick
-// later, as a render may not write to it.
+// later, as a render may not write to it. syncedText: the text both had last. While a letter is being
+// composed (´ and then e) the field alone differs, and a write would drop it.
 /** @param {{ view: any, gh: GithubState, text: string }} params */
 const syncText = ({ view, gh, text }) => {
-  if (gh.isSyncing || gh.search.value() === text) return;
+  if (gh.isSyncing || gh.syncedText === text) return;
   gh.isSyncing = true;
   view.asyncCx.timer.after(0, (/** @type {any} */ cx) => {
     gh.isSyncing = false;
     const now = readGithub().text;
+    gh.syncedText = now;
     if (gh.search.value() !== now) gh.search.set_value(now);
     cx.notify();
+  });
+};
+
+// A held arrow, a dragged selection and a letter being composed send no event, so while the field has
+// the keyboard and draws its text itself (parts/githubSearchText.js), it is looked at for changes.
+/** @param {{ view: any, gh: GithubState }} params */
+const followSearch = ({ view, gh }) => {
+  if (gh.isFollowing || !gh.isSearchFocused || !hasQueryValue(gh.search.value())) return;
+  const read = () => {
+    const { start, end } = gh.search.selected_range();
+    return `${start} ${end} ${gh.search.value()}`;
+  };
+  const before = read();
+  gh.isFollowing = true;
+  view.asyncCx.timer.after(FOLLOW_MS, (/** @type {any} */ cx) => {
+    gh.isFollowing = false;
+    if (read() !== before) cx.notify();
+    followSearch({ view, gh });
   });
 };
 
@@ -314,6 +338,7 @@ export const render = ({ view: copy, ui, tab }) => {
     }
     if (view.activeSet && view.repo) gh.usedSet = { repo: view.repo.repo, id: view.activeSet.id };
     syncText({ view: copy, gh, text: view.text });
+    followSearch({ view: copy, gh });
     // The line's edges fade by its layout, known only once these chips are drawn.
     const chipsDrawn = view.chips.map((c) => `${c.title}${c.text}`).join("|");
     if (chipsDrawn !== gh.chipsDrawn) {

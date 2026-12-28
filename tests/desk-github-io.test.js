@@ -269,10 +269,10 @@ test("demo mode follows the active agent too", async () => {
 
 test("live: with the switch off nothing loads and the count goes", async () => {
   writeStore({ name: "settings", value: { "panel:github": false } });
-  const before = state.calls.length;
+  const before = state.calls.filter(([cmd]) => cmd !== "find").length;
   await tick();
   await tick();
-  assert.equal(state.calls.length, before);
+  assert.equal(state.calls.filter(([cmd]) => cmd !== "find").length, before);
   assert.equal(readStore("panelCounts").github, 0);
   assert.equal(github.readGithub().reason, "off");
 });

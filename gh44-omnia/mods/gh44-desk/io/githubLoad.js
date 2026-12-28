@@ -11,7 +11,7 @@ import { where } from "../lib/spaces/spaceGit.js";
 import { LIST_SKILLS, readSkills } from "../lib/agents/skills.js";
 import { getGithubListQuery, isGithubQuery } from "../model/githubFilters.js";
 import { GITHUB_LIST_MAX, GITHUB_PAGE_SIZE, getGithubFailure, getNeedsMaxAge, getNeedsPageSize, getNeedsQuery, getOthersMaxAge, getRetryMs, getSearchDocument, withNodes } from "../model/githubQuery.js";
-import { OPTION_FIELDS, SKILLS_FILE, getStoredName, readStoredSkills, readStoredText, toStoredSkills, toStoredText } from "../model/githubStored.js";
+import { OPTION_FIELDS, SKILLS_FILE, STORED_DAYS, getStoredName, isStoredFile, readStoredSkills, readStoredText, toStoredSkills, toStoredText } from "../model/githubStored.js";
 import { getGithubRepos, getPlaceKey } from "../model/githubRepos.js";
 import { readRepoPlace } from "./git.js";
 import { getMissingPeople, loadAvatars } from "./githubAvatars.js";
@@ -42,6 +42,7 @@ const GH_TIMEOUT_MS = 60_000;
 const SKILLS_TIMEOUT_MS = 10_000;
 // Lists of a search or of filters no longer on that are kept.
 const CACHE_LIMIT = 30;
+const CLEAN_EVERY_MS = 86_400_000;
 // Teams, labels and people change rarely.
 const OPTIONS_REFRESH_MS = 6 * 3_600_000;
 const STORED_DIR = "data/gh44-desk/github";
@@ -71,6 +72,10 @@ const storedTexts = new Map();
 /** @type {Set<string>} */
 const unsaved = new Set();
 let isStoredDirReady = false;
+// Off with the GitHub switch, and then the files go.
+let isStoring = false;
+let isStoredCleared = false;
+let cleanedAt = 0;
 let isSkillsFileRead = false;
 let isSkillsUnsaved = false;
 /** @type {string | null} */
@@ -93,6 +98,7 @@ const getListKey = (repo, query) => `list|${repo}|${query}`;
 
 export const getGithubLogin = () => login;
 /** @typedef {"teams" | "labels" | "people"} OptionsField */
+const TEAMS_KEY = "teams|";
 // Teams are the org's, so its repos share them.
 /** @param {{ repo: string, field: OptionsField }} params */
 const getOptionsKey = ({ repo, field }) => `${field}|${field === "teams" ? repo.split("/")[0] : repo}`;
@@ -214,6 +220,18 @@ const keep = (key, entry) => {
   for (const old of spare.slice(0, Math.max(0, spare.length - CACHE_LIMIT))) cache.delete(old);
 };
 
+// Whose gh it is, from every answer. Another account sees other PRs, teams and news: the last one's go.
+/** @param {string | undefined} viewer */
+const noteLogin = (viewer) => {
+  if (!viewer || viewer === login) return;
+  if (login !== null) {
+    cache.clear();
+    lastList = null;
+    for (const key of [...optionLists.keys()]) if (key.startsWith(TEAMS_KEY)) optionLists.delete(key);
+  }
+  login = viewer;
+};
+
 // Every PR of a query, a page at a time, up to GITHUB_LIST_MAX.
 /** @param {{ query: string, hasComments: boolean, pageSize: number }} params @returns {Promise<{ status: "success", prs: GithubPr[], total: number, hasMore: boolean, cost: number } | { status: "error", error: GithubError }>} */
 const loadPrs = async ({ query, hasComments, pageSize }) => {
@@ -228,7 +246,7 @@ const loadPrs = async ({ query, hasComments, pageSize }) => {
       const r = await exec("gh", args, { timeout: GH_TIMEOUT_MS });
       if (r.code !== 0) return { status: "error", error: getGithubFailure({ text: r.stderr || r.stdout }) };
       const { data } = JSON.parse(r.stdout);
-      login = data.viewer?.login ?? login;
+      noteLogin(data.viewer?.login);
       cost += data.rateLimit?.cost ?? 0;
       const page = toPullRequestPage(data);
       const seen = new Set(prs.map((pr) => pr.id));
@@ -309,13 +327,15 @@ const ensureStored = ({ cx, repo }) => {
         const stored = readStoredText({ repo, text });
         if (!stored) return;
         login ??= stored.login;
+        const isMine = stored.login === login;
         for (const field of OPTION_FIELDS) {
+          if (field === "teams" && !isMine) continue;
           const key = getOptionsKey({ repo, field });
           const list = stored.options[field];
           if (list && !optionLists.get(key)?.items) optionLists.set(key, { ...list, failures: 0 });
         }
         for (const [key, entry] of /** @type {const} */ ([[getNeedsKey(repo), stored.needs], [stored.list?.key, stored.list?.entry]])) {
-          if (key && entry && !cache.has(key)) keep(key, { ...entry, error: null, failures: 0 });
+          if (isMine && key && entry && !cache.has(key)) keep(key, { ...entry, error: null, failures: 0 });
         }
       } finally {
         storedRead.add(repo);
@@ -367,8 +387,35 @@ const writeStored = async (repo) => {
 // One write of a repo's file at a time; what loads meanwhile is written after it.
 /** @param {{ cx: any, repo: string }} params */
 const save = ({ cx, repo }) => {
+  if (!isStoring) return;
   unsaved.add(repo);
-  ensureOnce({ cx, key: `save|${repo}`, isQuiet: true, load: async () => { while (unsaved.delete(repo)) await writeStored(repo); } });
+  ensureOnce({ cx, key: `save|${repo}`, isQuiet: true, load: async () => { while (unsaved.delete(repo)) if (isStoring) await writeStored(repo); } });
+};
+
+// Deletes the files written here: all, or those of repos not open for STORED_DAYS.
+/** @param {{ isAll: boolean }} params */
+const removeStored = async ({ isAll }) => {
+  const dir = `${appHome()}/${STORED_DIR}`;
+  const r = await exec("find", [dir, "-maxdepth", "1", "-type", "f", "-name", "*.json", ...(isAll ? [] : ["-mtime", `+${STORED_DAYS}`])]);
+  for (const path of r.code === 0 ? r.stdout.split("\n").filter(Boolean) : []) {
+    const text = await readTextFile(path).catch(() => null);
+    if (isStoredFile({ name: path.slice(dir.length + 1), text })) await exec("rm", ["-f", path]);
+  }
+};
+// Once a day while the switch is on, and once when it goes off, after the last write.
+/** @param {{ cx: any, isOn: boolean }} params */
+const ensureStoredCleaned = ({ cx, isOn }) => {
+  isStoring = isOn;
+  if (isOn) {
+    isStoredCleared = false;
+    if (Date.now() - cleanedAt < CLEAN_EVERY_MS) return;
+    cleanedAt = Date.now();
+    ensureOnce({ cx, key: "clean", isQuiet: true, load: () => removeStored({ isAll: false }) });
+    return;
+  }
+  if (isStoredCleared || [...inflight].some((key) => key === "clean" || key.startsWith("save|"))) return;
+  isStoredCleared = true;
+  ensureOnce({ cx, key: "clean", isQuiet: true, load: () => removeStored({ isAll: true }) });
 };
 
 // Which GitHub repo each space's, each agent's and the active folder is in, asked once per folder.
@@ -432,6 +479,7 @@ const writeSkills = async () => {
 
 /** @param {any} cx */
 const saveSkills = (cx) => {
+  if (!isStoring) return;
   isSkillsUnsaved = true;
   ensureOnce({
     cx, key: "save|skills", isQuiet: true,
@@ -475,7 +523,8 @@ const ensureOptions = ({ cx, key, load, onLoad, maxAge = OPTIONS_REFRESH_MS }) =
         optionLists.set(key, { items: await load(), at: Date.now(), failures: 0 });
         onLoad();
       } catch (error) {
-        optionLists.set(key, { items: known?.items ?? null, at: Date.now(), failures: (known?.failures ?? 0) + 1 });
+        // The list as it is now: another login drops the teams.
+        optionLists.set(key, { items: optionLists.get(key)?.items ?? null, at: Date.now(), failures: (known?.failures ?? 0) + 1 });
         throw error;
       }
     },
@@ -493,7 +542,11 @@ const ensureRepoOptions = ({ cx, repo }) => {
 /** @param {{ cx: any, repo: string }} params */
 const ensureTeams = ({ cx, repo }) => {
   const me = login;
-  if (me) ensureOptions({ cx, key: getOptionsKey({ repo, field: "teams" }), load: () => loadTeams({ org: repo.split("/")[0], login: me }), onLoad: () => save({ cx, repo }) });
+  if (me) ensureOptions({ cx, key: getOptionsKey({ repo, field: "teams" }), load: async () => {
+    const teams = await loadTeams({ org: repo.split("/")[0], login: me });
+    if (login !== me) throw new Error("another gh login meanwhile");
+    return teams;
+  }, onLoad: () => save({ cx, repo }) });
 };
 
 // Everyone whose picture the panel may draw: the authors and the people of the news, then the filters' people.
@@ -578,6 +631,7 @@ export const startGithubLoads = ({ cx, readWanted, onLook }) => {
   let shownBefore = "";
   look = (cx) => {
     const { isOn, isOpen, active, repo, search, others } = readWanted();
+    ensureStoredCleaned({ cx, isOn });
     if (!isOn) return;
     ensurePlaces({ cx, active });
     ensureSkills({ cx, repo });

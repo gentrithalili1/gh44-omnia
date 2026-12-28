@@ -14,7 +14,16 @@ export const OPTION_FIELDS = /** @type {const} */ (["teams", "labels", "people"]
 // Changes with the file's shape or a PR's (githubTypes.js GithubPr), so an older file is not read.
 const VERSION = 2;
 // Herdr reads files up to 1 MiB.
-const TEXT_LIMIT = 900_000;
+const BYTE_LIMIT = 900_000;
+// A repo not open for this long loses its file.
+export const STORED_DAYS = 30;
+
+// The text's size in UTF-8: a letter past ASCII takes 2 or 3 bytes, an emoji's two halves 2 each.
+/** @param {string} text */
+const isTooBig = (text) => {
+  if (text.length > BYTE_LIMIT || text.length * 3 <= BYTE_LIMIT) return text.length > BYTE_LIMIT;
+  return text.length + (text.match(/[\u0080-\u07ff\ud800-\udfff]/g)?.length ?? 0) + 2 * (text.match(/[\u0800-\ud7ff\ue000-\uffff]/g)?.length ?? 0) > BYTE_LIMIT;
+};
 
 /** @param {string} repo "owner/name" */
 export const getStoredName = (repo) => `${repo.replace(/[^\w.-]+/g, "__").toLowerCase()}.json`;
@@ -26,7 +35,7 @@ const toStoredEntry = (entry) => entry && { prs: entry.prs, total: entry.total, 
 /** @param {{ repo: string } & StoredRepo} params */
 export const toStoredText = ({ repo, login, options, needs, list }) => {
   const text = JSON.stringify({ version: VERSION, repo, login, options, needs: toStoredEntry(needs), list: list && { key: list.key, entry: toStoredEntry(list.entry) } });
-  return text.length > TEXT_LIMIT ? null : text;
+  return isTooBig(text) ? null : text;
 };
 
 /** @param {unknown} value @returns {StoredEntry | null} */
@@ -75,9 +84,24 @@ const SKILL_FOLDERS_MAX = 20;
 
 // lists: by the checkout's folder, "" for the user's own alone.
 /** @param {Record<string, StoredOptions>} lists @returns {string} */
-export const toStoredSkills = (lists) => JSON.stringify({
-  version: SKILLS_VERSION, lists: Object.fromEntries(Object.entries(lists).sort(([, a], [, b]) => b.at - a.at).slice(0, SKILL_FOLDERS_MAX)),
-});
+export const toStoredSkills = (lists) => {
+  const latest = Object.entries(lists).sort(([, a], [, b]) => b.at - a.at).slice(0, SKILL_FOLDERS_MAX);
+  const toText = () => JSON.stringify({ version: SKILLS_VERSION, lists: Object.fromEntries(latest) });
+  while (latest.length > 0 && isTooBig(toText())) latest.pop();
+  return toText();
+};
+
+// Whether a file in the folder is one written here, of any version: only those are ever deleted.
+/** @param {{ name: string, text: string | null }} params */
+export const isStoredFile = ({ name, text }) => {
+  try {
+    const { version, repo, lists } = toRecord(JSON.parse(text ?? "null"));
+    if (typeof version !== "number") return false;
+    return name === SKILLS_FILE ? lists !== undefined : typeof repo === "string" && getStoredName(repo) === name;
+  } catch {
+    return false;
+  }
+};
 
 /** @param {string | null} text @returns {Record<string, StoredOptions>} */
 export const readStoredSkills = (text) => {

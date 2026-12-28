@@ -128,7 +128,7 @@ export const STORE = {
   // Slice 7.2: macOS Reduce motion as the last copy read it, so a copy (an overlay) starts with it
   // before its own read answers: boolean
   reducedMotion: { key: "omnia.desk.reducedMotion", initial: false },
-  // The GitHub panel tab (io/github.js). Its saved sets are gh44-omnia's (omnia.savedFilters).
+  // The GitHub panel tab (io/github.js).
   // The shown repo, the active agent then and whether it was picked by hand, which holds until another agent is active: { repo, agent, isPick } | null; demo mode's apart
   githubRepo: { key: "omnia.desk.githubRepo", initial: /** @type {unknown} */ (null) },
   githubRepoDemo: { key: "omnia.desk.githubRepoDemo", initial: /** @type {unknown} */ (null) },
@@ -144,6 +144,10 @@ export const STORE = {
   // The news seen (model/githubNews.js GithubSeen): since null until the first run; demo mode's apart
   githubSeen: { key: "omnia.desk.githubSeen", initial: /** @type {{ since: string | null, prs: Record<string, string> }} */ ({ since: null, prs: {} }) },
   githubSeenDemo: { key: "omnia.desk.githubSeenDemo", initial: /** @type {{ since: string | null, prs: Record<string, string> }} */ ({ since: null, prs: {} }) },
+  // Saved sets by repo ("owner/name"): { [repo]: { id, name, filters }[] }
+  githubSets: { key: "omnia.desk.githubSets", initial: /** @type {Record<string, unknown>} */ ({}) },
+  // gh44-omnia's sets no open repo fits yet (model/githubSets.js); null until its list was moved over
+  githubSetsWaiting: { key: "omnia.desk.githubSetsWaiting", initial: /** @type {{ id: string, name: string, filters: Record<string, unknown> }[] | null} */ (null) },
   // Demo mode's saved sets, null for its sample one (model/githubDemo.js)
   githubSetsDemo: { key: "omnia.desk.githubSetsDemo", initial: /** @type {Record<string, unknown> | null} */ (null) },
   // Bumped when gh answered or a start moved on (io/githubLoad.js keeps the data), so every copy draws again

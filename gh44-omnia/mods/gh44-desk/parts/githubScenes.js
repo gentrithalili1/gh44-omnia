@@ -76,7 +76,7 @@ export const getGithubScenes = (base) => {
     "github-rows": open({ stop: (stops) => stops[2]?.key ?? null, hovered: 3 }),
     "github-filters": open({ menu: "filters", field: "labels", stores: filtered({ labels: ["cart", "checkout"], checks: ["failing"] }) }),
     "github-naming": open({ menu: "filters", isNaming: true, stores: { githubText: { repo: STOREFRONT, text: "cart" } } }),
-    "github-scope": open({ menu: "scope", stores: { ...team, githubSetsDemo: { github: [...DEMO_SAVED_SETS.github, TEXT_SET] } } }),
+    "github-scope": open({ menu: "scope", stores: { ...team, githubSetsDemo: { [STOREFRONT]: [...DEMO_SAVED_SETS[STOREFRONT], TEXT_SET] } } }),
     "github-repo": open({ menu: "repo" }),
     "github-chip": open({ menu: "chip", field: "checks", stores: filtered({ checks: ["passing"], authors: ["mara-k", "theo-r"] }) }),
     "github-labels": open({ menu: "chip", field: "labels", stores: team }),

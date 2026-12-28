@@ -17,8 +17,10 @@ export const DEMO_GITHUB_REPOS = ["storefront", "design-tokens", "payments-api"]
 /** @type {Record<string, string>} */
 export const DEMO_SPACE_REPOS = { omnia: `${OWNER}/storefront`, mods: `${OWNER}/storefront`, theme: `${OWNER}/design-tokens` };
 export const DEMO_SKILLS = ["gh44-address-review", "gh44-code-review", "gh44-debug", "gh44-resolve-conflicts", "gh44-verify", "review-pr", "security-review"].map((name) => ({ name, description: "" }));
+// By repo, as githubSets.js keeps them.
+/** @type {Record<string, import("../lib/omnia/saved-filters.js").FilterSet[]>} */
 export const DEMO_SAVED_SETS = {
-  github: [{ id: "demo-team-reviews", name: "Team reviews", filters: { scope: "review", teams: [TEAM.value], labels: ["ready-for-review"] } }],
+  [`${OWNER}/storefront`]: [{ id: "demo-team-reviews", name: "Team reviews", filters: { scope: "review", teams: [TEAM.value], labels: ["ready-for-review"] } }],
 };
 // Demo agents (model/demo.js) at work on a sample PR, by PR number.
 export const DEMO_PR_AGENTS = { 1284: "t71" };

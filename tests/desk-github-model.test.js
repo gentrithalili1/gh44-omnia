@@ -14,7 +14,6 @@ import {
 import { getAgentDetails, getStatusDetails } from "../gh44-omnia/mods/gh44-desk/model/githubDetails.js";
 import { getBranchCheckout, getBranchProblem, getForkUrl, getGitFolder, getGithubRepos, getPlaceKey, getRepoOptions, getShownRepo, getStartedText, isRemoteOf, toShownRepo } from "../gh44-omnia/mods/gh44-desk/model/githubRepos.js";
 import { getGithubFailure, getNeedsQuery, getRetryMs, getSearchDocument, withDetails, withNodes } from "../gh44-omnia/mods/gh44-desk/model/githubQuery.js";
-import * as oldSets from "../gh44-omnia/mods/gh44-omnia/saved-filters.js";
 import * as oldFilters from "../gh44-omnia/mods/gh44-omnia/filters.js";
 import { saveFilterSet } from "../gh44-omnia/mods/gh44-desk/lib/omnia/saved-filters.js";
 import { DEMO_LOGIN, DEMO_SAVED_SETS, DEMO_TEAMS, getDemoPrs, searchDemoPrs } from "../gh44-omnia/mods/gh44-desk/model/githubDemo.js";
@@ -126,23 +125,23 @@ test("chips name the picked values, any of n for many", () => {
 });
 
 test("a saved set is found when its filters are on, and a scope leaves it", () => {
-  const [set] = getGithubSets({ saved: DEMO_SAVED_SETS, filters: DESK_GITHUB_DEFAULTS, text: "" }).sets;
-  assert.equal(getGithubSets({ saved: DEMO_SAVED_SETS, filters: set.filters, text: "" }).active?.id, set.id);
+  const [set] = getGithubSets({ repo: REPO, saved: DEMO_SAVED_SETS, filters: DESK_GITHUB_DEFAULTS, text: "" }).sets;
+  assert.equal(getGithubSets({ repo: REPO, saved: DEMO_SAVED_SETS, filters: set.filters, text: "" }).active?.id, set.id);
   assert.deepEqual(pickScope({ filters: set.filters, scope: "mine", hasActiveSet: true }), { ...DESK_GITHUB_DEFAULTS, scope: "mine" });
   assert.equal(pickScope({ filters: set.filters, scope: "mine", hasActiveSet: false }).labels.length, 1);
 });
 
 test("a set keeps the search's text, and is in use only while that matches too", () => {
   const filters = { ...DESK_GITHUB_DEFAULTS, scope: "mine" };
-  const saved = saveFilterSet({ saved: DEMO_SAVED_SETS, tab: "github", name: "Cart", filters: toSetFilters({ filters, text: " cart " }), id: "1" });
-  const active = (/** @type {string} */ text) => getGithubSets({ saved, filters, text }).active;
+  const saved = saveFilterSet({ saved: DEMO_SAVED_SETS, tab: REPO, name: "Cart", filters: toSetFilters({ filters, text: " cart " }), id: "1" });
+  const active = (/** @type {string} */ text) => getGithubSets({ repo: REPO, saved, filters, text }).active;
   assert.equal(active("cart")?.name, "Cart");
   assert.equal(active("cart")?.text, "cart");
   assert.equal(active(""), null);
   assert.equal(active("cart bar"), null);
-  const [old] = getGithubSets({ saved, filters, text: "" }).sets;
+  const [old] = getGithubSets({ repo: REPO, saved, filters, text: "" }).sets;
   assert.equal(old.text, "", "saved before sets had a text");
-  assert.equal(getGithubSets({ saved, filters: old.filters, text: "cart" }).active, null);
+  assert.equal(getGithubSets({ repo: REPO, saved, filters: old.filters, text: "cart" }).active, null);
   assert.equal("text" in toSetFilters({ filters, text: "  " }), false);
 });
 
@@ -151,21 +150,6 @@ test("there is a set to save with a filter, a text or another scope on", () => {
   assert.equal(canSaveSet({ filters: DESK_GITHUB_DEFAULTS, text: "cart" }), true);
   assert.equal(canSaveSet({ filters: { ...DESK_GITHUB_DEFAULTS, scope: "mine" }, text: "" }), true);
   assert.equal(canSaveSet({ filters: { ...DESK_GITHUB_DEFAULTS, checks: ["failing"] }, text: "" }), true);
-});
-
-test("the old Omnia reads, applies and rewrites a set with a text", () => {
-  const filters = { ...DESK_GITHUB_DEFAULTS, scope: "mine", labels: ["cart"] };
-  const saved = oldSets.saveFilterSet({ saved: {}, tab: "github", name: "Cart", filters: toSetFilters({ filters, text: "bar" }), id: "1" });
-  const [set] = oldSets.getFilterSets({ saved, tab: "github" });
-  // menu-view.js applySavedSet, main.js's ★.
-  const applied = { ...oldFilters.GITHUB_DEFAULTS, ...set.filters };
-  assert.equal(oldSets.findActiveSet({ sets: [set], filters: applied, defaults: oldFilters.GITHUB_DEFAULTS })?.id, "1");
-  assert.equal(oldFilters.buildPullRequestQuery({ repo: "a/b", filters: applied, search: "" }), oldFilters.buildPullRequestQuery({ repo: "a/b", filters, search: "" }));
-  // It saves another set and renames this one: the text stays.
-  const other = oldSets.saveFilterSet({ saved, tab: "github", name: "Mine", filters: oldFilters.GITHUB_DEFAULTS, id: "2" });
-  const renamed = oldSets.renameFilterSet({ saved: other, tab: "github", id: "1", name: "Bar" });
-  assert.equal(renamed.status, "success");
-  assert.equal(getGithubSets({ saved: renamed.status === "success" ? renamed.saved : {}, filters, text: "bar" }).active?.name, "Bar");
 });
 
 test("Reviews and CI take several picks, any of them; none picked is no filter; Sort takes one", () => {
@@ -196,32 +180,23 @@ test("every pick asks GitHub what gh44-omnia asked for it", () => {
   }
 });
 
-test("filters and sets stored with one string are read; the old Omnia reads ours", () => {
+test("filters and sets of older shapes are read", () => {
   assert.deepEqual([toGithubFilters({ reviews: "required", checks: "any" }).reviews, toGithubFilters({ reviews: "required", checks: "any" }).checks], [["required"], []]);
   assert.deepEqual(toGithubFilters({ reviews: ["approved", "gone", 3, "any"] }).reviews, ["approved"]);
 
-  const save = (filters) => saveFilterSet({ saved: {}, tab: "github", name: "Mine", filters: toSetFilters({ filters, text: "" }), id: "1" });
+  const save = (filters) => saveFilterSet({ saved: {}, tab: REPO, name: "Mine", filters: toSetFilters({ filters, text: "" }), id: "1" });
   const one = { ...DESK_GITHUB_DEFAULTS, reviews: ["required"] };
   const several = { ...DESK_GITHUB_DEFAULTS, reviews: ["none", "changes"], checks: ["failing"] };
   for (const filters of [DESK_GITHUB_DEFAULTS, one, several]) {
-    const { sets, active } = getGithubSets({ saved: save(filters), filters, text: "" });
+    const { sets, active } = getGithubSets({ repo: REPO, saved: save(filters), filters, text: "" });
     assert.deepEqual(sets[0].filters, filters);
     assert.equal(active?.id, "1");
   }
-  assert.equal(getGithubSets({ saved: save(several), filters: { ...several, reviews: ["none", "approved"] }, text: "" }).active, null, "other picks are another set");
-  assert.equal(getGithubSets({ saved: { github: [{ id: "o", name: "Old", filters: { ...oldFilters.GITHUB_DEFAULTS, scope: "all", reviews: "required" } }] }, filters: one, text: "" }).active?.id, "o");
+  assert.equal(getGithubSets({ repo: REPO, saved: save(several), filters: { ...several, reviews: ["none", "approved"] }, text: "" }).active, null, "other picks are another set");
+  assert.equal(getGithubSets({ repo: REPO, saved: { [REPO]: [{ id: "o", name: "Old", filters: { ...oldFilters.GITHUB_DEFAULTS, scope: "all", reviews: "required" } }] }, filters: one, text: "" }).active?.id, "o");
 
-  // There: one pick filters as before; several leave that filter off, with no chip that says otherwise.
-  const applied = (filters) => ({ ...oldFilters.GITHUB_DEFAULTS, ...oldSets.getFilterSets({ saved: save(filters), tab: "github" })[0].filters });
-  const query = (filters) => oldFilters.buildPullRequestQuery({ repo: "o/r", filters: applied(filters), search: "" });
-  const chips = (filters) => oldSets.getFilterChips({
-    defs: [{ title: "Reviews", field: "reviews", isMulti: false, options: oldFilters.REVIEW_OPTIONS }, { title: "CI", field: "checks", isMulti: false, options: oldFilters.CI_OPTIONS }],
-    filters: applied(filters), defaults: oldFilters.GITHUB_DEFAULTS,
-  }).map((c) => c.text);
-  assert.match(query(one), /review:required/);
-  assert.deepEqual([chips(one), chips(several)], [["Review required"], ["Failing"]]);
-  assert.match(query(several), /status:failure/);
-  assert.doesNotMatch(query(several), /review:/);
+  const older = { [REPO]: [{ id: "p", name: "Picks", filters: { ...oldFilters.GITHUB_DEFAULTS, scope: "all", reviews: "any", reviewPicks: ["none", "changes"], checks: "failing" } }] };
+  assert.equal(getGithubSets({ repo: REPO, saved: older, filters: several, text: "" }).active?.id, "p");
 });
 
 test("search reads titles and numbers; a pasted query goes to GitHub as it is", () => {

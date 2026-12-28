@@ -16,7 +16,7 @@
 //   setGithubChoice({ typeId, choice })  requestGithubSkills()
 //   runGithubAction({ id, cx })  openGithubUrl({ url, cx })
 //   markGithubSeen(id)          its news is seen; the three ways to open a PR call it (these two and openGithubDetails)
-import { shared, setShared, spaces } from "herdr";
+import { shared, spaces } from "herdr";
 import { SAVED_FILTERS_STORE, removeFilterSet, renameFilterSet, saveFilterSet } from "../lib/omnia/saved-filters.js";
 import { GITHUB_URL } from "../lib/omnia/github.js";
 import { toRecord } from "../lib/omnia/guards.js";
@@ -28,6 +28,7 @@ import { getGithubGroups, getGithubRow, makePrAgentFinder } from "../model/githu
 import { GITHUB_TYPES, getChoiceOptions, getTypeChoice, isReviewType, setTypeChoice } from "../model/githubTypes.js";
 import { getAgentDetails, getStatusDetails } from "../model/githubDetails.js";
 import { getRepoOptions, getShownRepo, toShownRepo } from "../model/githubRepos.js";
+import { moveSets, toSetsKey } from "../model/githubSets.js";
 import { getSeen, markSeen } from "../model/githubNews.js";
 import { withDetails } from "../model/githubQuery.js";
 import { DEMO_GITHUB_REPOS, DEMO_LOGIN, DEMO_PR_AGENTS, DEMO_SAVED_SETS, DEMO_SKILLS, DEMO_SPACE_REPOS, DEMO_TEAMS, getDemoPrs, searchDemoPrs } from "../model/githubDemo.js";
@@ -35,7 +36,7 @@ import { isPanelTabOn } from "../model/panelTabs.js";
 import { getShellTerm, getStageMember } from "../model/tabs.js";
 import { getMember } from "../model/world.js";
 import {
-  forgetFresh, getGithubLogin, getListEntry, getNeedsEntry, getOptionsStatus, getPlace, getKnownSkills, getRepoMeta, getSkills, getSkillsStatus, getTeams, getWorktreeOf, lookNow, markTyped, readFolderOf, readFolderOfSpace, readFolderRepos, requestSkills, retryOptions, retrySkills, startGithubLoads,
+  arePlacesKnown, forgetFresh, getGithubLogin, getListEntry, getNeedsEntry, getOptionsStatus, getPlace, getKnownSkills, getRepoMeta, getSkills, getSkillsStatus, getTeams, getWorktreeOf, lookNow, markTyped, readFolderOf, readFolderOfSpace, readFolderRepos, requestSkills, retryOptions, retrySkills, startGithubLoads,
 } from "./githubLoad.js";
 import { readSettings } from "./settings.js";
 import { isStarting, startPrAgent } from "./githubRun.js";
@@ -109,9 +110,9 @@ const readText = (repo) => {
   const saved = toRecord(readStore("githubText"));
   return saved.repo === repo && typeof saved.text === "string" ? saved.text : "";
 };
-const readSavedSets = () => (isDemo() ? readStore("githubSetsDemo") ?? DEMO_SAVED_SETS : shared(SAVED_FILTERS_STORE));
+const readSavedSets = () => (isDemo() ? readStore("githubSetsDemo") ?? DEMO_SAVED_SETS : readStore("githubSets"));
 /** @param {Record<string, unknown>} value */
-const writeSavedSets = (value) => (isDemo() ? writeStore({ name: "githubSetsDemo", value }) : setShared(SAVED_FILTERS_STORE, value));
+const writeSavedSets = (value) => writeStore({ name: isDemo() ? "githubSetsDemo" : "githubSets", value });
 const repoStore = () => (isDemo() ? "githubRepoDemo" : "githubRepo");
 const seenStore = () => (isDemo() ? "githubSeenDemo" : "githubSeen");
 const choicesStore = () => (isDemo() ? "githubSkillsDemo" : "githubSkills");
@@ -190,7 +191,7 @@ export const readGithub = () => keepForRun("github", () => {
   const { prs, isTextInQuery, ...list } = readList(shown);
   const narrowed = isNarrowed({ filters, text });
   const shownPrs = getShownPrs({ prs, filters, text, isTextInQuery });
-  const { sets, active } = getGithubSets({ saved: readSavedSets(), filters, text });
+  const { sets, active } = getGithubSets({ saved: readSavedSets(), repo: name, filters, text });
   const meta = isDemo() ? { users: [], labels: [] } : getRepoMeta(name);
   // The options come from every PR known here, so picking one author leaves the others to pick.
   const known = shown ? [...prs, ...(readNeedsPrs(shown) ?? [])] : [];
@@ -290,7 +291,7 @@ export const setGithubText = (text) => {
 };
 
 /** @param {string} repo */
-const readSets = (repo) => getGithubSets({ saved: readSavedSets(), filters: readFilters(repo), text: readText(repo) });
+const readSets = (repo) => getGithubSets({ saved: readSavedSets(), repo, filters: readFilters(repo), text: readText(repo) });
 
 // Another scope. Leaving a saved set drops all of it, its text too.
 /** @param {string} scope */
@@ -311,12 +312,12 @@ export const clearGithubFilters = () => {
   changeFilters(clearFilters);
 };
 
-// The scope, the filters and the search's text under a name; the same name (any case) is replaced. false: no name given.
+// The scope, the filters and the search's text under a name, for the shown repo; the same name (any case) is replaced. false: no name given.
 /** @param {string} name */
 export const saveGithubSet = (name) => {
   const repo = readShownName();
   if (!repo || !name.trim()) return false;
-  writeSavedSets(saveFilterSet({ saved: readSavedSets(), tab: TAB, name, filters: toSetFilters({ filters: readFilters(repo), text: readText(repo) }), id: `${Date.now()}` }));
+  writeSavedSets(saveFilterSet({ saved: readSavedSets(), tab: toSetsKey(repo), name, filters: toSetFilters({ filters: readFilters(repo), text: readText(repo) }), id: `${Date.now()}` }));
   return true;
 };
 // All of the set: one without a text empties the search.
@@ -329,12 +330,17 @@ export const useGithubSet = (id) => {
   changeFilters(() => set.filters);
 };
 /** @param {string} id */
-export const removeGithubSet = (id) => writeSavedSets(removeFilterSet({ saved: readSavedSets(), tab: TAB, id }));
+export const removeGithubSet = (id) => {
+  const repo = readShownName();
+  if (repo) writeSavedSets(removeFilterSet({ saved: readSavedSets(), tab: toSetsKey(repo), id }));
+};
 
 // Why a set keeps its old name; null once renamed.
 /** @param {{ id: string, name: string }} params @returns {"empty" | "taken" | "missing" | null} */
 export const renameGithubSet = ({ id, name }) => {
-  const result = renameFilterSet({ saved: readSavedSets(), tab: TAB, id, name });
+  const repo = readShownName();
+  if (!repo) return "missing";
+  const result = renameFilterSet({ saved: readSavedSets(), tab: toSetsKey(repo), id, name });
   if (result.status === "error") return result.reason;
   writeSavedSets(result.saved);
   return null;
@@ -414,6 +420,20 @@ const writeCount = (count) => {
   if ((counts[TAB] ?? 0) !== count) writeStore({ name: "panelCounts", value: { ...counts, [TAB]: count } });
 };
 
+// gh44-omnia's sets, moved to the repos known once git has answered for every open one: those open, and
+// those with filters kept. A set of an org none of them is in waits for its first repo.
+const moveOldSets = () => {
+  if (isDemo() || !isOn()) return;
+  const waiting = readStore("githubSetsWaiting");
+  if (waiting?.length === 0 || !arePlacesKnown()) return;
+  const repos = [...new Set([...readRepos().repos.map((r) => r.repo), ...Object.keys(toRecord(readStore("githubFilters")))])];
+  if (repos.length === 0) return;
+  const moved = moveSets({ old: shared(SAVED_FILTERS_STORE), stored: readStore("githubSets"), waiting, repos });
+  if (waiting && moved.waiting.length === waiting.length) return;
+  writeStore({ name: "githubSets", value: moved.sets });
+  writeStore({ name: "githubSetsWaiting", value: moved.waiting });
+};
+
 // Run once by the tab row: loads what is on screen, writes the icon's count, and keeps the shown repo
 // for an agent without one, which also ends a pick once another agent is active.
 /** @param {{ cx: any }} params */
@@ -428,6 +448,7 @@ export const startGithubWatch = ({ cx }) => startGithubLoads({
   onLook: () => {
     const { stored } = readRepos();
     if (stored) writeStore({ name: repoStore(), value: stored });
+    moveOldSets();
     if (!isDemo() && isOn() && readStore("githubSeen").since === null) writeStore({ name: "githubSeen", value: getSeen({ stored: null, now: Date.now() }) });
     writeCount(readNeedsCount());
   },

@@ -6,6 +6,7 @@ import {
 } from "../lib/omnia/filters.js";
 import { findActiveSet, getFilterChips, getFilterSets } from "../lib/omnia/saved-filters.js";
 import { toRecord } from "../lib/omnia/guards.js";
+import { toSetsKey } from "./githubSets.js";
 
 /** @typedef {import("./githubTypes.js").GithubPr} GithubPr */
 /** @typedef {{ scope: string, authors: string[], labels: string[], teams: string[], reviews: string[], assignees: string[], checks: string[], sort: string }} GithubFilters */
@@ -31,7 +32,7 @@ const FIELDS = /** @type {const} */ ([...LIST_FIELDS, "sort"]);
 const ANY = "any";
 /** @param {{ value: string, label: string }[]} options */
 const withoutAny = (options) => options.filter((o) => o.value !== ANY);
-// The lists whose values are known: what GitHub's search calls each, and the field a saved set keeps several in.
+// The lists whose values are known: what GitHub's search calls each, and the field some older saved sets keep several in.
 const FIXED_LISTS = {
   reviews: {
     options: withoutAny(REVIEW_OPTIONS), several: "reviewPicks",
@@ -51,7 +52,7 @@ const isListField = (field) => LIST_FIELDS.some((f) => f === field);
 const toStrings = (value) => (Array.isArray(value) ? value.filter((v) => typeof v === "string") : []);
 
 // The picks of Reviews or CI, in their options' order: a list, one string (gh44-omnia, and Desk before
-// it took several), or a set's own field for several.
+// it took several), or an older set's own field for several.
 /** @param {{ saved: Record<string, unknown>, field: (typeof FIXED_FIELDS)[number] }} params */
 const readFixedList = ({ saved, field }) => {
   const { options, several } = FIXED_LISTS[field];
@@ -124,28 +125,18 @@ export const getGithubFilterDefs = ({ prs, filters, users, labels, teams, status
 /** @param {{ defs: GithubFilterDef[], filters: GithubFilters }} params @returns {{ field: GithubField, title: string, text: string }[]} */
 export const getGithubChips = ({ defs, filters }) => /** @type {any} */ (getFilterChips({ defs, filters, defaults: DESK_GITHUB_DEFAULTS }));
 
-// What a set keeps: the scope, the filters and the search's text. The list is gh44-omnia's too and it
-// keeps only { id, name, filters } of a set, so the text is one of the filters; it ignores it there.
-// Of Reviews and CI it reads one string: one pick is that, and several go in a field of their own, as a
-// list there would show a chip and filter nothing.
+// What a set keeps: the scope, the filters and the search's text, as one of the filters.
 /** @param {{ filters: GithubFilters, text: string }} params @returns {Record<string, unknown>} */
-export const toSetFilters = ({ filters, text }) => ({
-  ...filters,
-  ...Object.fromEntries(FIXED_FIELDS.flatMap((field) => {
-    const picked = filters[field];
-    return picked.length > 1 ? [[field, ANY], [FIXED_LISTS[field].several, picked]] : [[field, picked[0] ?? ANY]];
-  })),
-  ...(text.trim() ? { text: text.trim() } : {}),
-});
+export const toSetFilters = ({ filters, text }) => ({ ...filters, ...(text.trim() ? { text: text.trim() } : {}) });
 
 // Anything a set would keep: a filter, a text, or another scope than the first.
 /** @param {{ filters: GithubFilters, text: string }} params */
 export const canSaveSet = ({ filters, text }) => isNarrowed({ filters, text }) || filters.scope !== DESK_GITHUB_DEFAULTS.scope;
 
-// The saved sets, gh44-omnia's own list, and the one in use: its text has to match too.
-/** @param {{ saved: unknown, filters: GithubFilters, text: string }} params */
-export const getGithubSets = ({ saved, filters, text }) => {
-  const sets = getFilterSets({ saved, tab: "github" }).map((s) => ({
+// The repo's saved sets (githubSets.js), and the one in use: its text has to match too.
+/** @param {{ saved: unknown, repo: string, filters: GithubFilters, text: string }} params */
+export const getGithubSets = ({ saved, repo, filters, text }) => {
+  const sets = getFilterSets({ saved, tab: toSetsKey(repo) }).map((s) => ({
     id: s.id, name: s.name, filters: toGithubFilters(s.filters), text: typeof s.filters.text === "string" ? s.filters.text.trim() : "",
   }));
   const active = findActiveSet({

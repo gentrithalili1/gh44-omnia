@@ -358,7 +358,7 @@ test("a set of a text alone is saved, fills the search again, and leaves with it
   await t.type(t.gh.search, "is:open author:mara-k");
   await t.click(t.byId("gh-filters"));
   await save("Pasted");
-  assert.equal(readStore("githubSetsDemo").github.at(-1).filters.text, "is:open author:mara-k");
+  assert.equal(readStore("githubSetsDemo")["orbit-labs/storefront"].at(-1).filters.text, "is:open author:mara-k");
 });
 
 test("Tab goes through every control in reading order, the list by group, and on past both ends", async () => {
@@ -443,7 +443,7 @@ test("⌫ deletes the lit saved set, never a scope, on a held key or from a text
 });
 
 const openScope = async (/** @type {any} */ t) => {
-  writeStore({ name: "githubSetsDemo", value: { github: [{ id: "a", name: "Team reviews", filters: { labels: ["cart"] } }, { id: "b", name: "Mine", filters: { scope: "mine" } }] } });
+  writeStore({ name: "githubSetsDemo", value: { "orbit-labs/storefront": [{ id: "a", name: "Team reviews", filters: { labels: ["cart"] } }, { id: "b", name: "Mine", filters: { scope: "mine" } }] } });
   await settle();
   await t.click(t.byId("gh-scope"));
 };
@@ -467,7 +467,7 @@ test("a saved set is renamed in its row: ↵ keeps the name, esc drops it, a nam
   await t.type(t.gh.name, "Other");
   await t.act(menu(), "nw-menu-close");
   assert.match(t.text(menu()), /My own work/);
-  assert.deepEqual(readStore("githubSetsDemo").github.map((/** @type {any} */ s) => s.name), ["Team reviews", "My own work"]);
+  assert.deepEqual(readStore("githubSetsDemo")["orbit-labs/storefront"].map((/** @type {any} */ s) => s.name), ["Team reviews", "My own work"]);
 });
 
 test("a set in use and changed since offers Update, which keeps its name; another scope leaves it", async () => {
@@ -483,7 +483,7 @@ test("a set in use and changed since offers Update, which keeps its name; anothe
   await t.click(t.byId("gh-filters"));
   assert.match(t.text(t.byId(updateId)), /Update "Team reviews"/);
   await t.click(t.byId(updateId));
-  const [set] = readStore("githubSetsDemo").github;
+  const [set] = readStore("githubSetsDemo")["orbit-labs/storefront"];
   assert.deepEqual([set.id, set.name, set.filters.text, set.filters.labels], ["a", "Team reviews", "address", ["cart"]]);
   await t.type(t.gh.search, "form");
   await t.click(t.byId("gh-scope"));

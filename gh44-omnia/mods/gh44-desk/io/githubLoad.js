@@ -174,6 +174,12 @@ export const getWorktreeOf = (id) => {
 /** @param {import("../model/githubRepos.js").FolderAt} at @returns {import("../model/githubRepos.js").RepoPlace | undefined} */
 export const getPlace = (at) => places[getPlaceKey(at)];
 
+// Whether git has answered for every open space's and agent's folder.
+export const arePlacesKnown = () => {
+  const folders = [...readSpaceFolders(), ...readAgentFolders().values()].filter((at) => at !== null);
+  return folders.length > 0 && folders.every((at) => getPlace(at) !== undefined);
+};
+
 // The entry the search asks for, and whether its query holds the typed words. Every match of the
 // filters loaded: the words match here, so typing asks GitHub nothing.
 /** @param {{ repo: string } & GithubSearch} params */

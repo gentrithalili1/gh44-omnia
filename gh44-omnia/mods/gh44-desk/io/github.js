@@ -18,8 +18,8 @@ import { SAVED_FILTERS_STORE, removeFilterSet, saveFilterSet } from "../lib/omni
 import { GITHUB_URL } from "../lib/omnia/github.js";
 import { toRecord } from "../lib/omnia/guards.js";
 import {
-  GITHUB_SCOPES, clearFilter, clearFilters, countAllPicked, getGithubChips, getGithubFilterDefs, getGithubSets, getMarkedWords, getRepoFilters, getShownPrs, isGithubQuery,
-  isNarrowed, pickFilter, pickScope,
+  GITHUB_SCOPES, canSaveSet, clearFilter, clearFilters, countAllPicked, getGithubChips, getGithubFilterDefs, getGithubSets, getMarkedWords, getRepoFilters, getShownPrs, isGithubQuery,
+  isNarrowed, pickFilter, pickScope, toSetFilters,
 } from "../model/githubFilters.js";
 import { getGithubGroups, getGithubRow, getPrAgent } from "../model/githubList.js";
 import { GITHUB_TYPES, getChoiceOptions, getTypeChoice, setTypeChoice } from "../model/githubTypes.js";
@@ -55,7 +55,7 @@ import { showToast } from "./toasts.js";
  *   repo: { repo: string, name: string, url: string, pullsUrl: string } | null, repos: ReturnType<typeof getRepoOptions>,
  *   text: string, isPasted: boolean, markedWords: string[], isNarrowed: boolean,
  *   scope: string, scopeLabel: string, scopes: { value: string, label: string }[], sets: { id: string, name: string, isActive: boolean }[], activeSet: { id: string, name: string } | null,
- *   filters: import("../model/githubFilters.js").GithubFilters, filterDefs: import("../model/githubFilters.js").GithubFilterDef[], pickedCount: number,
+ *   canSaveSet: boolean, filters: import("../model/githubFilters.js").GithubFilters, filterDefs: import("../model/githubFilters.js").GithubFilterDef[], pickedCount: number,
  *   chips: ReturnType<typeof getGithubChips>, groups: import("../model/githubList.js").GithubGroup[], shownCount: number, total: number, hasMore: boolean,
  * }} GithubView
  */
@@ -162,7 +162,7 @@ export const readGithub = () => keepForRun("github", () => {
   const { prs, isTextInQuery, ...list } = readList(shown);
   const narrowed = isNarrowed({ filters, text });
   const shownPrs = getShownPrs({ prs, filters, text, isTextInQuery });
-  const { sets, active } = getGithubSets({ saved: readSavedSets(), filters });
+  const { sets, active } = getGithubSets({ saved: readSavedSets(), filters, text });
   const meta = isDemo() ? { users: [], labels: [] } : getRepoMeta(name);
   // The options come from every PR known here, so picking one author leaves the others to pick.
   const known = shown ? [...prs, ...(readNeedsPrs(shown) ?? [])] : [];
@@ -175,7 +175,7 @@ export const readGithub = () => keepForRun("github", () => {
     text, isPasted: isGithubQuery(text), markedWords: getMarkedWords(text), isNarrowed: narrowed,
     scope: filters.scope, scopeLabel: GITHUB_SCOPES.find((s) => s.value === filters.scope)?.label ?? "", scopes: GITHUB_SCOPES,
     sets: sets.map((s) => ({ id: s.id, name: s.name, isActive: s.id === active?.id })), activeSet: active ? { id: active.id, name: active.name } : null,
-    filters, filterDefs, pickedCount: countAllPicked(filters), chips: getGithubChips({ defs: filterDefs, filters }),
+    canSaveSet: canSaveSet({ filters, text }), filters, filterDefs, pickedCount: countAllPicked(filters), chips: getGithubChips({ defs: filterDefs, filters }),
     groups: shown ? getGithubGroups({ rows: toRows({ prs: shownPrs, repo: shown }), sort: filters.sort, fold: toRecord(readStore("githubFold")), isNarrowed: narrowed }) : [],
     shownCount: shownPrs.length,
   };
@@ -241,16 +241,30 @@ export const pickGithubRepo = (repo) => {
   lookNow();
 };
 
+/** @param {{ repo: string, text: string }} params */
+const writeText = ({ repo, text }) => writeStore({ name: "githubText", value: { repo, text } });
+
+// As typed: GitHub is asked once it pauses.
 /** @param {string} text */
 export const setGithubText = (text) => {
   const repo = readShownName();
   if (!repo) return;
   markTyped();
-  writeStore({ name: "githubText", value: { repo, text } });
+  writeText({ repo, text });
 };
 
+/** @param {string} repo */
+const readSets = (repo) => getGithubSets({ saved: readSavedSets(), filters: readFilters(repo), text: readText(repo) });
+
+// Another scope. Leaving a saved set drops all of it, its text too.
 /** @param {string} scope */
-export const pickGithubScope = (scope) => changeFilters((filters) => pickScope({ filters, scope, hasActiveSet: getGithubSets({ saved: readSavedSets(), filters }).active !== null }));
+export const pickGithubScope = (scope) => {
+  const repo = readShownName();
+  if (!repo) return;
+  const hasActiveSet = readSets(repo).active !== null;
+  if (hasActiveSet) writeText({ repo, text: "" });
+  changeFilters((filters) => pickScope({ filters, scope, hasActiveSet }));
+};
 /** @param {{ field: import("../model/githubFilters.js").GithubField, value: string }} params */
 export const pickGithubFilter = ({ field, value }) => changeFilters((filters) => pickFilter({ filters, field, value }));
 /** @param {import("../model/githubFilters.js").GithubField} field */
@@ -261,16 +275,23 @@ export const clearGithubFilters = () => {
   changeFilters(clearFilters);
 };
 
-// The scope and filters under a name; the same name (any case) is replaced. false: no name given.
+// The scope, the filters and the search's text under a name; the same name (any case) is replaced. false: no name given.
 /** @param {string} name */
 export const saveGithubSet = (name) => {
   const repo = readShownName();
   if (!repo || !name.trim()) return false;
-  writeSavedSets(saveFilterSet({ saved: readSavedSets(), tab: TAB, name, filters: readFilters(repo), id: `${Date.now()}` }));
+  writeSavedSets(saveFilterSet({ saved: readSavedSets(), tab: TAB, name, filters: toSetFilters({ filters: readFilters(repo), text: readText(repo) }), id: `${Date.now()}` }));
   return true;
 };
+// All of the set: one without a text empties the search.
 /** @param {string} id */
-export const useGithubSet = (id) => changeFilters((filters) => getGithubSets({ saved: readSavedSets(), filters }).sets.find((s) => s.id === id)?.filters ?? filters);
+export const useGithubSet = (id) => {
+  const repo = readShownName();
+  const set = repo ? readSets(repo).sets.find((s) => s.id === id) : null;
+  if (!repo || !set) return;
+  writeText({ repo, text: set.text });
+  changeFilters(() => set.filters);
+};
 /** @param {string} id */
 export const removeGithubSet = (id) => writeSavedSets(removeFilterSet({ saved: readSavedSets(), tab: TAB, id }));
 

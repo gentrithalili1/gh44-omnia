@@ -88,7 +88,7 @@ test("a filter's options: checkboxes and discs for lists, neither for a choice",
 });
 
 test("the Filters menu opens one section; ↑ ↓ step through its options and the buttons", () => {
-  const view = { filterDefs: DEFS, filters: { ...DESK_GITHUB_DEFAULTS, checks: "failing" }, pickedCount: 1 };
+  const view = { filterDefs: DEFS, filters: { ...DESK_GITHUB_DEFAULTS, checks: "failing" }, isNarrowed: true, canSaveSet: true };
   const closed = getFilterMenu({ view, open: null, query: "", isNaming: false });
   assert.deepEqual(closed.items.map((i) => `${i.kind}:${i.key}`), ["section:authors", "section:assignees", "section:checks", "action:clear", "action:name"]);
   assert.equal(getFirstIndex({ items: closed.items, open: null }), 0);
@@ -103,5 +103,6 @@ test("the Filters menu opens one section; ↑ ↓ step through its options and t
   const none = getFilterMenu({ view, open: "checks", query: "zz", isNaming: false });
   assert.equal(getFirstIndex({ items: none.items, open: "checks" }), 2, "no option: the section's head");
   assert.deepEqual(getFilterMenu({ view, open: null, query: "", isNaming: true }).actions.map((a) => a.label), ["Save"]);
-  assert.deepEqual(getFilterMenu({ view: { ...view, pickedCount: 0 }, open: null, query: "", isNaming: false }).actions, []);
+  assert.deepEqual(getFilterMenu({ view: { ...view, isNarrowed: false, canSaveSet: false }, open: null, query: "", isNaming: false }).actions, []);
+  assert.deepEqual(getFilterMenu({ view: { ...view, isNarrowed: false }, open: null, query: "", isNaming: false }).actions.map((a) => a.key), ["name"], "only another scope");
 });

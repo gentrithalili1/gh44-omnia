@@ -251,3 +251,55 @@ test("naming a set: a redraw keeps the typed name, esc drops the naming and save
   assert.ok(t.byId("gh-menu-filters-do-name"), "back to the buttons");
   assert.doesNotMatch(t.text(t.byId("gh-scope")), /my failing/);
 });
+
+test("a set of a text alone is saved, fills the search again, and leaves with it", async () => {
+  const t = await start();
+  const scope = () => t.text(t.byId("gh-scope"));
+  const runTimers = () => { t.draw(); while (timers.length) timers.shift()(cx); };
+  const save = async (/** @type {string} */ name) => {
+    await t.click(t.byId("gh-menu-filters-do-name"));
+    await t.type(t.gh.name, name);
+    await t.act(t.byId("gh-menu-filters"), "nw-menu-pick");
+  };
+  await t.click(t.byId("gh-filters"));
+  assert.equal(t.byId("gh-menu-filters-do-name"), undefined, "nothing to save");
+  await t.act(t.byId("gh-menu-filters"), "nw-menu-close");
+  await t.type(t.gh.search, "cart");
+  await t.click(t.byId("gh-filters"));
+  await save("Cart work");
+  assert.match(scope(), /Cart work/);
+  await t.type(t.gh.search, "cart bar");
+  assert.doesNotMatch(scope(), /Cart work/, "another text is not the set");
+  // Another scope keeps a text that is not the set's.
+  await t.click(t.byId("gh-scope"));
+  await t.click(t.byId("gh-menu-scope-row-1"));
+  runTimers();
+  assert.equal(t.gh.search.value(), "cart bar");
+  // The set brings back its scope and text; a set without one empties the search.
+  const pick = async (/** @type {number} */ n) => {
+    await t.click(t.byId("gh-scope"));
+    await t.click(t.byId(`gh-menu-scope-row-${n}`));
+    runTimers();
+  };
+  await pick(6);
+  assert.match(scope(), /Cart work/);
+  assert.equal(t.gh.search.value(), "cart");
+  assert.deepEqual(t.rowsShown().sort(), [1279, 1281]);
+  await pick(5);
+  assert.match(scope(), /Team reviews/);
+  assert.equal(t.gh.search.value(), "");
+  // Leaving the set for a scope drops its text.
+  await pick(6);
+  await pick(1);
+  assert.match(scope(), /Authored by me/);
+  assert.equal(t.gh.search.value(), "");
+  // A scope alone, and a pasted query.
+  await t.click(t.byId("gh-filters"));
+  assert.equal(t.byId("gh-menu-filters-do-clear"), undefined);
+  await save("Mine");
+  assert.match(scope(), /Mine/);
+  await t.type(t.gh.search, "is:open author:mara-k");
+  await t.click(t.byId("gh-filters"));
+  await save("Pasted");
+  assert.equal(readStore("githubSetsDemo").github.at(-1).filters.text, "is:open author:mara-k");
+});

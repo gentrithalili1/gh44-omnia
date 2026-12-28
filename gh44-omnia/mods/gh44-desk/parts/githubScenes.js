@@ -1,7 +1,7 @@
 // Render-check scenes of the GitHub panel tab, spread into parts/scenes.js: the demo's list, its
 // menus and filters, and the states the demo data never reaches, as a change to the view it reads.
 // At the panel's least width: desk-shot.sh --do 'layout.resize {"id":"right","px":280}' github-many
-import { DEMO_GITHUB_REPOS, DEMO_TEAMS } from "../model/githubDemo.js";
+import { DEMO_GITHUB_REPOS, DEMO_SAVED_SETS, DEMO_TEAMS } from "../model/githubDemo.js";
 import { getStoreDefault } from "../store.js";
 import { isDemo } from "../io/live.js";
 
@@ -14,6 +14,8 @@ import { isDemo } from "../io/live.js";
 const [STOREFRONT] = DEMO_GITHUB_REPOS.map((r) => r.repo);
 const PANEL_PX = 360;
 const MANY = 100;
+// A saved set of a search text alone.
+const TEXT_SET = { id: "demo-cart", name: "Cart work", filters: { scope: "all", text: "cart" } };
 const STORES = ["githubRepo", "githubFilters", "githubText", "githubFold", "githubSkillsDemo", "githubSetsDemo"];
 
 /** @type {(SceneAsk & { at: number }) | null} */
@@ -65,8 +67,8 @@ export const getGithubScenes = (base) => {
   const scenes = {
     "github-list": open({ stop: (stops) => stops[2]?.key ?? null }),
     "github-filters": open({ menu: "filters", field: "labels", stores: filtered({ labels: ["cart", "checkout"], checks: "failing" }) }),
-    "github-naming": open({ menu: "filters", isNaming: true, stores: filtered({ labels: ["cart"] }) }),
-    "github-scope": open({ menu: "scope", stores: team }),
+    "github-naming": open({ menu: "filters", isNaming: true, stores: { githubText: { repo: STOREFRONT, text: "cart" } } }),
+    "github-scope": open({ menu: "scope", stores: { ...team, githubSetsDemo: { github: [...DEMO_SAVED_SETS.github, TEXT_SET] } } }),
     "github-repo": open({ menu: "repo" }),
     "github-chip": open({ menu: "chip", field: "checks", stores: filtered({ checks: "passing", authors: ["mara-k", "theo-r"] }) }),
     "github-search": open({ stores: { githubText: { repo: STOREFRONT, text: "checkout the" } } }),

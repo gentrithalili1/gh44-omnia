@@ -57,11 +57,11 @@ export const FILTER_ACTIONS = { clear: "clear", name: "name", save: "save" };
 
 // The Filters menu: its sections, its buttons, and what ↑ ↓ step through.
 /**
- * @param {{ view: Pick<GithubView, "filterDefs" | "filters" | "pickedCount">, open: GithubField | null, query: string, isNaming: boolean }} params
+ * @param {{ view: Pick<GithubView, "filterDefs" | "filters" | "isNarrowed" | "canSaveSet">, open: GithubField | null, query: string, isNaming: boolean }} params
  * @returns {{ sections: AccordionSection[], actions: { key: string, label: string }[], items: AccordionItem[] }}
  */
 export const getFilterMenu = ({ view, open, query, isNaming }) => {
-  const { filterDefs, filters, pickedCount } = view;
+  const { filterDefs, filters, isNarrowed, canSaveSet } = view;
   const sections = filterDefs.map((def) => {
     const isOpen = def.field === open;
     return {
@@ -71,7 +71,10 @@ export const getFilterMenu = ({ view, open, query, isNaming }) => {
   });
   const actions = isNaming
     ? [{ key: FILTER_ACTIONS.save, label: "Save" }]
-    : pickedCount > 0 ? [{ key: FILTER_ACTIONS.clear, label: "Clear filters" }, { key: FILTER_ACTIONS.name, label: "Save as set…" }] : [];
+    : [
+      ...(isNarrowed ? [{ key: FILTER_ACTIONS.clear, label: "Clear filters" }] : []),
+      ...(canSaveSet ? [{ key: FILTER_ACTIONS.name, label: "Save as set…" }] : []),
+    ];
   return {
     sections, actions,
     items: [

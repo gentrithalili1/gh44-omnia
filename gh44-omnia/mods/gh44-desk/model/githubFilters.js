@@ -94,11 +94,25 @@ export const getGithubFilterDefs = ({ prs, filters, users, labels, teams }) => [
 /** @param {{ defs: GithubFilterDef[], filters: GithubFilters }} params @returns {{ field: GithubField, title: string, text: string }[]} */
 export const getGithubChips = ({ defs, filters }) => /** @type {any} */ (getFilterChips({ defs, filters, defaults: DESK_GITHUB_DEFAULTS }));
 
-// The saved sets, gh44-omnia's own list, and the one in use.
-/** @param {{ saved: unknown, filters: GithubFilters }} params */
-export const getGithubSets = ({ saved, filters }) => {
-  const sets = getFilterSets({ saved, tab: "github" }).map((s) => ({ id: s.id, name: s.name, filters: toGithubFilters(s.filters) }));
-  return { sets, active: findActiveSet({ sets, filters, defaults: DESK_GITHUB_DEFAULTS }) };
+// What a set keeps: the scope, the filters and the search's text. The list is gh44-omnia's too and it
+// keeps only { id, name, filters } of a set, so the text is one of the filters; it ignores it there.
+/** @param {{ filters: GithubFilters, text: string }} params @returns {Record<string, unknown>} */
+export const toSetFilters = ({ filters, text }) => ({ ...filters, ...(text.trim() ? { text: text.trim() } : {}) });
+
+// Anything a set would keep: a filter, a text, or another scope than the first.
+/** @param {{ filters: GithubFilters, text: string }} params */
+export const canSaveSet = ({ filters, text }) => isNarrowed({ filters, text }) || filters.scope !== DESK_GITHUB_DEFAULTS.scope;
+
+// The saved sets, gh44-omnia's own list, and the one in use: its text has to match too.
+/** @param {{ saved: unknown, filters: GithubFilters, text: string }} params */
+export const getGithubSets = ({ saved, filters, text }) => {
+  const sets = getFilterSets({ saved, tab: "github" }).map((s) => ({
+    id: s.id, name: s.name, filters: toGithubFilters(s.filters), text: typeof s.filters.text === "string" ? s.filters.text.trim() : "",
+  }));
+  const active = findActiveSet({
+    sets: sets.map((s) => ({ ...s, filters: toSetFilters(s) })), filters: toSetFilters({ filters, text }), defaults: { ...DESK_GITHUB_DEFAULTS, text: "" },
+  });
+  return { sets, active: sets.find((s) => s.id === active?.id) ?? null };
 };
 
 // Another scope. Leaving a saved set drops the set's filters with it.

@@ -24,7 +24,7 @@ export const getRepoGroups = ({ repos }) => [{
 /** @param {Pick<GithubView, "scopes" | "sets">} view @returns {{ title: string, options: MenuOption[] }[]} */
 export const getScopeGroups = ({ scopes, sets }) => [
   { title: "Show", options: scopes.map((s) => ({ value: `${SCOPE_PREFIX}${s.value}`, label: s.label })) },
-  ...(sets.length > 0 ? [{ title: "Saved", options: sets.map((s) => ({ value: `${SET_PREFIX}${s.id}`, label: s.name, icon: "star", isRemovable: true })) }] : []),
+  ...(sets.length > 0 ? [{ title: "Saved", options: sets.map((s) => ({ value: `${SET_PREFIX}${s.id}`, label: s.name, icon: "star", isRemovable: true, isRenamable: true })) }] : []),
 ];
 
 // The scope menu's checked option: the saved set in use, else the scope.
@@ -53,14 +53,14 @@ export const getFilterOptions = ({ def, filters, query }) => {
 /** @param {{ def: GithubFilterDef, filters: GithubFilters }} params @returns {string | null} */
 export const getChosenValue = ({ def, filters }) => (def.isMulti ? null : String(filters[def.field]));
 
-export const FILTER_ACTIONS = { clear: "clear", name: "name", save: "save" };
+export const FILTER_ACTIONS = { clear: "clear", name: "name", save: "save", update: "update" };
 
 // The Filters menu: its sections, its buttons, and what ↑ ↓ step through.
 /**
- * @param {{ view: Pick<GithubView, "filterDefs" | "filters" | "isNarrowed" | "canSaveSet">, open: GithubField | null, query: string, isNaming: boolean }} params
- * @returns {{ sections: AccordionSection[], actions: { key: string, label: string }[], items: AccordionItem[] }}
+ * @param {{ view: Pick<GithubView, "filterDefs" | "filters" | "isNarrowed" | "canSaveSet">, open: GithubField | null, query: string, isNaming: boolean, changedSet: { name: string } | null }} params changedSet: the saved set in use before the last changes.
+ * @returns {{ sections: AccordionSection[], actions: { key: string, label: string, isWide?: boolean }[], items: AccordionItem[] }}
  */
-export const getFilterMenu = ({ view, open, query, isNaming }) => {
+export const getFilterMenu = ({ view, open, query, isNaming, changedSet }) => {
   const { filterDefs, filters, isNarrowed, canSaveSet } = view;
   const sections = filterDefs.map((def) => {
     const isOpen = def.field === open;
@@ -72,6 +72,7 @@ export const getFilterMenu = ({ view, open, query, isNaming }) => {
   const actions = isNaming
     ? [{ key: FILTER_ACTIONS.save, label: "Save" }]
     : [
+      ...(canSaveSet && changedSet ? [{ key: FILTER_ACTIONS.update, label: `Update "${changedSet.name}"`, isWide: true }] : []),
       ...(isNarrowed ? [{ key: FILTER_ACTIONS.clear, label: "Clear filters" }] : []),
       ...(canSaveSet ? [{ key: FILTER_ACTIONS.name, label: "Save as set…" }] : []),
     ];

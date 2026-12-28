@@ -19,8 +19,8 @@ import { icon } from "../ui/icons.js";
 /** @typedef {import("../ui/kit.js").Ui} Ui */
 /** @typedef {import("../model/newWork.js").NwGroup} NwGroup */
 // isChecked: a list of several, with a checkbox before the row in place of the check after it.
-// avatar: the letter on a person's disc. isRemovable: a × at the row's end (onRemove).
-/** @typedef {import("../model/newWork.js").NwOption & { isChecked?: boolean, avatar?: string, isRemovable?: boolean }} NwOption */
+// avatar: the letter on a person's disc. isRemovable: a × at the row's end (onRemove). isRenamable: a pencil before it (onRename).
+/** @typedef {import("../model/newWork.js").NwOption & { isChecked?: boolean, avatar?: string, isRemovable?: boolean, isRenamable?: boolean }} NwOption */
 
 // A window keeps every binding it ever loaded until it restarts, a mod's reload included: a key taken
 // off this context needs a new name for it. "DeskNwMenu" had space in the text fields too.
@@ -52,6 +52,7 @@ const MENU_ACTIONS = [
 export const MENU_KEYS = [
   ...MENU_ACTIONS.map((k) => ({ ...k, context: MENU_CONTEXT })),
   { keystroke: "space", action: "nw-menu-pick", context: `${MENU_CONTEXT} && !Input` },
+  { keystroke: "f2", action: "nw-menu-rename", context: `${MENU_CONTEXT} && !Input` },
   ...MENU_ACTIONS.map((k) => ({ ...k, context: `${MENU_CONTEXT} > Input` })),
   ...[
     ...MENU_ACTIONS, { keystroke: "space", action: "nw-menu-pick" },
@@ -130,16 +131,27 @@ const checkBox = ({ ui, isChecked }) => {
 const avatarDisc = ({ ui, letter }) => div().flex_none().size(AVATAR.size).rounded(AVATAR.size / 2).flex().items_center().justify_center()
   .bg(ui.c.border).text_size(AVATAR.type).font_weight(600).text_color(ui.c.text).child(letter);
 
-// A removable row's ×; no hover of its own, as the pin.
-/** @param {{ id: string, ui: Ui, label: string, isRowLit: boolean, onClick: (cx: any) => void }} params */
-const removeButton = ({ id, ui, label, isRowLit, onClick }) => div().id(id).flex_none().size(PIN_BOX).flex().items_center().justify_center().cursor_pointer()
+// A saved row's pencil or ×; no hover of its own, as the pin.
+/** @param {{ id: string, ui: Ui, iconName: string, label: string, isRowLit: boolean, onClick: (cx: any) => void }} params */
+const rowButton = ({ id, ui, iconName, label, isRowLit, onClick }) => div().id(id).flex_none().size(PIN_BOX).flex().items_center().justify_center().cursor_pointer()
   .role("button").accessibility_label(label).tooltip(label)
-  .child(icon({ name: "x", size: ui.tokens.size.iconSm, color: isRowLit ? ui.c.textMuted : ui.c.textSubtle }))
+  .child(icon({ name: iconName, size: ui.tokens.size.iconSm, color: isRowLit ? ui.c.textMuted : ui.c.textSubtle }))
   .on_mouse_down("left", (/** @type {any} */ _e, /** @type {any} */ cx) => cx.stop_propagation())
   .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => {
     cx.stop_propagation();
     onClick(cx);
   });
+
+/** @typedef {{ value: string, input: any, error: string | null }} RowRename */
+// A row while its name is edited in place, over why the name was refused.
+/** @param {{ id: string, ui: Ui, rename: RowRename }} params */
+const renameRow = ({ id, ui, rename }) => {
+  const { tokens, c } = ui;
+  return v_flex().id(id).flex_none().w_full().gap(tokens.space.s1)
+    .child(h_flex().w_full().h(tokens.size.rowH).px(tokens.space.s4).items_center().rounded(tokens.radius.sm).bg(c.island).border(1).border_color(rename.error ? c.blockedLine : c.fieldFocus)
+      .child(Input.new(rename.input).w_full().text_size(tokens.type.sm).text_color(c.text)))
+    .when(rename.error !== null, (/** @type {any} */ el) => el.child(div().px(tokens.space.s4).pb(tokens.space.s2).text_size(tokens.type.xs).text_color(c.blockedText).child(rename.error ?? "")));
+};
 
 /** @param {{ id: string, ui: Ui, search: any, placeholder: string }} params */
 const searchBox = ({ id, ui, search, placeholder }) => {
@@ -178,12 +190,13 @@ const titleRow = ({ id, ui, item, onFold }) => {
  *   onClose: (cx: any) => void, onMouseDownOut: (cx: any) => void, onPin?: ((repo: string, cx: any) => void) | null, pinCopy?: { pin: string, unpin: string },
  *   onFold?: ((fold: string, cx: any) => void) | null,
  *   onTab?: ((value: string, cx: any) => void) | null, tabAction?: { label: string, isShown: (value: string) => boolean } | null, maxRows?: number, footer?: string,
- *   hasIconColumn?: boolean, onRemove?: ((value: string, cx: any) => void) | null, removeTip?: string }} params hasIconColumn false: a row without an icon keeps no room for one. onRemove: the ×, and ⌫ or ⌦ on the lit row.
+ *   hasIconColumn?: boolean, onRemove?: ((value: string, cx: any) => void) | null, removeTip?: string,
+ *   onRename?: ((value: string, cx: any) => void) | null, rename?: RowRename | null }} params hasIconColumn false: a row without an icon keeps no room for one. onRemove: the ×, and ⌫ or ⌦ on the lit row. onRename: the pencil, and F2; rename: the row whose name is being edited.
  */
 export const selectMenu = ({
   id, ui, groups, value, index, search, searchPlaceholder = "", emptyText, focus, scroll, width, onMove, onPick, onClose, onMouseDownOut,
   onPin = null, pinCopy = { pin: "Pin", unpin: "Unpin" }, onFold = null,
-  onTab = null, tabAction = null, maxRows = MENU_ROWS, footer = "", hasIconColumn = true, onRemove = null, removeTip = "Delete",
+  onTab = null, tabAction = null, maxRows = MENU_ROWS, footer = "", hasIconColumn = true, onRemove = null, removeTip = "Delete", onRename = null, rename = null,
 }) => {
   const { tokens, c } = ui;
   const { items, options } = getMenuItems(groups);
@@ -192,8 +205,9 @@ export const selectMenu = ({
     if (item.kind === "title") return titleRow({ id: `${id}-fold-${item.title}`, ui, item, onFold });
     const { option, n, isInset } = item;
     const rowId = `${id}-row-${n}`;
+    if (rename?.value === option.value) return renameRow({ id: `${rowId}-rename`, ui, rename });
     const isChosen = option.value === value;
-    const isLit = n === lit || isHovered({ ui, id: rowId });
+    const isLit = (n === lit && rename === null) || isHovered({ ui, id: rowId });
     return trackHover(div().id(rowId).relative().flex_none().h(tokens.size.rowH).w_full().rounded(tokens.radius.sm).cursor_pointer()
       .child(hoverLayer({ id: `${rowId}-hover`, ui, isOn: isLit, color: c.hover, radius: tokens.radius.sm }))
       .child(h_flex().relative().size_full().min_w(0).items_center().gap(tokens.space.s4).px(tokens.space.s4).text_size(tokens.type.sm)
@@ -211,11 +225,12 @@ export const selectMenu = ({
         .when(Boolean(option.pin && onPin), (/** @type {any} */ b) => b.child(pinButton({ id: `${rowId}-pin`, ui, repo: option.pin ?? "", isPinned: Boolean(option.isPinned), isRowLit: isLit, onPin, pinCopy })))
         .when(option.isChecked === undefined, (/** @type {any} */ b) => b.child(div().flex_none().size(tokens.size.icon)
           .when(isChosen, (/** @type {any} */ x) => x.child(icon({ name: "check", size: tokens.size.icon, color: c.action })))))
-        .when(Boolean(option.isRemovable && onRemove), (/** @type {any} */ b) => b.child(removeButton({ id: `${rowId}-remove`, ui, label: `${removeTip} ${option.label}`, isRowLit: isLit, onClick: (cx) => onRemove?.(option.value, cx) }))))
+        .when(Boolean(option.isRenamable && onRename), (/** @type {any} */ b) => b.child(rowButton({ id: `${rowId}-edit`, ui, iconName: "pencil", label: `Rename ${option.label}`, isRowLit: isLit, onClick: (cx) => onRename?.(option.value, cx) })))
+        .when(Boolean(option.isRemovable && onRemove), (/** @type {any} */ b) => b.child(rowButton({ id: `${rowId}-remove`, ui, iconName: "x", label: `${removeTip} ${option.label}`, isRowLit: isLit, onClick: (cx) => onRemove?.(option.value, cx) }))))
       .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => onPick(option.value, cx)), { ui, id: rowId });
   });
   const titles = items.length - options.length;
-  const listH = Math.min(options.length * tokens.size.rowH + titles * TITLE_H, maxRows * tokens.size.rowH + 2 * TITLE_H);
+  const listH = Math.min(options.length * tokens.size.rowH + titles * TITLE_H + (rename?.error ? tokens.size.rowH : 0), maxRows * tokens.size.rowH + 2 * TITLE_H);
   const searchField = search ? searchBox({ id: `${id}-search`, ui, search, placeholder: searchPlaceholder }) : null;
   return v_flex().id(id).mt(tokens.space.s2).w(width).p(tokens.space.s2)
     .bg(c.surface).border(1).border_color(c.border).rounded(tokens.radius.lg).shadow_lg()
@@ -234,6 +249,10 @@ export const selectMenu = ({
       cx.stop_propagation();
       onRemove?.(option.value, cx);
     }))
+    .on_action("nw-menu-rename", (/** @type {any} */ _e, /** @type {any} */ cx) => {
+      const option = options[lit];
+      if (option?.isRenamable) onRename?.(option.value, cx);
+    })
     .on_action("nw-menu-tab", (/** @type {any} */ _e, /** @type {any} */ cx) => {
       const option = options[lit];
       if (option) (onTab ?? onPick)(option.value, cx);
@@ -298,10 +317,10 @@ export const columnsMenu = ({ id, ui, columns, column, index, focus, width, foot
  * Sections that open one at a time, each with its options (checkboxes, or a check on the chosen one),
  * its search when long, and how many are picked; then a row of buttons, or a field to name something
  * in. index: the highlight, over items (every section, the open one's options, the buttons, in order).
- * @param {{ id: string, ui: Ui, sections: AccordionSection[], actions: { key: string, label: string }[], items: AccordionItem[], index: number,
+ * @param {{ id: string, ui: Ui, sections: AccordionSection[], actions: { key: string, label: string, isWide?: boolean }[], items: AccordionItem[], index: number,
  *   note: string, emptyText: string, search: any, searchPlaceholder: string, naming: { input: any, placeholder: string } | null, focus: any, scroll: any, width: number,
  *   onMove: (step: number, cx: any) => void, onPick: (item: AccordionItem, cx: any) => void, onEnter: (cx: any) => void, onTab: (cx: any) => void,
- *   onClose: (cx: any) => void, onMouseDownOut: (cx: any) => void }} params note: the last row's text when there is no button.
+ *   onClose: (cx: any) => void, onMouseDownOut: (cx: any) => void }} params note: the last row's text when there is no button. isWide: a button on a line of its own, over the others.
  */
 export const accordionMenu = ({
   id, ui, sections, actions, items, index, note, emptyText, search, searchPlaceholder, naming, focus, scroll, width,
@@ -342,17 +361,17 @@ export const accordionMenu = ({
             ...(option.value === section.value ? [icon({ name: "check", size: tokens.size.icon, color: c.action })] : []),
           ],
         }))));
-  /** @param {{ key: string, label: string }} action */
-  const actionButton = ({ key, label }) => {
+  /** @param {{ key: string, label: string, isWide?: boolean }} action */
+  const actionButton = ({ key, label, isWide = false }) => {
     const buttonId = `${id}-do-${key}`;
     const isLit = (naming === null && isSame({ kind: "action", key })) || isHovered({ ui, id: buttonId });
-    return trackHover(div().id(buttonId).relative().flex_none().h(tokens.size.ctlHSm).rounded(tokens.radius.sm).cursor_pointer()
+    return trackHover(div().id(buttonId).relative().flex_none().h(tokens.size.ctlHSm).rounded(tokens.radius.sm).cursor_pointer().when(isWide, (/** @type {any} */ b) => b.w_full())
       .child(hoverLayer({ id: `${buttonId}-hover`, ui, isOn: isLit, color: c.selected, radius: tokens.radius.sm }))
-      .child(h_flex().relative().h_full().px(tokens.space.s4).items_center().text_size(tokens.type.sm).font_weight(500).text_color(c.text).whitespace_nowrap().child(label))
+      .child(h_flex().relative().h_full().min_w(0).px(tokens.space.s4).items_center().text_size(tokens.type.sm).font_weight(500).text_color(c.text).child(div().min_w(0).truncate().child(label)))
       .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => onPick({ kind: "action", key }, cx)), { ui, id: buttonId });
   };
-  const foot = h_flex().flex_none().h(tokens.size.ctlH + tokens.space.s3).pt(tokens.space.s2).mt(tokens.space.s2).items_center().justify_between().gap(tokens.space.s2)
-    .border_t(1).border_color(c.border);
+  const wide = actions.filter((a) => a.isWide);
+  const foot = h_flex().flex_none().w_full().h(tokens.size.ctlH + tokens.space.s3).items_center().justify_between().gap(tokens.space.s2);
   const on = (/** @type {(cx: any) => void} */ run) => (/** @type {any} */ _e, /** @type {any} */ cx) => run(cx);
   return v_flex().id(id).mt(tokens.space.s2).w(width).p(tokens.space.s2)
     .bg(c.surface).border(1).border_color(c.border).rounded(tokens.radius.lg).shadow_lg()
@@ -364,13 +383,15 @@ export const accordionMenu = ({
     .on_action("nw-menu-close", on(onClose))
     .on_mouse_down_out(on(onMouseDownOut))
     .children(sections.flatMap((section) => (section.isOpen ? [sectionHead(section), sectionBody(section)] : [sectionHead(section)])))
-    .child(naming
-      ? foot.child(h_flex().flex_1().min_w(0).h(tokens.size.ctlH).px(tokens.space.s4).items_center().rounded(tokens.radius.md).bg(c.island).border(1).border_color(c.fieldFocus)
+    .child(v_flex().flex_none().w_full().mt(tokens.space.s2).border_t(1).border_color(c.border)
+      .when(wide.length > 0, (/** @type {any} */ el) => el.child(div().w_full().pt(tokens.space.s2).children(wide.map(actionButton))))
+      .child(naming
+        ? foot.child(h_flex().flex_1().min_w(0).h(tokens.size.ctlH).px(tokens.space.s4).items_center().rounded(tokens.radius.md).bg(c.island).border(1).border_color(c.fieldFocus)
         .child(div().relative().flex_1().min_w(0)
           .when(naming.input.value() === "", (/** @type {any} */ b) => b.child(div().absolute().top(0).left(0).text_size(tokens.type.sm).text_color(c.textSubtle).whitespace_nowrap().child(naming.placeholder)))
           .child(Input.new(naming.input).w_full().text_size(tokens.type.sm).text_color(c.text))))
         .children(actions.map(actionButton))
-      : actions.length === 0
+        : actions.length === 0
         ? foot.px(tokens.space.s4).text_size(tokens.type.xs).text_color(c.textSubtle).child(note)
-        : foot.children(actions.map(actionButton)));
+        : foot.children(actions.filter((a) => !a.isWide).map(actionButton))));
 };

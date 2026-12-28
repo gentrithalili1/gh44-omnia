@@ -10,12 +10,12 @@
 // Act:
 //   refreshGithub()  pickGithubRepo(repo)  setGithubText(text)  toggleGithubGroup(id)
 //   pickGithubScope(scope)  pickGithubFilter({ field, value })  clearGithubFilter(field)  clearGithubFilters()
-//   saveGithubSet(name)  useGithubSet(id)  removeGithubSet(id)
+//   saveGithubSet(name)  useGithubSet(id)  removeGithubSet(id)  renameGithubSet({ id, name })  updateGithubSet(id)
 //   setGithubChoice({ typeId, choice })  requestGithubSkills()
 //   runGithubAction({ id, cx })  openGithubUrl({ url, cx })
 //   markGithubSeen(id)          its news is seen; the three ways to open a PR call it (these two and openGithubDetails)
 import { shared, setShared, spaces } from "herdr";
-import { SAVED_FILTERS_STORE, removeFilterSet, saveFilterSet } from "../lib/omnia/saved-filters.js";
+import { SAVED_FILTERS_STORE, removeFilterSet, renameFilterSet, saveFilterSet } from "../lib/omnia/saved-filters.js";
 import { GITHUB_URL } from "../lib/omnia/github.js";
 import { toRecord } from "../lib/omnia/guards.js";
 import {
@@ -93,7 +93,7 @@ const readRepos = () => keepForRun("githubRepos", () => {
   const active = readActive();
   const repos = isDemo() ? DEMO_GITHUB_REPOS : readFolderRepos();
   const agentRepo = (isDemo() ? DEMO_SPACE_REPOS[active.space ?? ""] : active.at && getPlace(active.at)?.repo) || null;
-  const stored = getShownRepo({ stored: readStore("githubRepo"), agent: active.agent, agentRepo });
+  const stored = getShownRepo({ stored: readStore(repoStore()), agent: active.agent, agentRepo });
   return { repos, active, agentRepo, stored, shown: toShownRepo({ repos, repo: stored?.repo ?? (isDemo() ? repos[0].repo : null) }) };
 });
 
@@ -109,6 +109,7 @@ const readText = (repo) => {
 const readSavedSets = () => (isDemo() ? readStore("githubSetsDemo") ?? DEMO_SAVED_SETS : shared(SAVED_FILTERS_STORE));
 /** @param {Record<string, unknown>} value */
 const writeSavedSets = (value) => (isDemo() ? writeStore({ name: "githubSetsDemo", value }) : setShared(SAVED_FILTERS_STORE, value));
+const repoStore = () => (isDemo() ? "githubRepoDemo" : "githubRepo");
 const seenStore = () => (isDemo() ? "githubSeenDemo" : "githubSeen");
 const choicesStore = () => (isDemo() ? "githubSkillsDemo" : "githubSkills");
 /** @param {GithubRepo | null} repo */
@@ -252,7 +253,7 @@ export const refreshGithub = () => {
 /** @param {string} repo */
 export const pickGithubRepo = (repo) => {
   const { active, agentRepo } = readRepos();
-  writeStore({ name: "githubRepo", value: { repo, agent: active.agent, isPick: repo !== agentRepo } });
+  writeStore({ name: repoStore(), value: { repo, agent: active.agent, isPick: repo !== agentRepo } });
   lookNow();
 };
 
@@ -309,6 +310,22 @@ export const useGithubSet = (id) => {
 };
 /** @param {string} id */
 export const removeGithubSet = (id) => writeSavedSets(removeFilterSet({ saved: readSavedSets(), tab: TAB, id }));
+
+// Why a set keeps its old name; null once renamed.
+/** @param {{ id: string, name: string }} params @returns {"empty" | "taken" | "missing" | null} */
+export const renameGithubSet = ({ id, name }) => {
+  const result = renameFilterSet({ saved: readSavedSets(), tab: TAB, id, name });
+  if (result.status === "error") return result.reason;
+  writeSavedSets(result.saved);
+  return null;
+};
+// The set takes the scope, filters and text on screen; its name stays.
+/** @param {string} id */
+export const updateGithubSet = (id) => {
+  const repo = readShownName();
+  const set = repo ? readSets(repo).sets.find((s) => s.id === id) : null;
+  if (set) saveGithubSet(set.name);
+};
 
 /** @param {import("../model/githubList.js").GithubGroupId} id */
 export const toggleGithubGroup = (id) => {
@@ -379,13 +396,14 @@ const writeCount = (count) => {
 export const startGithubWatch = ({ cx }) => startGithubLoads({
   cx,
   readWanted: () => {
-    const { shown, active } = readRepos();
+    const { shown, active, repos } = readRepos();
     const repo = shown?.repo ?? "";
-    return { isOn: isOn(), isOpen: readOpenPanelTab()?.id === TAB, active: active.at, repo: shown, search: { filters: readFilters(repo), text: readText(repo) } };
+    const others = repos.filter((r) => r !== shown).map((r) => ({ repo: r.repo, filters: readFilters(r.repo) }));
+    return { isOn: isOn(), isOpen: readOpenPanelTab()?.id === TAB, active: active.at, repo: shown, search: { filters: readFilters(repo), text: readText(repo) }, others };
   },
   onLook: () => {
     const { stored } = readRepos();
-    if (stored) writeStore({ name: "githubRepo", value: stored });
+    if (stored) writeStore({ name: repoStore(), value: stored });
     if (!isDemo() && isOn() && readStore("githubSeen").since === null) writeStore({ name: "githubSeen", value: getSeen({ stored: null, now: Date.now() }) });
     writeCount(readNeedsCount());
   },

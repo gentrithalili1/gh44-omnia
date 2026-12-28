@@ -28,7 +28,7 @@ const make = () => { const el = { kids: [], calls: {}, on: {} };
 export const div = make; export const svg = make; export const image = make; export const v_flex = make; export const h_flex = make; export class View {}
 export const Input = { new: (s) => make().input(s) }; export const Textarea = Input; export const Popup = { new: (id, trigger) => make().id(id).child(trigger) };
 export const InputState = { new: ({ value = "" } = {}) => { const on = {}; let v = value; const s = { value: () => v, on: (e, f) => { on[e] = f; }, fire: (e) => on[e]?.({}, h.cx),
-  set_value: (n) => { v = n; }, focus: () => { const old = h.focus; h.focus = s; if (old !== s) { old?.fire?.("blur"); s.fire("focus"); } }, blur: () => {} }; return s; } };
+  set_value: (n) => { v = n; }, focus: () => { const old = h.focus; h.focus = s; if (old !== s) { old?.fire?.("blur"); s.fire("focus"); } }, blur: () => {}, set_selected_range: (r) => { s.range = r; } }; return s; } };
 export const TextareaState = InputState; export const ScrollHandle = { new: () => ({ at: null, scroll_to_item(i) { this.at = i; } }) };
 export const h_resizable = make; export const canvas = make; export const img = make; export const TextView = { markdown: make, html: make };`;
 /** @type {Record<string, string>} */
@@ -386,4 +386,54 @@ test("⌫ deletes the lit saved set, never a scope, on a held key or from a text
   await press({ key: "delete" });
   assert.equal(t.byId("gh-menu-scope-row-5"), undefined);
   assert.equal(t.gh.menu.index, 4);
+});
+
+const openScope = async (/** @type {any} */ t) => {
+  writeStore({ name: "githubSetsDemo", value: { github: [{ id: "a", name: "Team reviews", filters: { labels: ["cart"] } }, { id: "b", name: "Mine", filters: { scope: "mine" } }] } });
+  await settle();
+  await t.click(t.byId("gh-scope"));
+};
+
+test("a saved set is renamed in its row: ↵ keeps the name, esc drops it, a name in use says so", async () => {
+  const t = await start();
+  await openScope(t);
+  const menu = () => t.byId("gh-menu-scope");
+  await t.click(t.byId("gh-menu-scope-row-6-edit"));
+  assert.equal(state.focus, t.gh.name);
+  assert.equal(t.gh.name.value(), "Mine");
+  await t.type(t.gh.name, "team REVIEWS");
+  await t.act(menu(), "nw-menu-pick");
+  assert.match(t.text(menu()), /Another set has that name/);
+  await t.type(t.gh.name, "My own work");
+  assert.doesNotMatch(t.text(menu()), /Another set/);
+  await t.act(menu(), "nw-menu-pick");
+  assert.match(t.text(menu()), /My own work/);
+  assert.equal(state.focus, t.gh.menuHandle, "the menu stays open");
+  await t.act(menu(), "nw-menu-rename");
+  await t.type(t.gh.name, "Other");
+  await t.act(menu(), "nw-menu-close");
+  assert.match(t.text(menu()), /My own work/);
+  assert.deepEqual(readStore("githubSetsDemo").github.map((/** @type {any} */ s) => s.name), ["Team reviews", "My own work"]);
+});
+
+test("a set in use and changed since offers Update, which keeps its name; another scope leaves it", async () => {
+  const t = await start();
+  await openScope(t);
+  await t.click(t.byId("gh-menu-scope-row-5"));
+  t.draw();
+  const updateId = "gh-menu-filters-do-update";
+  await t.click(t.byId("gh-filters"));
+  assert.equal(t.byId(updateId), undefined, "nothing changed yet");
+  await t.act(t.byId("gh-menu-filters"), "nw-menu-close");
+  await t.type(t.gh.search, "address");
+  await t.click(t.byId("gh-filters"));
+  assert.match(t.text(t.byId(updateId)), /Update "Team reviews"/);
+  await t.click(t.byId(updateId));
+  const [set] = readStore("githubSetsDemo").github;
+  assert.deepEqual([set.id, set.name, set.filters.text, set.filters.labels], ["a", "Team reviews", "address", ["cart"]]);
+  await t.type(t.gh.search, "form");
+  await t.click(t.byId("gh-scope"));
+  await t.click(t.byId("gh-menu-scope-row-1"));
+  await t.click(t.byId("gh-filters"));
+  assert.equal(t.byId(updateId), undefined);
 });

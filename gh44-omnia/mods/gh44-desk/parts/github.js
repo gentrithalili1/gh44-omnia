@@ -25,9 +25,10 @@ import { readGithubScene } from "./githubScenes.js";
 /** @typedef {import("../model/githubPanel.js").GithubStop} GithubStop */
 // handle: the panel's keyboard after a click in it; handles: its Tab stops' (model/githubFocus.js), order: those
 // on screen, tabAt: the place in it that has the keyboard; at: the stop it is on (model/githubPanel.js); isKeyboard: a key moved
-// it last, so its ring shows. hoverRow, hoverAct: the row and the button under the pointer, by row id.
+// it last, so its ring shows. usedSet: the saved set the list came
+// from, still known once a filter changed. hoverRow, hoverAct: the row and the button under the pointer, by row id.
 /**
- * @typedef {{ handle: any, handles: Record<string, any>, order: string[], tabAt: number, menuHandle: any, search: any, menuSearch: any, name: any, scroll: any, menuScroll: any, isSearchFocused: boolean,
+ * @typedef {{ usedSet: { repo: string, id: string } | null, handle: any, handles: Record<string, any>, order: string[], tabAt: number, menuHandle: any, search: any, menuSearch: any, name: any, scroll: any, menuScroll: any, isSearchFocused: boolean,
  *   isKeyboard: boolean, at: string | null, hoverRow: string | null, hoverAct: string | null, width: number, menu: import("./githubMenus.js").GithubMenu | null,
  *   closedMenu: string | null, closedAt: number, isSyncing: boolean, scene: number }} GithubState
  */
@@ -46,7 +47,7 @@ export const init = ({ view, cx }) => {
   const gh = {
     handle: cx.focus_handle(), handles: makeFocusHandles(cx), order: [], tabAt: 0, menuHandle: cx.focus_handle(), search: InputState.new({ value: readGithub().text }), menuSearch: InputState.new({ value: "" }), name: InputState.new({ value: "" }),
     scroll: ScrollHandle.new(), menuScroll: ScrollHandle.new(), isSearchFocused: false, isKeyboard: false, at: null, hoverRow: null, hoverAct: null, width: 0,
-    menu: null, closedMenu: null, closedAt: 0, isSyncing: false, scene: 0,
+    usedSet: null, menu: null, closedMenu: null, closedAt: 0, isSyncing: false, scene: 0,
   };
   view.github = gh;
   cx.bind_keys(KEYS);
@@ -61,7 +62,10 @@ export const init = ({ view, cx }) => {
     });
   }
   gh.menuSearch.on("change", (/** @type {any} */ _e, /** @type {any} */ cx) => handleMenuSearch({ gh, cx }));
-  gh.name.on("change", (/** @type {any} */ _e, /** @type {any} */ cx) => cx.notify());
+  gh.name.on("change", (/** @type {any} */ _e, /** @type {any} */ cx) => {
+    if (gh.menu?.renaming) gh.menu.renaming.error = null;
+    cx.notify();
+  });
 };
 
 // pane.go onto the panel, or a popup over it closed.
@@ -289,6 +293,7 @@ export const render = ({ view: copy, ui, tab }) => {
       gh.isKeyboard = gh.at !== null;
       if (gh.isKeyboard) copy.asyncCx.timer.after(0, () => gh.handle.focus());
     }
+    if (view.activeSet && view.repo) gh.usedSet = { repo: view.repo.repo, id: view.activeSet.id };
     syncText({ view: copy, gh, text: view.text });
   }
   const hasBar = view.status !== "idle" && view.status !== "notConnected" && view.status !== "error";

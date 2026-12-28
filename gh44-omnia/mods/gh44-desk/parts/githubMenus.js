@@ -4,7 +4,7 @@
 import { Popup } from "gpui-base";
 import { FILTER_ACTIONS, getChosenValue, getFilterMenu, getFilterOptions, getFirstIndex, getRepoGroups, getScopeGroups, getScopeValue, hasOptionSearch, readScopeValue } from "../model/githubMenus.js";
 import { countPicked } from "../model/githubFilters.js";
-import { clearGithubFilters, pickGithubFilter, pickGithubRepo, pickGithubScope, readGithub, removeGithubSet, saveGithubSet, useGithubSet } from "../io/github.js";
+import { clearGithubFilters, pickGithubFilter, pickGithubRepo, pickGithubScope, readGithub, removeGithubSet, renameGithubSet, saveGithubSet, updateGithubSet, useGithubSet } from "../io/github.js";
 import { chipStop } from "../model/githubFocus.js";
 import { focusStop } from "./githubFocus.js";
 import { accordionMenu, getMenuChild, getMenuItems, selectMenu } from "./newWorkSelect.js";
@@ -13,14 +13,15 @@ import { accordionMenu, getMenuChild, getMenuItems, selectMenu } from "./newWork
 /** @typedef {import("../io/github.js").GithubView} GithubView */
 /** @typedef {import("../model/githubFilters.js").GithubField} GithubField */
 /** @typedef {import("./github.js").GithubState} GithubState */
-// field: a chip's filter, or the open section of Filters. index: the highlight.
-/** @typedef {{ kind: "repo" | "scope" | "filters" | "chip", field: GithubField | null, index: number, isNaming: boolean }} GithubMenu */
+// field: a chip's filter, or the open section of Filters. index: the highlight. renaming: the saved set whose name is edited in its row.
+/** @typedef {{ kind: "repo" | "scope" | "filters" | "chip", field: GithubField | null, index: number, isNaming: boolean, renaming: { value: string, error: string | null } | null }} GithubMenu */
 
 const MENU_W = { repo: 240, scope: 228, filters: 260, chip: 240 };
 // A press outside an open menu closes it; its click on the same button must not reopen it.
 const REOPEN_GUARD_MS = 400;
 const NO_MATCH = "No matches";
 const SET_NAME = "Name this set";
+const RENAME_ERROR = { empty: "Give it a name", taken: "Another set has that name", missing: "That set is gone" };
 
 /** @param {{ kind: GithubMenu["kind"], field?: GithubField | null }} params */
 const keyOf = ({ kind, field = null }) => (kind === "chip" ? `chip:${field}` : kind);
@@ -49,7 +50,13 @@ const readList = ({ gh, view, menu }) => {
 };
 
 /** @param {{ gh: GithubState, view: GithubView, menu: GithubMenu }} params */
-const readFilterMenu = ({ gh, view, menu }) => getFilterMenu({ view, open: menu.field, query: gh.menuSearch.value(), isNaming: menu.isNaming });
+const readFilterMenu = ({ gh, view, menu }) => getFilterMenu({
+  view, open: menu.field, query: gh.menuSearch.value(), isNaming: menu.isNaming, changedSet: getChangedSet({ gh, view }),
+});
+
+// The set the list came from, once something on screen is no longer as it says.
+/** @param {{ gh: GithubState, view: GithubView }} params */
+const getChangedSet = ({ gh, view }) => (view.activeSet || gh.usedSet?.repo !== view.repo?.repo ? null : view.sets.find((s) => s.id === gh.usedSet?.id) ?? null);
 
 // The keyboard goes back to what opened it.
 /** @param {{ gh: GithubState, cx: any }} params */
@@ -72,7 +79,7 @@ const handleMouseDownOut = ({ gh, menu, cx }) => {
 /** @param {{ gh: GithubState, kind: GithubMenu["kind"], field?: GithubField | null }} params @returns {GithubMenu} */
 export const makeGithubMenu = ({ gh, kind, field = null }) => {
   /** @type {GithubMenu} */
-  const menu = { kind, field, index: 0, isNaming: false };
+  const menu = { kind, field, index: 0, isNaming: false, renaming: null };
   gh.menuSearch.set_value("");
   if (kind === "filters") return menu;
   const { groups, value } = readList({ gh, view: readGithub(), menu });
@@ -121,7 +128,10 @@ const handlePick = ({ gh, menu, value, cx }) => {
     case "scope": {
       const { kind, id } = readScopeValue(value);
       if (kind === "set") useGithubSet(id);
-      else pickGithubScope(id);
+      else {
+        pickGithubScope(id);
+        gh.usedSet = null;
+      }
       closeGithubMenu({ gh, cx });
       return;
     }
@@ -182,7 +192,14 @@ const handleFilterItem = ({ gh, menu, item, cx }) => {
       }
       if (item.key === FILTER_ACTIONS.clear) {
         clearGithubFilters();
+        gh.usedSet = null;
         gh.search.set_value("");
+        closeGithubMenu({ gh, cx });
+        return;
+      }
+      if (item.key === FILTER_ACTIONS.update) {
+        const set = getChangedSet({ gh, view: readGithub() });
+        if (set) updateGithubSet(set.id);
         closeGithubMenu({ gh, cx });
         return;
       }
@@ -196,6 +213,31 @@ const handleFilterItem = ({ gh, menu, item, cx }) => {
       const unknownItem = item;
       throw new Error(`unknown filter item: ${JSON.stringify(unknownItem)}`);
     }
+  }
+  cx.notify();
+};
+
+/** @param {{ gh: GithubState, menu: GithubMenu, value: string, cx: any }} params */
+const handleRename = ({ gh, menu, value, cx }) => {
+  const set = readGithub().sets.find((s) => s.id === readScopeValue(value).id);
+  if (!set) return;
+  menu.renaming = { value, error: null };
+  menu.index = getMenuItems(getScopeGroups(readGithub())).options.findIndex((o) => o.value === value);
+  gh.name.set_value(set.name);
+  gh.name.focus();
+  gh.name.set_selected_range({ start: 0, end: set.name.length });
+  cx.notify();
+};
+
+/** @param {{ gh: GithubState, menu: GithubMenu, isSaving: boolean, cx: any }} params */
+const handleRenameEnd = ({ gh, menu, isSaving, cx }) => {
+  const { renaming } = menu;
+  if (!renaming) return;
+  const reason = isSaving ? renameGithubSet({ id: readScopeValue(renaming.value).id, name: gh.name.value() }) : null;
+  if (reason) renaming.error = RENAME_ERROR[reason];
+  else {
+    menu.renaming = null;
+    gh.menuHandle.focus();
   }
   cx.notify();
 };
@@ -244,19 +286,26 @@ const listMenu = ({ gh, ui, view, menu }) => {
     id: `gh-menu-${menu.kind}`, ui, groups: count > 0 ? groups : [], value, index: menu.index, hasIconColumn: menu.kind === "repo",
     search: hasSearch ? gh.menuSearch : null, searchPlaceholder: `Search ${findDef({ view, field: menu.field })?.title.toLowerCase() ?? ""}`,
     emptyText: NO_MATCH, focus: gh.menuHandle, scroll: gh.menuScroll, width: MENU_W[menu.kind],
+    rename: menu.renaming ? { ...menu.renaming, input: gh.name } : null,
     onMove: (step, cx) => {
-      if (count === 0) return;
+      if (count === 0 || menu.renaming) return;
       menu.index = (Math.min(menu.index, count - 1) + step + count) % count;
       gh.menuScroll.scroll_to_item(Math.max(0, getMenuChild({ groups, n: menu.index })));
       cx.notify();
     },
-    onPick: (picked, cx) => handlePick({ gh, menu, value: picked, cx }),
+    onPick: (picked, cx) => {
+      // ↵ in the name's field picks the row it is on; a click on another row leaves the name as it was.
+      if (menu.renaming?.value === picked) handleRenameEnd({ gh, menu, isSaving: true, cx });
+      else handlePick({ gh, menu, value: picked, cx });
+    },
     // Tab leaves a filter's options as they are; elsewhere it picks, as in New work.
     onTab: menu.kind === "chip" ? (_value, cx) => closeGithubMenu({ gh, cx }) : null,
-    onClose: (cx) => closeGithubMenu({ gh, cx }),
+    onClose: (cx) => (menu.renaming ? handleRenameEnd({ gh, menu, isSaving: false, cx }) : closeGithubMenu({ gh, cx })),
+    onRename: (picked, cx) => handleRename({ gh, menu, value: picked, cx }),
     onMouseDownOut: (cx) => handleMouseDownOut({ gh, menu, cx }),
     onRemove: (picked, cx) => {
       removeGithubSet(readScopeValue(picked).id);
+      menu.renaming = null;
       // On the set that took its place, else the row before.
       menu.index = Math.max(0, Math.min(menu.index, count - 2));
       cx.notify();

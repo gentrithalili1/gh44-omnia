@@ -89,20 +89,21 @@ test("a filter's options: checkboxes and discs for lists, neither for a choice",
 
 test("the Filters menu opens one section; ↑ ↓ step through its options and the buttons", () => {
   const view = { filterDefs: DEFS, filters: { ...DESK_GITHUB_DEFAULTS, checks: "failing" }, isNarrowed: true, canSaveSet: true };
-  const closed = getFilterMenu({ view, open: null, query: "", isNaming: false });
+  assert.deepEqual(getFilterMenu({ view, open: null, query: "", isNaming: false, changedSet: { name: "Mine" } }).actions.map((a) => a.label), ['Update "Mine"', "Clear filters", "Save as set…"]);
+  const closed = getFilterMenu({ view, open: null, query: "", isNaming: false, changedSet: null });
   assert.deepEqual(closed.items.map((i) => `${i.kind}:${i.key}`), ["section:authors", "section:assignees", "section:checks", "action:clear", "action:name"]);
   assert.equal(getFirstIndex({ items: closed.items, open: null }), 0);
   assert.equal(closed.sections[2].count, 1);
-  const open = getFilterMenu({ view, open: "authors", query: "", isNaming: false });
+  const open = getFilterMenu({ view, open: "authors", query: "", isNaming: false, changedSet: null });
   assert.equal(open.sections[0].hasSearch, true, "eight people");
   assert.equal(open.items.length, 3 + 8 + 2);
   assert.equal(getFirstIndex({ items: open.items, open: "authors" }), 1);
-  const checks = getFilterMenu({ view, open: "checks", query: "", isNaming: false });
+  const checks = getFilterMenu({ view, open: "checks", query: "", isNaming: false, changedSet: null });
   assert.equal(checks.sections[2].hasSearch, false);
   assert.equal(checks.sections[2].value, "failing");
-  const none = getFilterMenu({ view, open: "checks", query: "zz", isNaming: false });
+  const none = getFilterMenu({ view, open: "checks", query: "zz", isNaming: false, changedSet: null });
   assert.equal(getFirstIndex({ items: none.items, open: "checks" }), 2, "no option: the section's head");
-  assert.deepEqual(getFilterMenu({ view, open: null, query: "", isNaming: true }).actions.map((a) => a.label), ["Save"]);
-  assert.deepEqual(getFilterMenu({ view: { ...view, isNarrowed: false, canSaveSet: false }, open: null, query: "", isNaming: false }).actions, []);
-  assert.deepEqual(getFilterMenu({ view: { ...view, isNarrowed: false }, open: null, query: "", isNaming: false }).actions.map((a) => a.key), ["name"], "only another scope");
+  assert.deepEqual(getFilterMenu({ view, open: null, query: "", isNaming: true, changedSet: null }).actions.map((a) => a.label), ["Save"]);
+  assert.deepEqual(getFilterMenu({ view: { ...view, isNarrowed: false, canSaveSet: false }, open: null, query: "", isNaming: false, changedSet: null }).actions, []);
+  assert.deepEqual(getFilterMenu({ view: { ...view, isNarrowed: false }, open: null, query: "", isNaming: false, changedSet: null }).actions.map((a) => a.key), ["name"], "only another scope");
 });

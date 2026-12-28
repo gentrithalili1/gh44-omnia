@@ -316,6 +316,10 @@ test("the toast says where the agent runs, and names the main checkout", () => {
   assert.match(review({ kind: "changes" }), /your changes$/);
   assert.match(review({ kind: "split" }), /split from origin$/);
   assert.match(review({ kind: "busy" }), /another git was at work/);
+  const own = (rest) => getStartedText({ kind: "existing", skill: "s", number: 7, branch: "b", unpushed: 0, ...rest });
+  assert.match(own({ filesProblem: { kind: "changes" } }), /in the background\. It is behind GitHub: it has your changes$/);
+  assert.match(own({ filesProblem: { kind: "split" } }), /force-push there or commits of your own here$/);
+  assert.match(own({ fetchProblem: "no network" }), /The code may be old.*no network$/);
   assert.match(text("made", 2), /b has 2 commits GitHub does not have/);
 });
 

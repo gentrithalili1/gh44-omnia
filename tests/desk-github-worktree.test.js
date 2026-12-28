@@ -64,9 +64,9 @@ const setUp = () => {
   state.fail = null;
   state.hang = null;
   const url = `https://github.com/o/shop/pull/${made}`;
-  const prepare = ({ branch = "feat/x", oid = x, fork: isFork = false, spaces = [] } = {}) => {
+  const prepare = ({ branch = "feat/x", oid = x, fork: isFork = false, spaces = [], onSleep = () => {} } = {}) => {
     state.heads[url] = { headRefName: branch, headRefOid: oid, isCrossRepository: isFork, headRepository: { name: "shop" }, headRepositoryOwner: { login: isFork ? "ann" : "o" } };
-    return preparePrFolder({ pr: { url, branch }, repo: { repo: "o/shop", spaces: [{ id: "s1", folder: main, machine: null, branch: "main", isLinked: false }, ...spaces] } });
+    return preparePrFolder({ pr: { url, branch }, repo: { repo: "o/shop", spaces: [{ id: "s1", folder: main, machine: null, branch: "main", isLinked: false }, ...spaces] }, cx: { sleep: () => { onSleep(); return new Promise((r) => setTimeout(r, 5)); } } });
   };
   // Everything a failed start must leave as it was.
   const look = () => ({
@@ -131,8 +131,8 @@ test("a fork's branch named as one here, in origin or in the main checkout, fail
 test("an existing worktree is used, with its open space or without; nothing is made", async () => {
   const c = setUp();
   const folder = join(TOP, `own-${made}`);
-  git(c.main, "worktree", "add", "-q", "--track", "-b", "feat/x", folder, "origin/main");
-  git(c.main, "config", "branch.feat/x.merge", "refs/heads/feat/x");
+  git(c.main, "fetch", "-q");
+  git(c.main, "worktree", "add", "-q", "--track", "-b", "feat/x", folder, "origin/feat/x");
   const before = c.look();
   assert.deepEqual([(await c.prepare()).kind, (await c.prepare()).folder], ["existing", folder]);
   const open = await c.prepare({ spaces: [{ id: "s2", folder, machine: null, branch: "feat/x", isLinked: true }] });
@@ -173,8 +173,12 @@ test("a branch here that split from the PR's, or follows another one, fails and 
   git(c.main, "commit", "-q", "--allow-empty", "-m", "mine");
   git(c.main, "checkout", "-q", "main");
   const before = c.look();
-  await assert.rejects(c.prepare(), /each have commits the other lacks/);
+  await assert.rejects(c.prepare(), /feat\/x here has commits that GitHub's does not.*Rename the branch here to keep them, or delete it/);
   assert.deepEqual(c.look(), before);
+  // As it says: renamed, the commits stay and the start works.
+  git(c.main, "branch", "-m", "feat/x", "mine");
+  assert.equal(git((await c.prepare()).folder, "rev-parse", "HEAD"), c.x);
+  assert.equal(git(c.main, "log", "-1", "--format=%s", "mine"), "mine");
 
   const d = setUp();
   git(d.main, "branch", "--track", "feat/x", "origin/main");
@@ -394,4 +398,136 @@ test("a main checkout with changes that has the latest already needs no word", a
   const c = setUp();
   writeFileSync(join(c.main, "a"), "changed");
   assert.equal((await c.review()).filesProblem, null);
+});
+
+// A worktree of the person's own on feat/x at the PR's head, then the PR moves on by one commit.
+const setUpBehind = ({ isFork = false } = {}) => {
+  const c = setUp();
+  const branch = isFork ? "fix/y" : "feat/x";
+  const folder = join(TOP, `own-${made}`);
+  git(c.main, "fetch", "-q");
+  if (isFork) {
+    git(c.main, "fetch", "-q", c.fork, "refs/heads/fix/y");
+    git(c.main, "worktree", "add", "-q", "-b", branch, folder, c.y);
+    git(c.main, "config", `branch.${branch}.remote`, c.fork);
+    git(c.main, "config", `branch.${branch}.merge`, `refs/heads/${branch}`);
+  } else git(c.main, "worktree", "add", "-q", "--track", "-b", branch, folder, `origin/${branch}`);
+  /** @param {(dev: string) => void} change */
+  const push = (change) => {
+    git(c.dev, "checkout", "-q", branch);
+    change(c.dev);
+    git(c.dev, "add", "-Af");
+    git(c.dev, "commit", "-qm", "next");
+    git(c.dev, "push", "-qf", isFork ? c.fork : "origin", `HEAD:refs/heads/${branch}`);
+    return git(c.dev, "rev-parse", "HEAD");
+  };
+  return { ...c, folder, push, at: () => git(folder, "rev-parse", "HEAD") };
+};
+const next = (dev) => writeFileSync(join(dev, "next"), "next");
+
+test("a checkout that has the PR's branch, clean and behind, moves up before the skill starts", async () => {
+  const c = setUpBehind();
+  const latest = c.push(next);
+  const place = await c.prepare({ oid: latest });
+  assert.deepEqual([place.kind, place.folder, place.fetchProblem, place.filesProblem], ["existing", c.folder, null, null]);
+  assert.equal(c.at(), latest);
+  assert.ok(existsSync(join(c.folder, "next")));
+
+  // The main checkout, when it is the one on the branch.
+  const d = setUp();
+  git(d.main, "fetch", "-q");
+  git(d.main, "checkout", "-q", "feat/x");
+  const newer = d.commit("feat/x", "newer");
+  assert.deepEqual([(await d.prepare({ oid: newer })).kind, git(d.main, "rev-parse", "HEAD")], ["main", newer]);
+});
+
+test("a fork's checkout moves up from the fork, and runs none of its hooks", async () => {
+  const c = setUpBehind({ isFork: true });
+  const ran = join(TOP, `ran-${made}`);
+  git(c.main, "config", "core.hooksPath", ".hooks");
+  mkdirSync(join(c.folder, ".hooks"));
+  writeFileSync(join(c.folder, ".hooks/post-merge"), `#!/bin/sh\ntouch ${ran}\n`);
+  chmodSync(join(c.folder, ".hooks/post-merge"), 0o755);
+  writeFileSync(join(c.main, ".git/info/exclude"), ".hooks\n");
+  const latest = c.push(next);
+  assert.equal((await c.prepare({ branch: "fix/y", oid: latest, fork: true })).filesProblem, null);
+  assert.deepEqual([c.at(), existsSync(ran)], [latest, false]);
+});
+
+test("a checkout with the PR's branch that can't move up safely is left alone, and the reason is given", async () => {
+  for (const [problem, change] of [
+    [{ kind: "changes" }, (f) => writeFileSync(join(f, "x"), "changed")],
+    [{ kind: "changes" }, (f) => writeFileSync(join(f, "untracked"), "mine")],
+    [{ kind: "split" }, (f) => git(f, "commit", "-q", "--allow-empty", "-m", "mine")],
+  ]) {
+    const c = setUpBehind();
+    const latest = c.push(next);
+    change(c.folder);
+    const before = [c.at(), git(c.folder, "status", "--porcelain")];
+    const place = await c.prepare({ oid: latest });
+    assert.deepEqual([place.folder, place.fetchProblem, place.filesProblem], [c.folder, null, problem]);
+    assert.deepEqual([c.at(), git(c.folder, "status", "--porcelain")], before);
+  }
+  // Commits of one's own on top of GitHub's are not behind.
+  const c = setUpBehind();
+  git(c.folder, "commit", "-q", "--allow-empty", "-m", "mine");
+  assert.equal((await c.prepare()).filesProblem, null);
+});
+
+test("moving a checkout up never replaces an ignored file the PR tracks now", async () => {
+  const c = setUpBehind();
+  writeFileSync(join(c.main, ".git/info/exclude"), ".env.local\n");
+  writeFileSync(join(c.folder, ".env.local"), "mine");
+  const old = c.at();
+  const latest = c.push((dev) => writeFileSync(join(dev, ".env.local"), "theirs"));
+  assert.deepEqual((await c.prepare({ oid: latest })).filesProblem, { kind: "refused" });
+  assert.deepEqual([readFileSync(join(c.folder, ".env.local"), "utf8"), c.at()], ["mine", old]);
+});
+
+test("a held lock skips moving up; a branch switched to meanwhile stays, and no skill starts on it", async () => {
+  const c = setUpBehind();
+  const old = c.at();
+  const latest = c.push(next);
+  const lock = join(git(c.folder, "rev-parse", "--absolute-git-dir"), "index.lock");
+  writeFileSync(lock, "");
+  assert.deepEqual((await c.prepare({ oid: latest })).filesProblem, { kind: "busy" });
+  rmSync(lock);
+  assert.equal(c.at(), old);
+
+  // The fetch waits for a lock; the person switches in that time.
+  const refLock = join(c.main, ".git/refs/remotes/origin/feat/x.lock");
+  const later = c.push((dev) => writeFileSync(join(dev, "later"), "later"));
+  writeFileSync(refLock, "");
+  const onSleep = () => {
+    if (!existsSync(refLock)) return;
+    rmSync(refLock);
+    git(c.folder, "checkout", "-q", "-b", "other");
+  };
+  await assert.rejects(c.prepare({ oid: later, onSleep }), /just switched to other\. Start it again/);
+  assert.deepEqual([git(c.main, "rev-parse", "other"), git(c.main, "rev-parse", "feat/x")], [old, old]);
+});
+
+test("a fetch that fails starts in the checkout as it is and says why", async () => {
+  const c = setUpBehind();
+  const old = c.at();
+  state.fail = (a) => a.includes("fetch");
+  const place = await c.prepare({ oid: c.push(next) });
+  state.fail = null;
+  assert.deepEqual([place.folder, place.fetchProblem, c.at()], [c.folder, "disk full", old]);
+});
+
+test("after a force-push: the refusal says so and what to do, and that works", async () => {
+  const c = setUpBehind();
+  git(c.main, "worktree", "remove", c.folder);
+  git(c.dev, "checkout", "-q", "feat/x");
+  git(c.dev, "reset", "-q", "--soft", "origin/main");
+  const latest = c.push(next);
+  const before = c.look();
+  const text = /feat\/x was force-pushed on GitHub, and the branch here still has the old commits\. Delete the branch here, then start again/;
+  await assert.rejects(c.prepare({ oid: latest }), text);
+  await assert.rejects(c.prepare({ oid: latest }), text, "origin's copy is the new one by now");
+  assert.deepEqual(c.look(), before);
+  git(c.main, "branch", "-qD", "feat/x");
+  const place = await c.prepare({ oid: latest });
+  assert.equal(git(place.folder, "rev-parse", "HEAD"), latest);
 });

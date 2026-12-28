@@ -132,7 +132,7 @@ export const getBranchCheckout = ({ checkouts, branch, main, machine, spaces }) 
 };
 
 /** @typedef {"open" | "existing" | "made" | "main" | "review"} StartPlaceKind */
-// Why the main checkout's files were left as they are. branch: "" on no branch. refused: git would have replaced a file.
+// Why a checkout's files were left as they are. branch: "" on no branch. refused: git would have replaced a file.
 /** @typedef {{ kind: "branch", branch: string } | { kind: "changes" | "split" | "busy" | "refused" | "unknown" }} FilesProblem */
 
 /** @param {FilesProblem} problem */
@@ -152,21 +152,33 @@ const getFilesReason = (problem) => {
   }
 };
 
+// The same for the checkout with the PR's branch.
+/** @param {FilesProblem} problem */
+const getBehindReason = (problem) => {
+  if (problem.kind === "split") return "its commits do not fit GitHub's, after a force-push there or commits of your own here";
+  return problem.kind === "unknown" ? "git failed there" : getFilesReason(problem);
+};
+
+// Why no worktree is made on a branch here that GitHub's does not follow on from, and what to do.
+/** @param {{ branch: string, isReplaced: boolean }} params isReplaced: every commit here was on GitHub before */
+export const getSplitText = ({ branch, isReplaced }) => (isReplaced
+  ? `${branch} was force-pushed on GitHub, and the branch here still has the old commits. Delete the branch here, then start again`
+  : `${branch} here has commits that GitHub's does not, and GitHub's has others. Rename the branch here to keep them, or delete it, then start again`);
+
 // The toast once the agent is on its way.
 // fetchProblem: why the latest could not be read.
 /** @param {{ kind: StartPlaceKind, skill: string, number: number, branch: string, unpushed: number, fetchProblem?: string | null, filesProblem?: FilesProblem | null }} params */
 export const getStartedText = ({ kind, skill, number, branch, unpushed, fetchProblem = null, filesProblem = null }) => {
   const head = `Running /${skill} on #${number}`;
   const tail = unpushed > 0 ? `. ${branch} has ${unpushed} ${unpushed === 1 ? "commit" : "commits"} GitHub does not have` : "";
+  const old = fetchProblem ? `. The code may be old, git fetch failed: ${fetchProblem}` : "";
+  const behind = old || (filesProblem ? `. It is behind GitHub: ${getBehindReason(filesProblem)}` : "");
   switch (kind) {
-    case "open": return `${head} in its open worktree${tail}`;
-    case "existing": return `${head} in its worktree, opened in the background${tail}`;
+    case "open": return `${head} in its open worktree${tail}${behind}`;
+    case "existing": return `${head} in its worktree, opened in the background${tail}${behind}`;
     case "made": return `${head} in a new worktree, opened in the background${tail}`;
-    case "main": return `${head} in the main checkout, which has ${branch} checked out already${tail}`;
-    case "review": {
-      const problem = fetchProblem ? `. The code may be old, git fetch failed: ${fetchProblem}` : filesProblem ? `. Its files were not updated: ${getFilesReason(filesProblem)}` : "";
-      return `${head} in the main checkout${problem}`;
-    }
+    case "main": return `${head} in the main checkout, which has ${branch} checked out already${tail}${behind}`;
+    case "review": return `${head} in the main checkout${old || (filesProblem ? `. Its files were not updated: ${getFilesReason(filesProblem)}` : "")}`;
     default: {
       /** @type {never} */
       const unknownKind = kind;

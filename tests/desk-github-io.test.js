@@ -135,6 +135,8 @@ test("live: a double click starts one agent in the repo's space, labels it with 
   writeStore({ name: "githubSkills", value: { myConflicts: "review-pr" } });
   state.exec = async (cmd, args) => {
     const line = [cmd, ...args].join(" ");
+    if (line.includes("symbolic-ref")) return ok("refs/heads/b1\n");
+    if (line.includes("status --porcelain")) return ok("");
     if (line.includes("pr view")) return ok(JSON.stringify({ headRefName: "b1", headRefOid: "c1", isCrossRepository: false }));
     if (line.includes("--git-common-dir")) return ok("/code/shop/.git\n");
     if (line.includes("worktree list")) return ok("worktree /code/shop\nHEAD c1\nbranch refs/heads/b1\n");
@@ -171,6 +173,8 @@ test("live: on someone else's PR a review runs in the main checkout, any other s
   state.exec = async (cmd, args) => {
     const line = [cmd, ...args].join(" ");
     if (line.includes("q=")) return answer(prs);
+    if (line.includes("symbolic-ref")) return ok("refs/heads/b3\n");
+    if (line.includes("status --porcelain")) return ok("");
     if (line.includes("pr view")) return ok(JSON.stringify({ headRefName: "b3", headRefOid: "c3", isCrossRepository: false }));
     if (line.includes("--git-common-dir")) return ok("/code/shop/.git\n");
     if (line.includes("worktree list")) return ok("worktree /code/shop\nHEAD c1\nbranch refs/heads/main\n\nworktree /wt/b3\nHEAD c3\nbranch refs/heads/b3\n");

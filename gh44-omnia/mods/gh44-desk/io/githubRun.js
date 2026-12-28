@@ -47,7 +47,7 @@ const addBackgroundTab = (id) => {
 const startLive = async ({ pr, skill, isReview, name, repos, cx }) => {
   const repo = findRepo({ repos, repo: getPullRequestRepo(pr.url) });
   if (!repo) throw new Error(`open a space in ${getPullRequestRepo(pr.url) ?? "its repo"} first`);
-  const { space, folder, machine, kind, unpushed, fetchProblem, filesProblem, undo } = await (isReview ? prepareReviewFolder({ pr, repo, cx }) : preparePrFolder({ pr, repo }));
+  const { space, folder, machine, kind, unpushed, fetchProblem, filesProblem, undo } = await (isReview ? prepareReviewFolder({ pr, repo, cx }) : preparePrFolder({ pr, repo, cx }));
   const known = new Set(/** @type {any[]} */ (terminals() ?? []).map((t) => t.address));
   const start = { folder, argv: ["claude"], task: `/${skill} ${pr.url}`, focus: false };
   try {

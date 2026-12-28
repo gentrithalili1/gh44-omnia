@@ -1,12 +1,12 @@
-// The folder a PR's agent works in. Someone else's PR, which it only reads: the main checkout, with the
-// latest fetched. My own: the checkout that has the PR's branch, else a new worktree on it, in
-// the folder New work would pick (lib/omnia/worktree-path.js). The branch tracks the PR's head, a fork's
-// too, so a plain `git push` lands on the PR. Nothing local is reset, overwritten or forced, the main
-// checkout keeps its branch and its changes, and a step that fails takes back what the ones before it made. Thin.
+// The folder a PR's agent works in. A review of someone else's PR: the main checkout, with the latest
+// fetched. Anything else: the checkout that has the PR's branch, moved up to the PR's head when that is
+// safe, else a new worktree on it, in the folder New work would pick (lib/omnia/worktree-path.js). The
+// branch tracks the PR's head, a fork's too, so a plain `git push` lands on the PR. Nothing local is reset,
+// overwritten or forced, and a step that fails takes back what the ones before it made. Thin.
 import { exec } from "herdr";
 import { getWorktreePath } from "../lib/omnia/worktree-path.js";
 import { toMessage } from "../lib/omnia/guards.js";
-import { getBranchCheckout, getBranchProblem, getCheckoutSpace, getForkUrl, getGitFolder, isRemoteOf } from "../model/githubRepos.js";
+import { getBranchCheckout, getBranchProblem, getCheckoutSpace, getForkUrl, getGitFolder, getSplitText, isRemoteOf } from "../model/githubRepos.js";
 import { loadLists, loadRepo, readRoot } from "./worktrees.js";
 
 /** @typedef {import("../model/githubTypes.js").GithubPr} GithubPr */
@@ -80,24 +80,39 @@ const checkTracking = async ({ repo, head }) => {
     : `the branch ${head.branch} here follows another remote branch`);
 };
 
-// The PR's head commit, fetched. A same-repo branch also moves origin's copy of it, as any fetch does.
-/** @param {{ repo: WtRepo, head: PrHead }} params @returns {Promise<{ commit: string, remote: string }>} */
-const fetchHead = async ({ repo, head }) => {
-  const ref = `refs/heads/${head.branch}`;
-  if (!head.isFork) {
-    const copy = `refs/remotes/origin/${head.branch}`;
-    await mustGit({ repo, args: ["fetch", "--quiet", "--no-tags", "origin", `+${ref}:${copy}`] });
-    return { commit: await mustGit({ repo, args: ["rev-parse", "--verify", `${copy}^{commit}`] }), remote: "origin" };
+// ── The latest code ──
+
+// A start waits for the latest code, or for another start's turn, this long at most.
+const LATEST_WAIT_MS = 120_000;
+// Another git holds a lock: it clears by itself. "cannot lock ref" alone may never.
+const LOCKED = /\.lock'?: File exists|another git process/i;
+const LOCK_TRIES = 40;
+const LOCK_WAIT_MS = 500;
+
+/** @param {Parameters<typeof git>[0] & { cx: any }} params tried again while another git holds a lock */
+const gitWhenFree = async ({ cx, ...params }) => {
+  for (let tries = 1; ; tries += 1) {
+    const r = await git(params);
+    if (r.code === 0 || tries >= LOCK_TRIES || !LOCKED.test(r.err)) return r;
+    await cx.sleep(LOCK_WAIT_MS);
   }
-  const own = await mustGit({ repo, args: ["ls-remote", "origin", ref] });
-  const url = getForkUrl({ originUrl: await mustGit({ repo, args: ["config", "--get", "remote.origin.url"] }), repo: head.repo });
-  if (!url) throw new Error(`the address of its fork ${head.repo} is unknown`);
-  // A later PR of this repo from that branch must not find the fork's under its name.
-  if (own) throw new Error(`it comes from the fork ${head.repo}, and this repo has a branch ${head.branch} of its own`);
-  await mustGit({ repo, args: ["fetch", "--quiet", "--no-tags", url, ref] });
-  const commit = await git({ repo, args: ["rev-parse", "--verify", `${head.oid}^{commit}`] });
-  if (commit.code !== 0) throw new Error("its branch just moved on GitHub, try again");
-  return { commit: commit.out, remote: url };
+};
+
+// Starts in one repo update it in turn: git fails the second of two fetches that move the same ref.
+// By main checkout, since when; a turn cut off with its copy runs out.
+/** @type {Map<string, number>} */
+const turns = new Map();
+/** @template T @param {{ repo: WtRepo, cx: any, work: () => Promise<T> }} params @returns {Promise<T>} */
+const inTurn = async ({ repo, cx, work }) => {
+  const key = JSON.stringify([repo.on, repo.main]);
+  while (Date.now() - (turns.get(key) ?? 0) < LATEST_WAIT_MS) await cx.sleep(LOCK_WAIT_MS);
+  const since = Date.now();
+  turns.set(key, since);
+  try {
+    return await work();
+  } finally {
+    if (turns.get(key) === since) turns.delete(key);
+  }
 };
 
 /** @param {{ repo: WtRepo, older: string, newer: string }} params */
@@ -106,6 +121,63 @@ const isAncestor = async ({ repo, older, newer }) => {
   if (r.code > 1) throw new Error(getReason(r.err));
   return r.code === 0;
 };
+
+// A checkout's files moved up to a commit: only on that branch, with nothing changed, and only in one
+// try, as the person may switch branch while a lock is waited for. null: it has the commit.
+/** @param {{ repo: WtRepo, folder: string, branch: string, latest: string, hooks?: string[] }} params @returns {Promise<import("../model/githubRepos.js").FilesProblem | null>} */
+const moveUp = async ({ repo, folder, branch, latest, hooks = [] }) => {
+  const own = `refs/heads/${branch}`;
+  const status = await git({ repo, cwd: folder, args: ["--no-optional-locks", "status", "--porcelain"] });
+  const on = await git({ repo, cwd: folder, args: ["symbolic-ref", "--quiet", "HEAD"] });
+  if (on.out !== own) return { kind: "branch", branch: on.out.replace("refs/heads/", "") };
+  if (status.code !== 0) return { kind: "refused" };
+  if (status.out === "") {
+    // --no-overwrite-ignore: git would replace an ignored file that the commit tracks, and keep no copy.
+    const args = [...hooks, "-c", "merge.autoStash=false", "merge", "--quiet", "--ff-only", "--no-overwrite-ignore", latest];
+    const merged = await git({ repo, cwd: folder, args });
+    if (merged.code === 0) return null;
+    if (LOCKED.test(merged.err)) return { kind: "busy" };
+  }
+  if (await isAncestor({ repo, older: latest, newer: own })) return null;
+  if (status.out !== "") return { kind: "changes" };
+  return { kind: await isAncestor({ repo, older: own, newer: latest }) ? "refused" : "split" };
+};
+
+// The PR's head commit, fetched. A same-repo branch also moves origin's copy of it, as any fetch does.
+/** @param {{ repo: WtRepo, head: PrHead, cx: any, timeout?: number }} params @returns {Promise<{ commit: string, remote: string }>} */
+const fetchHead = async ({ repo, head, cx, timeout = SLOW_MS }) => {
+  /** @param {string[]} what */
+  const fetch = async (what) => {
+    const r = await gitWhenFree({ repo, cx, timeout, args: ["fetch", "--quiet", "--no-tags", ...what] });
+    if (r.code !== 0) throw new Error(getReason(r.err));
+  };
+  const ref = `refs/heads/${head.branch}`;
+  if (!head.isFork) {
+    const copy = `refs/remotes/origin/${head.branch}`;
+    await fetch(["origin", `+${ref}:${copy}`]);
+    return { commit: await mustGit({ repo, args: ["rev-parse", "--verify", `${copy}^{commit}`] }), remote: "origin" };
+  }
+  const url = getForkUrl({ originUrl: await mustGit({ repo, args: ["config", "--get", "remote.origin.url"] }), repo: head.repo });
+  if (!url) throw new Error(`the address of its fork ${head.repo} is unknown`);
+  await fetch([url, ref]);
+  const commit = await git({ repo, args: ["rev-parse", "--verify", `${head.oid}^{commit}`] });
+  if (commit.code !== 0) throw new Error("its branch just moved on GitHub, try again");
+  return { commit: commit.out, remote: url };
+};
+
+// A later PR of this repo from that branch must not find the fork's under its name.
+/** @param {{ repo: WtRepo, head: PrHead }} params */
+const checkForkBranch = async ({ repo, head }) => {
+  if (!head.isFork) return;
+  const own = await mustGit({ repo, args: ["ls-remote", "origin", `refs/heads/${head.branch}`] });
+  if (own) throw new Error(`it comes from the fork ${head.repo}, and this repo has a branch ${head.branch} of its own`);
+};
+
+// Whether a local branch that does not fit GitHub's has only commits that were once there: a force-push
+// replaced them. By the record git keeps of origin's copy; a fork has none.
+/** @param {{ repo: WtRepo, head: PrHead, old: string }} params */
+const isReplaced = async ({ repo, head, old }) => !head.isFork
+  && (await git({ repo, args: ["merge-base", "--fork-point", `refs/remotes/origin/${head.branch}`, old] })).out === old;
 
 /** @param {{ repo: WtRepo, branch: string }} params */
 const claimFolder = async ({ repo, branch }) => {
@@ -117,17 +189,18 @@ const claimFolder = async ({ repo, branch }) => {
 };
 
 // A new worktree on the PR's branch, made as a whole or not at all.
-/** @param {{ repo: WtRepo, head: PrHead }} params @returns {Promise<Pick<PrFolder, "folder" | "unpushed" | "undo">>} */
-const makeWorktree = async ({ repo, head }) => {
+/** @param {{ repo: WtRepo, head: PrHead, cx: any }} params @returns {Promise<Pick<PrFolder, "folder" | "unpushed" | "undo">>} */
+const makeWorktree = async ({ repo, head, cx }) => {
   const { branch } = head;
   const ref = `refs/heads/${branch}`;
   const local = await git({ repo, args: ["rev-parse", "--verify", "--quiet", ref] });
   const old = local.code === 0 ? local.out : null;
   const tracking = old ? await checkTracking({ repo, head }) : "nothing";
-  const { commit, remote } = await fetchHead({ repo, head });
+  await checkForkBranch({ repo, head });
+  const { commit, remote } = await fetchHead({ repo, head, cx });
   const isBehind = old !== null && old !== commit && await isAncestor({ repo, older: old, newer: commit });
   if (old && old !== commit && !isBehind && !(await isAncestor({ repo, older: commit, newer: old }))) {
-    throw new Error(`${branch} here and on GitHub each have commits the other lacks. Bring them together first`);
+    throw new Error(getSplitText({ branch, isReplaced: await isReplaced({ repo, head, old }) }));
   }
   const unpushed = old && !isBehind ? Number(await mustGit({ repo, args: ["rev-list", "--count", `${commit}..${old}`] })) : 0;
 
@@ -166,9 +239,26 @@ const makeWorktree = async ({ repo, head }) => {
   }
 };
 
+// The checkout that has the PR's branch, moved up to the PR's head. What stops that goes in the toast.
+/** @param {{ repo: WtRepo, head: PrHead, folder: string, cx: any }} params @returns {Promise<Pick<PrFolder, "fetchProblem" | "filesProblem">>} */
+const updateCheckout = async ({ repo, head, folder, cx }) => {
+  let latest;
+  try {
+    latest = (await fetchHead({ repo, head, cx, timeout: LATEST_WAIT_MS })).commit;
+  } catch (error) {
+    return { fetchProblem: toMessage(error), filesProblem: null };
+  }
+  try {
+    return { fetchProblem: null, filesProblem: await moveUp({ repo, folder, branch: head.branch, latest, hooks: head.isFork ? NO_HOOKS : [] }) };
+  } catch (error) {
+    console.log(`gh44-desk: ${folder} not updated: ${toMessage(error)}`);
+    return { fetchProblem: null, filesProblem: { kind: "unknown" } };
+  }
+};
+
 // Throws the reason when there is no folder to start in; nothing is left behind then.
-/** @param {{ pr: GithubPr, repo: import("../model/githubRepos.js").GithubRepo }} params @returns {Promise<PrFolder>} */
-export const preparePrFolder = async ({ pr, repo: known }) => {
+/** @param {{ pr: GithubPr, repo: import("../model/githubRepos.js").GithubRepo, cx: any }} params @returns {Promise<PrFolder>} */
+export const preparePrFolder = async ({ pr, repo: known, cx }) => {
   const { repo: name, spaces } = known;
   const head = await loadHead({ pr, repo: name });
   const problem = getBranchProblem(head.branch);
@@ -178,76 +268,30 @@ export const preparePrFolder = async ({ pr, repo: known }) => {
   if (!repo) throw new Error(`open a space in ${name} first`);
   const { checkouts } = await loadLists(repo);
   const found = getBranchCheckout({ checkouts, branch: head.branch, main: repo.main, machine: repo.on, spaces });
-  if (!found) return { ...await makeWorktree({ repo, head }), machine: repo.on, space: null, kind: "made", fetchProblem: null, filesProblem: null };
+  if (!found) return { ...await makeWorktree({ repo, head, cx }), machine: repo.on, space: null, kind: "made", fetchProblem: null, filesProblem: null };
   await checkTracking({ repo, head });
+  const latest = await inTurn({ repo, cx, work: () => updateCheckout({ repo, head, folder: found.folder, cx }) });
+  // Switched while git fetched: the skill would work on another branch.
+  if (latest.filesProblem?.kind === "branch") throw new Error(`the folder that had ${head.branch} just switched to ${latest.filesProblem.branch || "no branch"}. Start it again`);
   const kind = found.isMain ? "main" : found.space ? "open" : "existing";
-  return { folder: found.folder, machine: repo.on, space: found.space, kind, unpushed: 0, fetchProblem: null, filesProblem: null, undo: async () => {} };
+  return { folder: found.folder, machine: repo.on, space: found.space, kind, unpushed: 0, ...latest, undo: async () => {} };
 };
 
 // ── Reviews ──
-
-// A review waits for the latest code, or for another review's turn, this long at most.
-const REVIEW_WAIT_MS = 120_000;
-// Another git holds a lock: it clears by itself. "cannot lock ref" alone may never.
-const LOCKED = /\.lock'?: File exists|another git process/i;
-const LOCK_TRIES = 40;
-const LOCK_WAIT_MS = 500;
-
-/** @param {Parameters<typeof git>[0] & { cx: any }} params tried again while another git holds a lock */
-const gitWhenFree = async ({ cx, ...params }) => {
-  for (let tries = 1; ; tries += 1) {
-    const r = await git(params);
-    if (r.code === 0 || tries >= LOCK_TRIES || !LOCKED.test(r.err)) return r;
-    await cx.sleep(LOCK_WAIT_MS);
-  }
-};
-
-// Reviews of one repo update it in turn: git fails the second of two fetches that move the same ref.
-// By main checkout, since when; a turn cut off with its copy runs out.
-/** @type {Map<string, number>} */
-const turns = new Map();
-/** @template T @param {{ repo: WtRepo, cx: any, work: () => Promise<T> }} params @returns {Promise<T>} */
-const inTurn = async ({ repo, cx, work }) => {
-  const key = JSON.stringify([repo.on, repo.main]);
-  while (Date.now() - (turns.get(key) ?? 0) < REVIEW_WAIT_MS) await cx.sleep(LOCK_WAIT_MS);
-  const since = Date.now();
-  turns.set(key, since);
-  try {
-    return await work();
-  } finally {
-    if (turns.get(key) === since) turns.delete(key);
-  }
-};
 
 /** @param {WtRepo} repo origin's default branch; null when neither git nor origin says */
 const readDefaultBranch = async (repo) => {
   const known = await git({ repo, args: ["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"] });
   if (known.code === 0) return known.out.replace("refs/remotes/origin/", "");
-  const asked = await git({ repo, args: ["ls-remote", "--symref", "origin", "HEAD"], timeout: REVIEW_WAIT_MS });
+  const asked = await git({ repo, args: ["ls-remote", "--symref", "origin", "HEAD"], timeout: LATEST_WAIT_MS });
   return /^ref: refs\/heads\/(\S+)\s+HEAD$/m.exec(asked.out)?.[1] ?? null;
 };
 
-// The checkout's files moved up to origin's default branch: only on that branch, with nothing changed,
-// and only in one try, as the person may switch branch while a lock is waited for. null: up to date.
-/** @param {{ repo: WtRepo, folder: string }} params @returns {Promise<import("../model/githubRepos.js").FilesProblem | null>} */
+// The main checkout's files moved up to origin's default branch.
+/** @param {{ repo: WtRepo, folder: string }} params */
 const updateFiles = async ({ repo, folder }) => {
   const branch = await readDefaultBranch(repo);
-  if (!branch) return { kind: "unknown" };
-  const latest = `refs/remotes/origin/${branch}`;
-  const status = await git({ repo, cwd: folder, args: ["--no-optional-locks", "status", "--porcelain"] });
-  const on = await git({ repo, cwd: folder, args: ["symbolic-ref", "--quiet", "HEAD"] });
-  if (on.out !== `refs/heads/${branch}`) return { kind: "branch", branch: on.out.replace("refs/heads/", "") };
-  if (status.code !== 0) return { kind: "refused" };
-  if (status.out === "") {
-    // --no-overwrite-ignore: git would replace an ignored file that origin tracks now, and keep no copy.
-    const args = ["-c", "merge.autoStash=false", "merge", "--quiet", "--ff-only", "--no-overwrite-ignore", latest];
-    const merged = await git({ repo, cwd: folder, args });
-    if (merged.code === 0) return null;
-    if (LOCKED.test(merged.err)) return { kind: "busy" };
-  }
-  if (await isAncestor({ repo, older: latest, newer: `refs/heads/${branch}` })) return null;
-  if (status.out !== "") return { kind: "changes" };
-  return { kind: await isAncestor({ repo, older: `refs/heads/${branch}`, newer: latest }) ? "refused" : "split" };
+  return branch ? moveUp({ repo, folder, branch, latest: `refs/remotes/origin/${branch}` }) : { kind: /** @type {const} */ ("unknown") };
 };
 
 // The latest of origin and the PR's head, with no local branch for it, then the checkout's files.
@@ -256,7 +300,7 @@ const updateFiles = async ({ repo, folder }) => {
 const getLatest = async ({ repo, folder, number, cx }) => {
   try {
     for (const what of [[], [`refs/pull/${number}/head`]]) {
-      const r = await gitWhenFree({ repo, cx, args: ["fetch", "--quiet", "origin", ...what], timeout: REVIEW_WAIT_MS });
+      const r = await gitWhenFree({ repo, cx, args: ["fetch", "--quiet", "origin", ...what], timeout: LATEST_WAIT_MS });
       if (r.code !== 0) return { fetchProblem: getReason(r.err), filesProblem: null };
     }
   } catch (error) {

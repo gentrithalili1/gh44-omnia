@@ -6,6 +6,7 @@
 //   readGithub()                the panel: GithubView below
 //   readGithubDetails(id)       one PR's dialog: { row, repo, typeLabel, status, agent, choice, options } | null (id: a row's id)
 //   readGithubTypes()           Settings: each PR type with its choice and the picker's options
+//   readGithubSkillsStatus()    the skills of those options: "loading" | "ready" | "error"; retryGithubSkills() reads them again
 //   readNeedsCount()            the number on the icon (the watch writes it to panelCounts.github)
 // Act:
 //   retryGithubOptions(field)   a filter whose options did not load (filterDefs[].optionsStatus "error")
@@ -34,7 +35,7 @@ import { isPanelTabOn } from "../model/panelTabs.js";
 import { getShellTerm, getStageMember } from "../model/tabs.js";
 import { getMember } from "../model/world.js";
 import {
-  forgetFresh, getGithubLogin, getListEntry, getNeedsEntry, getOptionsStatus, getPlace, getRepoMeta, getSkills, getTeams, getWorktreeOf, lookNow, markTyped, readFolderOf, readFolderOfSpace, readFolderRepos, requestSkills, retryOptions, startGithubLoads,
+  forgetFresh, getGithubLogin, getListEntry, getNeedsEntry, getOptionsStatus, getPlace, getKnownSkills, getRepoMeta, getSkills, getSkillsStatus, getTeams, getWorktreeOf, lookNow, markTyped, readFolderOf, readFolderOfSpace, readFolderRepos, requestSkills, retryOptions, retrySkills, startGithubLoads,
 } from "./githubLoad.js";
 import { readSettings } from "./settings.js";
 import { isStarting, startPrAgent } from "./githubRun.js";
@@ -220,7 +221,7 @@ const findRow = (id) => {
 /** @param {{ typeId: GithubTypeId, repo: GithubRepo | null }} params */
 const readChoice = ({ typeId, repo }) => {
   const choice = getTypeChoice({ saved: readStore(choicesStore()), typeId });
-  return { choice, options: getChoiceOptions({ skills: readSkillList(repo), choice }) };
+  return { choice, options: getChoiceOptions({ skills: isDemo() ? DEMO_SKILLS : getKnownSkills(repo), choice, isComplete: readSkillList(repo) !== null }) };
 };
 
 /** @param {string} id */
@@ -357,6 +358,10 @@ export const setGithubChoice = ({ typeId, choice }) => writeStore({ name: choice
 
 // Lists the skills again when they are old; the details dialog and Settings call it as they open.
 export const requestGithubSkills = () => requestSkills({ repo: readRepos().shown });
+// The pickers' skills: loading, ready, or error (never read yet; tried again soon by itself).
+/** @returns {import("../model/githubFilters.js").OptionsStatus} */
+export const readGithubSkillsStatus = () => (isDemo() ? "ready" : getSkillsStatus(readRepos().shown));
+export const retryGithubSkills = () => { if (!isDemo()) retrySkills({ repo: readRepos().shown }); };
 
 // The PR's news is seen: it goes back to its group. What someone does next is new again.
 /** @param {string} id */

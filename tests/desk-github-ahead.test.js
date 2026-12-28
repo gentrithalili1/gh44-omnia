@@ -65,7 +65,7 @@ test("every open repo's list loads ahead, one at a time, with its own filters; a
   const view = github.readGithub();
   assert.deepEqual([view.repo?.repo, view.status, view.groups[0]?.rows[0].title], ["o/api", "ready", "api 3"]);
   assert.equal(searches().length, 6, "without a load");
-  assert.deepEqual([...state.files.keys()].sort(), ["/app/data/gh44-desk/github/o__api.json", "/app/data/gh44-desk/github/o__docs.json", "/app/data/gh44-desk/github/o__shop.json"]);
+  assert.deepEqual([...state.files.keys()].sort(), ["/app/data/gh44-desk/github/o__api.json", "/app/data/gh44-desk/github/o__docs.json", "/app/data/gh44-desk/github/o__shop.json", "/app/data/gh44-desk/github/skills.json"]);
 });
 
 test("after a restart the last list shows before GitHub answers", async () => {

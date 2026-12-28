@@ -64,3 +64,31 @@ export const readStoredText = ({ repo, text }) => {
     needs: readEntry(saved.needs), list: typeof key === "string" && list ? { key, entry: list } : null,
   };
 };
+
+// ── The skills ──
+
+// The user's own skills and each repo's checkout's, in one file. No repo's file has a name without "__".
+export const SKILLS_FILE = "skills.json";
+const SKILLS_VERSION = 1;
+// Checkouts kept, the latest read.
+const SKILL_FOLDERS_MAX = 20;
+
+// lists: by the checkout's folder, "" for the user's own alone.
+/** @param {Record<string, StoredOptions>} lists @returns {string} */
+export const toStoredSkills = (lists) => JSON.stringify({
+  version: SKILLS_VERSION, lists: Object.fromEntries(Object.entries(lists).sort(([, a], [, b]) => b.at - a.at).slice(0, SKILL_FOLDERS_MAX)),
+});
+
+/** @param {string | null} text @returns {Record<string, StoredOptions>} */
+export const readStoredSkills = (text) => {
+  try {
+    const saved = toRecord(JSON.parse(text ?? "null"));
+    if (saved.version !== SKILLS_VERSION) return {};
+    return Object.fromEntries(Object.entries(toRecord(saved.lists)).flatMap(([folder, value]) => {
+      const list = readOptions(value);
+      return list ? [[folder, list]] : [];
+    }));
+  } catch {
+    return {};
+  }
+};

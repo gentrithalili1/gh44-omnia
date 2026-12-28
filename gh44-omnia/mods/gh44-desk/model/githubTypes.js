@@ -84,11 +84,11 @@ export const setTypeChoice = ({ saved, typeId, choice }) => {
 };
 
 // The skill picker's options: Open on GitHub, then the skills; a chosen skill that is gone stays, so
-// the picker can show it. skills null: not listed yet.
-/** @param {{ skills: { name: string, description?: string }[] | null, choice: string }} params @returns {{ value: string, label: string, description: string }[]} */
-export const getChoiceOptions = ({ skills, choice }) => {
+// the picker can show it. skills null: not listed yet. isComplete: all are listed, so a missing one is not installed.
+/** @param {{ skills: { name: string, description?: string }[] | null, choice: string, isComplete?: boolean }} params @returns {{ value: string, label: string, description: string }[]} */
+export const getChoiceOptions = ({ skills, choice, isComplete = skills !== null }) => {
   const list = skills ?? [];
-  const lost = choice !== OPEN_CHOICE && !list.some((s) => s.name === choice) ? [{ name: choice, description: skills ? "Not installed" : "" }] : [];
+  const lost = choice !== OPEN_CHOICE && !list.some((s) => s.name === choice) ? [{ name: choice, description: isComplete ? "Not installed" : "" }] : [];
   return [
     { value: OPEN_CHOICE, label: OPEN_LABEL, description: "" },
     ...[...lost, ...list].map((s) => ({ value: s.name, label: getChoiceLabel(s.name), description: s.description ?? "" })),

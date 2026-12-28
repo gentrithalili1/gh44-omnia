@@ -11,7 +11,7 @@ import { where } from "../lib/spaces/spaceGit.js";
 import { LIST_SKILLS, readSkills } from "../lib/agents/skills.js";
 import { getGithubListQuery, isGithubQuery } from "../model/githubFilters.js";
 import { GITHUB_LIST_MAX, GITHUB_PAGE_SIZE, getGithubFailure, getNeedsMaxAge, getNeedsPageSize, getNeedsQuery, getOthersMaxAge, getRetryMs, getSearchDocument, withNodes } from "../model/githubQuery.js";
-import { OPTION_FIELDS, getStoredName, readStoredText, toStoredText } from "../model/githubStored.js";
+import { OPTION_FIELDS, SKILLS_FILE, getStoredName, readStoredSkills, readStoredText, toStoredSkills, toStoredText } from "../model/githubStored.js";
 import { getGithubRepos, getPlaceKey } from "../model/githubRepos.js";
 import { readRepoPlace } from "./git.js";
 import { loadLabels, loadPeople, loadTeams } from "./githubOptions.js";
@@ -51,12 +51,9 @@ const cache = new Map();
 const inflight = new Set();
 /** @type {Record<string, import("../model/githubRepos.js").RepoPlace & { at: number }>} */
 const places = {};
-// The filters' lists, by getOptionsKey. items null: never read; failures: failed reads since the last good one.
+// The filters' lists, by getOptionsKey, and the skills, by getSkillsKey. items null: never read; failures: failed reads since the last good one.
 /** @type {Map<string, { items: any[] | null, at: number, failures: number }>} */
 const optionLists = new Map();
-// skills null: read, and it failed.
-/** @type {Map<string, { skills: { name: string, description: string }[] | null, at: number }>} */
-const skillLists = new Map();
 /** @type {string | null} */
 let login = null;
 /** @type {{ repo: string, entry: GithubEntry } | null} */
@@ -73,6 +70,10 @@ const storedTexts = new Map();
 /** @type {Set<string>} */
 const unsaved = new Set();
 let isStoredDirReady = false;
+let isSkillsFileRead = false;
+let isSkillsUnsaved = false;
+/** @type {string | null} */
+let skillsText = null;
 /** @type {any} */
 let owner = null;
 
@@ -109,10 +110,25 @@ export const getOptionsStatus = ({ repo, field }) => {
 };
 /** @param {string} repo @returns {GithubEntry | null} */
 export const getNeedsEntry = (repo) => cache.get(getNeedsKey(repo)) ?? null;
-/** @param {GithubRepo | null} repo null: not listed yet. */
-export const getSkills = (repo) => skillLists.get(getSkillsFolder(repo))?.skills ?? null;
 
-// The skills of ~/.claude and of a repo's local checkout.
+/** @typedef {import("../lib/agents/skills.js").Skill} Skill */
+/** @param {string} folder "": the user's own skills alone. */
+const getSkillsKey = (folder) => `skills|${folder}`;
+/** @param {string} folder @returns {Skill[] | null} */
+const getSkillsOf = (folder) => optionLists.get(getSkillsKey(folder))?.items ?? null;
+// The user's own skills and the repo's; null: not listed yet.
+/** @param {GithubRepo | null} repo @returns {Skill[] | null} */
+export const getSkills = (repo) => getSkillsOf(getSkillsFolder(repo));
+// The same for a picker: the user's own alone while the repo's are not listed.
+/** @param {GithubRepo | null} repo @returns {Skill[] | null} */
+export const getKnownSkills = (repo) => getSkills(repo) ?? getSkillsOf("");
+/** @param {GithubRepo | null} repo @returns {import("../model/githubFilters.js").OptionsStatus} */
+export const getSkillsStatus = (repo) => {
+  if (getKnownSkills(repo)) return "ready";
+  return [getSkillsFolder(repo), ""].some((folder) => optionLists.has(getSkillsKey(folder))) ? "error" : "loading";
+};
+
+// A repo's local checkout, whose skills count beside those of ~/.claude.
 /** @param {GithubRepo | null} repo */
 const getSkillsFolder = (repo) => (repo?.main && !repo.machine ? repo.main : "");
 
@@ -270,6 +286,7 @@ const ensureOnce = ({ cx, key, load, isQuiet = false }) => {
 
 /** @param {string} repo */
 const getStoredPath = (repo) => `${appHome()}/${STORED_DIR}/${getStoredName(repo)}`;
+const getSkillsPath = () => `${appHome()}/${STORED_DIR}/${SKILLS_FILE}`;
 
 // A repo's last lists from before the restart, read once and before anything of it loads. They keep
 // their age, so an old one loads again behind what shows. true: read.
@@ -317,6 +334,17 @@ const makeStoredDir = async () => {
   isStoredDirReady = true;
 };
 
+/** @param {{ path: string, text: string, before: string | null }} params */
+const replaceText = async ({ path, text, before }) => {
+  try {
+    await writeTextFile(path, text, before);
+  } catch {
+    // Another writer: write over what is there.
+    await writeTextFile(path, text, await readTextFile(path));
+  }
+  return text;
+};
+
 /** @param {string} repo */
 const writeStored = async (repo) => {
   const key = savedKeys.get(repo);
@@ -325,16 +353,8 @@ const writeStored = async (repo) => {
   const list = toKept(key ? cache.get(key) : undefined);
   const text = toStoredText({ repo, login, options: Object.fromEntries(OPTION_FIELDS.map((field) => [field, toKeptOptions({ repo, field })])), needs: toKept(cache.get(getNeedsKey(repo))), list: key && list ? { key, entry: list } : null });
   if (text === null) return;
-  const path = getStoredPath(repo);
-  const before = storedTexts.get(repo) ?? null;
   await makeStoredDir();
-  try {
-    await writeTextFile(path, text, before);
-  } catch {
-    // Another writer: write over what is there.
-    await writeTextFile(path, text, await readTextFile(path));
-  }
-  storedTexts.set(repo, text);
+  storedTexts.set(repo, await replaceText({ path: getStoredPath(repo), text, before: storedTexts.get(repo) ?? null }));
 };
 
 // One write of a repo's file at a time; what loads meanwhile is written after it.
@@ -373,38 +393,80 @@ const ensurePlaces = ({ cx, active }) => {
   }
 };
 
-/** @param {{ cx: any, repo: GithubRepo | null }} params */
-const ensureSkills = ({ cx, repo }) => {
-  const folder = getSkillsFolder(repo);
-  if (Date.now() - (skillLists.get(folder)?.at ?? 0) < SKILLS_REFRESH_MS) return;
+// The last skills from before the restart, once.
+/** @param {any} cx */
+const ensureStoredSkills = (cx) => {
+  if (isSkillsFileRead) return true;
   ensureOnce({
-    cx, key: `skills|${folder}`,
+    cx, key: "stored|skills",
     load: async () => {
-      // A failed read keeps the last list and waits as long as a good one.
-      let skills = skillLists.get(folder)?.skills ?? null;
       try {
-        const r = await exec("sh", ["-c", LIST_SKILLS, folder], { timeout: SKILLS_TIMEOUT_MS });
-        if (r.code === 0) skills = readSkills(r.stdout);
+        skillsText = await readTextFile(getSkillsPath());
+        for (const [folder, list] of Object.entries(readStoredSkills(skillsText))) {
+          const key = getSkillsKey(folder);
+          if (!optionLists.get(key)?.items) optionLists.set(key, { ...list, failures: 0 });
+        }
       } finally {
-        skillLists.set(folder, { skills, at: Date.now() });
+        isSkillsFileRead = true;
+        lookNow();
+      }
+    },
+  });
+  return false;
+};
+
+const writeSkills = async () => {
+  /** @type {Record<string, { items: Skill[], at: number }>} */
+  const lists = {};
+  for (const [key, { items, at }] of optionLists) if (items && key.startsWith(getSkillsKey(""))) lists[key.slice(getSkillsKey("").length)] = { items, at };
+  await makeStoredDir();
+  skillsText = await replaceText({ path: getSkillsPath(), text: toStoredSkills(lists), before: skillsText });
+};
+
+/** @param {any} cx */
+const saveSkills = (cx) => {
+  isSkillsUnsaved = true;
+  ensureOnce({
+    cx, key: "save|skills", isQuiet: true,
+    load: async () => {
+      while (isSkillsUnsaved) {
+        isSkillsUnsaved = false;
+        await writeSkills();
       }
     },
   });
 };
 
-// One of the filters' lists, again when it is old. A failed read keeps the last one and is tried again
-// soon, later after each failure.
-/** @param {{ cx: any, repo: string, key: string, load: () => Promise<any[]> }} params */
-const ensureOptions = ({ cx, repo, key, load }) => {
+// The user's own skills whatever repo shows, or none, and those with the repo's.
+/** @param {{ cx: any, repo: GithubRepo | null }} params */
+const ensureSkills = ({ cx, repo }) => {
+  if (!ensureStoredSkills(cx)) return;
+  for (const folder of new Set(["", getSkillsFolder(repo)])) {
+    ensureOptions({
+      cx, key: getSkillsKey(folder), maxAge: SKILLS_REFRESH_MS,
+      load: async () => {
+        const r = await exec("sh", ["-c", LIST_SKILLS, folder], { timeout: SKILLS_TIMEOUT_MS });
+        if (r.code !== 0) throw new Error(r.stderr.trim() || `sh ended with ${r.code}`);
+        return readSkills(r.stdout);
+      },
+      onLoad: () => saveSkills(cx),
+    });
+  }
+};
+
+// One of the filters' lists, or the skills, again when it is old. A failed read keeps the last one and
+// is tried again soon, later after each failure.
+/** @param {{ cx: any, key: string, load: () => Promise<any[]>, onLoad: () => void, maxAge?: number }} params */
+const ensureOptions = ({ cx, key, load, onLoad, maxAge = OPTIONS_REFRESH_MS }) => {
   const known = optionLists.get(key);
-  const lasts = known && known.failures > 0 ? getRetryMs({ reason: "failed", failures: known.failures }) : OPTIONS_REFRESH_MS;
+  const lasts = known && known.failures > 0 ? getRetryMs({ reason: "failed", failures: known.failures }) : maxAge;
   if (known && Date.now() - known.at < lasts) return;
   ensureOnce({
     cx, key,
     load: async () => {
       try {
         optionLists.set(key, { items: await load(), at: Date.now(), failures: 0 });
-        save({ cx, repo });
+        onLoad();
       } catch (error) {
         optionLists.set(key, { items: known?.items ?? null, at: Date.now(), failures: (known?.failures ?? 0) + 1 });
         throw error;
@@ -415,40 +477,47 @@ const ensureOptions = ({ cx, repo, key, load }) => {
 
 /** @param {{ cx: any, repo: string }} params */
 const ensureRepoOptions = ({ cx, repo }) => {
-  ensureOptions({ cx, repo, key: getOptionsKey({ repo, field: "labels" }), load: () => loadLabels(repo) });
-  ensureOptions({ cx, repo, key: getOptionsKey({ repo, field: "people" }), load: () => loadPeople(repo) });
+  const onLoad = () => save({ cx, repo });
+  ensureOptions({ cx, key: getOptionsKey({ repo, field: "labels" }), load: () => loadLabels(repo), onLoad });
+  ensureOptions({ cx, key: getOptionsKey({ repo, field: "people" }), load: () => loadPeople(repo), onLoad });
 };
 
 // The org's teams, mine marked: whose requests are for me, and "For your team".
 /** @param {{ cx: any, repo: string }} params */
 const ensureTeams = ({ cx, repo }) => {
   const me = login;
-  if (me) ensureOptions({ cx, repo, key: getOptionsKey({ repo, field: "teams" }), load: () => loadTeams({ org: repo.split("/")[0], login: me }) });
+  if (me) ensureOptions({ cx, key: getOptionsKey({ repo, field: "teams" }), load: () => loadTeams({ org: repo.split("/")[0], login: me }), onLoad: () => save({ cx, repo }) });
 };
 
 // ── Asked for by a click ──
 
 // Read again at the next look. The last good list stays until the new one is here.
-/** @param {{ repo: string, field: OptionsField }} params */
-const forgetOptions = ({ repo, field }) => {
-  const key = getOptionsKey({ repo, field });
+/** @param {string} key */
+const forgetList = (key) => {
   const items = optionLists.get(key)?.items;
   if (items) optionLists.set(key, { items, at: 0, failures: 0 });
   else optionLists.delete(key);
 };
 /** @param {{ repo: string, field: OptionsField }} params */
 export const retryOptions = (params) => {
-  forgetOptions(params);
+  forgetList(getOptionsKey(params));
   bumpGithub();
   lookNow();
+};
+
+const forgetSkills = () => { for (const key of [...optionLists.keys()]) if (key.startsWith(getSkillsKey(""))) forgetList(key); };
+/** @param {{ repo: GithubRepo | null }} params */
+export const retrySkills = ({ repo }) => {
+  forgetSkills();
+  requestSkills({ repo });
 };
 
 // Everything the shown repo has is loaded again at the next look, now.
 /** @param {{ repo: string }} params */
 export const forgetFresh = ({ repo }) => {
   for (const [key, entry] of cache) if (key.startsWith(`list|${repo}|`) || key === getNeedsKey(repo)) cache.set(key, { ...entry, error: null, at: 0 });
-  for (const field of OPTION_FIELDS) forgetOptions({ repo, field });
-  skillLists.clear();
+  for (const field of OPTION_FIELDS) forgetList(getOptionsKey({ repo, field }));
+  forgetSkills();
   lookNow();
 };
 
@@ -492,6 +561,7 @@ export const startGithubLoads = ({ cx, readWanted, onLook }) => {
     const { isOn, isOpen, active, repo, search, others } = readWanted();
     if (!isOn) return;
     ensurePlaces({ cx, active });
+    ensureSkills({ cx, repo });
     if (!repo) {
       loadAhead({ cx, repos: others });
       return;
@@ -505,7 +575,6 @@ export const startGithubLoads = ({ cx, readWanted, onLook }) => {
     const maxAge = isNewlyShown ? REOPEN_MS : isOpen ? REFRESH_MS : REFRESH_CLOSED_MS;
     ensurePrs({ cx, repo: name, key: getNeedsKey(name), query: getNeedsQuery(name), hasComments: true, maxAge: getNeedsMaxAge({ cost: cache.get(getNeedsKey(name))?.cost ?? 0, maxAge }) });
     ensureTeams({ cx, repo: name });
-    ensureSkills({ cx, repo });
     if (!isOpen) {
       loadAhead({ cx, repos: [{ repo: name, filters: search.filters }, ...others] });
       return;
@@ -520,15 +589,16 @@ export const startGithubLoads = ({ cx, readWanted, onLook }) => {
   // The last owner's loads ended with its copy, and may not have said so.
   inflight.clear();
   owner = cx;
-  cx.spawn(async (/** @type {any} */ cx) => {
-    for (;;) {
+  // A copy still running beside a newer one stops: a load it starts would end with it, marked as running for good.
+  cx.spawn(async (/** @type {any} */ inner) => {
+    while (owner === cx) {
       try {
-        if (!isDemo()) look?.(cx);
+        if (!isDemo()) look?.(inner);
         onLook();
       } catch (error) {
         console.log(`gh44-desk: github look skipped: ${error}`);
       }
-      await cx.sleep(TICK_MS);
+      await inner.sleep(TICK_MS);
     }
   });
 };

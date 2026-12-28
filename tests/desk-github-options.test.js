@@ -92,3 +92,60 @@ test("a person's own repo has no teams; another failure is one", async () => {
   state.exec = async () => TIMEOUT;
   await assert.rejects(loadTeams({ org: "o", login: "me" }), /timeout/);
 });
+
+test("a failed read of the skills is tried again soon; the user's own show beside any repo, and after a restart", async () => {
+  state.files.delete("/app/data/gh44-desk/github/skills.json");
+  const fresh = await import("../gh44-omnia/mods/gh44-desk/io/githubLoad.js?skills");
+  const shop = { repo: "o/shop", name: "shop", main: "/code/shop", machine: null, at: null, spaces: [] };
+  const other = { ...shop, repo: "o/other", name: "other", main: "/code/other" };
+  let failing = ["", "/code/shop", "/code/other"];
+  let reads = 0;
+  state.exec = async (cmd, args) => {
+    if (cmd !== "sh") return TIMEOUT;
+    reads += 1;
+    if (failing.includes(args[2])) throw new Error("timed out");
+    return ok(`/h/.claude/skills/own/\tMine\n${args[2] ? "/code/shop/.claude/skills/shop-only/\t\n" : ""}`);
+  };
+  const names = (repo) => fresh.getKnownSkills(repo)?.map((s) => s.name) ?? null;
+  fresh.startGithubLoads({ cx, onLook: () => {}, readWanted: () => ({ isOn: true, isOpen: false, active: null, repo: null, search: { filters: github.readGithub().filters, text: "" }, others: [] }) });
+  assert.equal(fresh.getSkillsStatus(null), "loading");
+  await settle();
+  await tick();
+  assert.equal(fresh.getSkillsStatus(null), "error");
+  const before = reads;
+  await tick();
+  assert.equal(reads, before, "not every second");
+  failing = ["/code/shop", "/code/other"];
+  await wait(10_000);
+  assert.deepEqual([fresh.getSkillsStatus(null), names(null), names(shop), fresh.getSkills(shop)], ["ready", ["own"], ["own"], null], "with no repo, and beside one not read yet");
+
+  failing = ["/code/other"];
+  fresh.retrySkills({ repo: shop });
+  await settle();
+  assert.deepEqual([names(shop), names(null)], [["own", "shop-only"], ["own"]]);
+  failing = ["", "/code/shop", "/code/other"];
+  fresh.forgetFresh({ repo: "o/shop" });
+  await settle();
+  assert.deepEqual(names(shop), ["own", "shop-only"], "a failed refresh keeps them");
+
+  const after = await import("../gh44-omnia/mods/gh44-desk/io/githubLoad.js?skillsAfterRestart");
+  after.startGithubLoads({ cx, onLook: () => {}, readWanted: () => ({ isOn: true, isOpen: false, active: null, repo: null, search: { filters: github.readGithub().filters, text: "" }, others: [] }) });
+  await settle();
+  assert.deepEqual([after.getKnownSkills(shop)?.length, after.getKnownSkills(other)?.length, after.getSkillsStatus(other)], [2, 1, "ready"]);
+});
+
+test("an older copy still running beside a newer one stops loading", async () => {
+  const load = await import("../gh44-omnia/mods/gh44-desk/io/githubLoad.js?twoCopies");
+  const looks = [];
+  const open = (name) => {
+    const own = [];
+    const copy = { spawn: (f) => void f(copy), sleep: () => new Promise((r) => own.push(r)) };
+    load.startGithubLoads({ cx: copy, onLook: () => looks.push(name), readWanted: () => ({ isOn: false, isOpen: false, active: null, repo: null, search: { filters: github.readGithub().filters, text: "" }, others: [] }) });
+    return async () => { own.splice(0).forEach((r) => r()); await settle(); };
+  };
+  const first = open("first");
+  const second = open("second");
+  await first();
+  await second();
+  assert.deepEqual(looks, ["first", "second", "second"]);
+});

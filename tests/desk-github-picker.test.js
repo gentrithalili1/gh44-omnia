@@ -26,6 +26,10 @@ test("a chosen skill that is gone stays in the menu and is marked", () => {
   assert.equal(isChoiceMissing({ options: getChoiceOptions({ skills: SKILLS, choice: "gh44-old" }), choice: "gh44-old" }), true);
 });
 
+test("while only the user's own skills are listed, a repo's skill is not called missing", () => {
+  assert.equal(isChoiceMissing({ options: getChoiceOptions({ skills: SKILLS, choice: "shop-only", isComplete: false }), choice: "shop-only" }), false);
+});
+
 test("nothing is marked missing for an installed skill, Open on GitHub, or while the skills load", () => {
   for (const [skills, choice] of /** @type {const} */ ([[SKILLS, "gh44-debug"], [SKILLS, OPEN_CHOICE], [null, "gh44-old"]])) {
     assert.equal(isChoiceMissing({ options: getChoiceOptions({ skills, choice }), choice }), false, choice);

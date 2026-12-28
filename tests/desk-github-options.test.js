@@ -149,3 +149,37 @@ test("an older copy still running beside a newer one stops loading", async () =>
   await second();
   assert.deepEqual(looks, ["first", "second", "second"]);
 });
+
+test("pictures: those on disk are listed once, the others downloaded once each; a missing one is null and asked for again, later each time", async () => {
+  const { getAvatar, getMissingPeople, loadAvatars } = await import("../gh44-omnia/mods/gh44-desk/io/githubAvatars.js?own");
+  const calls = [];
+  let running = 0;
+  let most = 0;
+  state.exec = async (cmd, args) => {
+    if (cmd === "ls") return ok("ana.png\nana.part\n");
+    if (cmd === "test") return { code: 1, stdout: "", stderr: "" };
+    if (cmd !== "curl") return ok("");
+    calls.push(args.at(-1));
+    running += 1;
+    most = Math.max(most, running);
+    await settle();
+    running -= 1;
+    return args.at(-1).includes("/gone") ? { code: 22, stdout: "", stderr: "" } : ok("image/jpeg");
+  };
+  const people = getMissingPeople([{ login: "ana", url: null }, { login: "Bo", url: "https://pics/bo" }, { login: "bo", url: null }, { login: "gone", url: null }, ...["a", "b", "c", "d", "e"].map((login) => ({ login, url: null }))]);
+  let draws = 0;
+  await loadAvatars({ people, onDraw: () => { draws += 1; } });
+  assert.deepEqual([getAvatar("ana"), getAvatar("bo"), getAvatar("gone"), getAvatar("new")], ["data/hub/avatars/ana.png", "data/hub/avatars/Bo.jpg", null, null]);
+  assert.deepEqual([calls.length, calls[0], calls[1]], [7, "https://pics/bo", "https://github.com/gone.png?size=40"]);
+  assert.equal(most, 4);
+  assert.equal(draws, 1, "the one on disk; the rest with the end of the load");
+  const again = () => getMissingPeople([{ login: "BO", url: null }, { login: "gone", url: null }]).map((p) => p.login);
+  assert.deepEqual(again(), []);
+  later += 60_001;
+  assert.deepEqual(again(), ["gone"]);
+  await loadAvatars({ people: getMissingPeople([{ login: "gone", url: null }]), onDraw: () => {} });
+  later += 60_001;
+  assert.deepEqual(again(), []);
+  later += 60_001;
+  assert.deepEqual(again(), ["gone"]);
+});

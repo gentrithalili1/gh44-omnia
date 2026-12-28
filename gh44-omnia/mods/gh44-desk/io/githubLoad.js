@@ -14,6 +14,7 @@ import { GITHUB_LIST_MAX, GITHUB_PAGE_SIZE, getGithubFailure, getNeedsMaxAge, ge
 import { OPTION_FIELDS, SKILLS_FILE, getStoredName, readStoredSkills, readStoredText, toStoredSkills, toStoredText } from "../model/githubStored.js";
 import { getGithubRepos, getPlaceKey } from "../model/githubRepos.js";
 import { readRepoPlace } from "./git.js";
+import { getMissingPeople, loadAvatars } from "./githubAvatars.js";
 import { loadLabels, loadPeople, loadTeams } from "./githubOptions.js";
 import { keepForRun } from "./runCache.js";
 import { readStore, writeStore } from "./shared.js";
@@ -495,6 +496,18 @@ const ensureTeams = ({ cx, repo }) => {
   if (me) ensureOptions({ cx, key: getOptionsKey({ repo, field: "teams" }), load: () => loadTeams({ org: repo.split("/")[0], login: me }), onLoad: () => save({ cx, repo }) });
 };
 
+// Everyone whose picture the panel may draw: the authors and the people of the news, then the filters' people.
+/** @param {{ cx: any, repo: string, entry: GithubEntry | undefined }} params */
+const ensureAvatars = ({ cx, repo, entry }) => {
+  const prs = [...(entry?.prs ?? []), ...(getNeedsEntry(repo)?.prs ?? [])];
+  const people = getMissingPeople([
+    ...prs.map((pr) => ({ login: pr.author, url: pr.authorAvatarUrl ?? null })),
+    ...prs.flatMap((pr) => pr.acts.map((act) => ({ login: act.by, url: null }))),
+    ...getRepoMeta(repo).users.map((user) => ({ login: user.login, url: null })),
+  ]);
+  if (people.length > 0) ensureOnce({ cx, key: "avatars", load: () => loadAvatars({ people, onDraw: bumpGithub }) });
+};
+
 // ── Asked for by a click ──
 
 // Read again at the next look. The last good list stays until the new one is here.
@@ -590,6 +603,7 @@ export const startGithubLoads = ({ cx, readWanted, onLook }) => {
     if (entry?.prs) lastList = { repo: name, entry };
     if (!wanted.isTextInQuery || Date.now() - typedAt > TYPING_MS) ensurePrs({ cx, repo: name, key: wanted.key, query: wanted.query, hasComments: false, maxAge });
     ensureRepoOptions({ cx, repo: name });
+    ensureAvatars({ cx, repo: name, entry });
     loadAhead({ cx, repos: others });
   };
   // The last owner's loads ended with its copy, and may not have said so.

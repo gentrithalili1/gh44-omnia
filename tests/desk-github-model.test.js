@@ -351,3 +351,14 @@ test("not following: the shown repo stays whatever agent is active, until anothe
   assert.equal(getShownRepo({ stored, agent: "t2", agentRepo: "o/api", isFollowing: true }).repo, "o/api", "on again, it follows at once");
   assert.equal(getShownRepo({ stored: null, agent: "t2", agentRepo: "o/api", isFollowing: false }).repo, "o/api", "the first one is the active agent's");
 });
+
+test("a row, its news and the people in the filters carry a picture's path, or null", () => {
+  const getAvatar = (/** @type {string} */ login) => (login === "theo-r" ? "data/hub/avatars/theo-r.png" : null);
+  const rows = PRS.map((pr) => row(pr, { getAvatar }));
+  for (const r of rows) assert.deepEqual([r.author, r.avatar], [r.pr.author, getAvatar(r.pr.author)]);
+  assert.ok(rows.some((r) => r.news?.avatar), "and the news' person");
+  assert.ok(rows.every((r) => !r.news || r.news.avatar === getAvatar(r.news.by)));
+  const defs = getGithubFilterDefs({ statuses: { teams: "ready", labels: "ready", people: "ready" }, prs: PRS, filters: DESK_GITHUB_DEFAULTS, users: [], labels: [], teams: [], getAvatar });
+  for (const field of ["authors", "assignees"]) assert.ok(defs.find((d) => d.field === field)?.options.filter((o) => o.value !== oldFilters.NO_ASSIGNEE).every((o) => o.avatarUrl === getAvatar(o.value)));
+  assert.equal(defs.find((d) => d.field === "authors")?.options.find((o) => o.value === "theo-r")?.avatarUrl, "data/hub/avatars/theo-r.png");
+});

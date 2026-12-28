@@ -14,7 +14,8 @@ import { toSetsKey } from "./githubSets.js";
 // Whether a filter's list is here. ready: all of it, so no options means there are none. loading and
 // error (tried again soon): the options are only those the shown PRs carry and the picked ones.
 /** @typedef {"ready" | "loading" | "error"} OptionsStatus */
-/** @typedef {{ title: string, field: GithubField, isMulti: boolean, hasAvatars: boolean, optionsStatus: OptionsStatus, options: { value: string, label: string }[] }} GithubFilterDef */
+// avatarUrl: on people only, a picture's image() path, null while it is missing.
+/** @typedef {{ title: string, field: GithubField, isMulti: boolean, hasAvatars: boolean, optionsStatus: OptionsStatus, options: { value: string, label: string, avatarUrl?: string | null }[] }} GithubFilterDef */
 
 export { GITHUB_SCOPES, NO_ASSIGNEE, isGithubQuery };
 
@@ -98,15 +99,18 @@ export const countAllPicked = (filters) => FIELDS.reduce((n, field) => n + count
 /** @param {{ filters: GithubFilters, text: string }} params */
 export const isNarrowed = ({ filters, text }) => text.trim() !== "" || countAllPicked(filters) > 0;
 
+/** @param {{ options: { value: string, label: string }[], getAvatar: (login: string) => string | null }} params */
+const withAvatars = ({ options, getAvatar }) => options.map(({ value, label }) => ({ value, label, avatarUrl: getAvatar(value) }));
+
 // The Filters menu's sections, in the old order. users, labels and teams come from the repo once
 // loaded; what the shown PRs carry and what is picked is always there.
 /**
  * @param {{ prs: GithubPr[], filters: GithubFilters, users: { login: string, name: string }[], labels: string[],
- *   teams: { value: string, label: string, isMine: boolean }[], statuses: Record<"teams" | "labels" | "people", OptionsStatus> }} params
+ *   teams: { value: string, label: string, isMine: boolean }[], statuses: Record<"teams" | "labels" | "people", OptionsStatus>, getAvatar?: (login: string) => string | null }} params
  * @returns {GithubFilterDef[]}
  */
-export const getGithubFilterDefs = ({ prs, filters, users, labels, teams, statuses }) => [
-  { title: "Author", field: "authors", isMulti: true, hasAvatars: true, optionsStatus: statuses.people, options: getUserOptions({ users, logins: [...prs.map((p) => p.author), ...filters.authors] }) },
+export const getGithubFilterDefs = ({ prs, filters, users, labels, teams, statuses, getAvatar = () => null }) => [
+  { title: "Author", field: "authors", isMulti: true, hasAvatars: true, optionsStatus: statuses.people, options: withAvatars({ getAvatar, options: getUserOptions({ users, logins: [...prs.map((p) => p.author), ...filters.authors] }) }) },
   { title: "Label", field: "labels", isMulti: true, hasAvatars: false, optionsStatus: statuses.labels, options: toOptions([...labels, ...prs.flatMap((p) => p.labels), ...filters.labels]) },
   { title: "Team", field: "teams", isMulti: true, hasAvatars: false, optionsStatus: statuses.teams, options: getTeamOptions({ teams, picked: filters.teams }) },
   { title: "Reviews", field: "reviews", isMulti: true, hasAvatars: false, optionsStatus: "ready", options: FIXED_LISTS.reviews.options },
@@ -114,7 +118,7 @@ export const getGithubFilterDefs = ({ prs, filters, users, labels, teams, status
     title: "Assignee", field: "assignees", isMulti: true, hasAvatars: true, optionsStatus: statuses.people,
     options: [
       { value: NO_ASSIGNEE, label: "Assigned to nobody" },
-      ...getUserOptions({ users, logins: [...prs.flatMap((p) => p.assignees), ...filters.assignees.filter((a) => a !== NO_ASSIGNEE)] }),
+      ...withAvatars({ getAvatar, options: getUserOptions({ users, logins: [...prs.flatMap((p) => p.assignees), ...filters.assignees.filter((a) => a !== NO_ASSIGNEE)] }) }),
     ],
   },
   { title: "CI", field: "checks", isMulti: true, hasAvatars: false, optionsStatus: "ready", options: FIXED_LISTS.checks.options },

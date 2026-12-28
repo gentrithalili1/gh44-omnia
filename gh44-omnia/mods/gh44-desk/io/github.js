@@ -39,6 +39,7 @@ import {
   arePlacesKnown, forgetFresh, getGithubLogin, getListEntry, getNeedsEntry, getOptionsStatus, getPlace, getKnownSkills, getRepoMeta, getSkills, getSkillsStatus, getTeams, getWorktreeOf, lookNow, markTyped, readFolderOf, readFolderOfSpace, readFolderRepos, requestSkills, retryOptions, retrySkills, startGithubLoads,
 } from "./githubLoad.js";
 import { readSettings } from "./settings.js";
+import { getAvatar } from "./githubAvatars.js";
 import { isStarting, startPrAgent } from "./githubRun.js";
 import { readOpenPanelTab } from "./panel.js";
 import { readStore, writeStore } from "./shared.js";
@@ -135,7 +136,7 @@ const toRows = ({ prs, repo }) => {
   return prs.map((pr) => {
     const demoAgent = isDemo() ? members.find((m) => m.id === /** @type {Record<number, string>} */ (DEMO_PR_AGENTS)[pr.number]) : undefined;
     const agent = demoAgent ?? findAgent(pr);
-    return getGithubRow({ pr, login, teams, agent, savedSkills, skills, isStarting: isStarting(pr.url), seen, now });
+    return getGithubRow({ pr, login, teams, agent, savedSkills, skills, isStarting: isStarting(pr.url), seen, now, getAvatar });
   });
 };
 
@@ -195,7 +196,7 @@ export const readGithub = () => keepForRun("github", () => {
   const meta = isDemo() ? { users: [], labels: [] } : getRepoMeta(name);
   // The options come from every PR known here, so picking one author leaves the others to pick.
   const known = shown ? [...prs, ...(readNeedsPrs(shown) ?? [])] : [];
-  const filterDefs = getGithubFilterDefs({ prs: known, filters, ...meta, teams: isDemo() ? DEMO_TEAMS : getTeams(name), statuses: readOptionStatuses(name) });
+  const filterDefs = getGithubFilterDefs({ prs: known, filters, ...meta, teams: isDemo() ? DEMO_TEAMS : getTeams(name), statuses: readOptionStatuses(name), getAvatar });
   const isEmpty = list.status === "ready" && prs.length === 0 && !narrowed && filters.scope === "all";
   return {
     ...list, status: isEmpty ? "empty" : list.status,

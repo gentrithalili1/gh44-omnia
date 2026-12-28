@@ -18,11 +18,12 @@ import { OPEN_CHOICE, OPEN_LABEL, getChoiceLabel, getGithubType, getGithubTypeId
 // kind agent: go to it. run: start the skill. open: the page at url. starting: a start is under way.
 /** @typedef {{ kind: "agent" | "run" | "open" | "starting", label: string, tip: string, skill: string | null, url: string }} GithubAction */
 // news: the latest thing someone else did that concerns me: { kind: "asked" | "askedAgain" | "commented" | "replied" | "approved" | "changesRequested",
-// by, at (ISO), team (the team of mine that was asked, else null), isNew (not seen yet) } | null
+// by, avatar, at (ISO), team (the team of mine that was asked, else null), isNew (not seen yet) } | null
+// avatar: a picture's image() path, null while it is missing.
 /**
  * @typedef {{ id: string, number: number, title: string, url: string, typeId: GithubTypeId, typeLabel: string, icon: string, tone: string,
- *   group: GithubGroupId, reason: GithubPart[], agent: GithubAgent | null, action: GithubAction,
- *   news: import("./githubNews.js").GithubNews | null, pr: GithubPr }} GithubRow
+ *   author: string, avatar: string | null, group: GithubGroupId, reason: GithubPart[], agent: GithubAgent | null, action: GithubAction,
+ *   news: (import("./githubNews.js").GithubNews & { avatar: string | null }) | null, pr: GithubPr }} GithubRow
  */
 /** @typedef {{ id: GithubGroupId, label: string, count: number, isFolded: boolean, rows: GithubRow[] }} GithubGroup */
 
@@ -156,10 +157,10 @@ const getAction = ({ pr, choice, agent, skills, isStarting, openUrl }) => {
 
 /**
  * @param {{ pr: GithubPr, login: string | null, teams: string[], agent: GithubAgent | null, savedSkills: unknown, skills: string[] | null,
- *   isStarting: boolean, seen: Parameters<typeof getPrNews>[0]["seen"], now: number }} params
+ *   isStarting: boolean, seen: Parameters<typeof getPrNews>[0]["seen"], now: number, getAvatar?: (login: string) => string | null }} params
  * @returns {GithubRow}
  */
-export const getGithubRow = ({ pr, login, teams, agent, savedSkills, skills, isStarting, seen, now }) => {
+export const getGithubRow = ({ pr, login, teams, agent, savedSkills, skills, isStarting, seen, now, getAvatar = () => null }) => {
   const news = getPrNews({ pr, teams, seen });
   const typeId = getGithubTypeId({ pr, login });
   const type = getGithubType(typeId);
@@ -169,7 +170,8 @@ export const getGithubRow = ({ pr, login, teams, agent, savedSkills, skills, isS
     : [...getTypeReason({ pr, login, typeId }), ...(age ? [part(age)] : [])];
   return {
     id: pr.id, number: pr.number, title: pr.title, url: pr.url, typeId, typeLabel: type.label, icon: type.icon, tone: type.tone,
-    group: getGithubGroupId({ pr, login, teams, agent, isNews: news?.isNew === true, typeId }), reason, agent, news,
+    author: pr.author, avatar: getAvatar(pr.author),
+    group: getGithubGroupId({ pr, login, teams, agent, isNews: news?.isNew === true, typeId }), reason, agent, news: news && { ...news, avatar: getAvatar(news.by) },
     action: getAction({ pr, agent, skills, isStarting, choice: getTypeChoice({ saved: savedSkills, typeId }), openUrl: getOpenUrl({ pr, login, typeId }) }), pr,
   };
 };

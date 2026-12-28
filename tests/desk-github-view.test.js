@@ -141,6 +141,7 @@ test("keys: ↓ j ↑ k move, space opens details, ↵ runs, a head folds, a cho
   await t.press("up");
   const before = t.rowsShown().length;
   t.gh.at = "group:needs";
+  t.gh.handles["head:needs"].focus();
   await t.press("enter");
   assert.ok(t.rowsShown().length < before);
   assert.equal(await t.press("x"), false);
@@ -567,4 +568,34 @@ test("a row that opens GitHub has the ▾ too", async () => {
   assert.match(t.text(t.byId(actId(1279))), /Open/);
   await t.click(t.byId(`${actId(1279)}-more`));
   assert.ok(t.byId("gh-menu-row-row-0"));
+});
+
+test("a run moves a PR to the agents' group; the next row is lit, not the first", async () => {
+  const t = await start();
+  await t.press("down");
+  await t.press("j");
+  assert.match(t.gh.at, /1281$/);
+  const next = t.rowsShown()[2];
+  await t.press("enter");
+  t.draw();
+  assert.match(t.gh.at, new RegExp(`${next}$`));
+});
+
+test("details closed on a PR that left its group: the keyboard is on the row now lit", async () => {
+  const t = await start();
+  await t.press("down");
+  await t.press("j");
+  await t.press("space");
+  const { pr } = state.overlays.at(-1).props;
+  await t.click(t.byId(actId(pr.number)));
+  t.draw();
+  const lit = t.gh.at;
+  assert.notEqual(lit, `pr:${pr.id}`);
+  makeHandle().focus();
+  writeStore({ name: "githubFocusAsk", value: { at: Date.now(), id: pr.id } });
+  timers.length = 0;
+  t.draw();
+  for (const f of timers.splice(0)) f(cx);
+  assert.equal(t.gh.at, lit);
+  assert.ok(t.gh.handles["rows:needs"].is_focused());
 });

@@ -180,7 +180,10 @@ const prRow = ({ gh, ui, view, row, words, isAt, stop }) => {
       cx.notify();
     })
     .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => {
-      if (gh) gh.at = `pr:${row.id}`;
+      if (gh) {
+        gh.at = `pr:${row.id}`;
+        gh.openedId = row.id;
+      }
       openGithubDetails({ pr: row.pr });
       cx.notify();
     });

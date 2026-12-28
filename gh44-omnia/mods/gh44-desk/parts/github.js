@@ -9,7 +9,7 @@ import { checking, settings } from "herdr";
 import { hasQueryValue } from "../model/githubQueryText.js";
 import { SEARCH_STOP, getChipField, getFocusOrder, getStopAt, getStopName, stepFocus } from "../model/githubFocus.js";
 import { getShownChips } from "../model/githubMenus.js";
-import { getGithubStops, stepGithubStop } from "../model/githubPanel.js";
+import { followPlace, getGithubStops, getPlace, stepGithubStop } from "../model/githubPanel.js";
 import { openGithubUrl, readGithub, refreshGithub, runGithubAction, setGithubText, toggleGithubGroup } from "../io/github.js";
 import { openGithubDetails } from "../io/githubDetailsDialog.js";
 import { hoverLayer, iconButton, isHovered, islandHead, ringLayer, trackHover } from "../ui/kit.js";
@@ -29,11 +29,11 @@ import { readGithubScene } from "./githubScenes.js";
 /** @typedef {import("../model/githubPanel.js").GithubStop} GithubStop */
 // handle: the panel's keyboard after a click in it; handles: its Tab stops' (model/githubFocus.js), order: those
 // on screen, tabAt: the place in it that has the keyboard; at: the stop it is on (model/githubPanel.js); isKeyboard: a key moved
-// it last, so its ring shows. chipsDrawn: the chips as last drawn. usedSet: the saved set the list came
+// it last, so its ring shows. place: where the PR of at stood (followPlace). openedId: the PR whose details this panel opened. chipsDrawn: the chips as last drawn. usedSet: the saved set the list came
 // from, still known once a filter changed. hoverRow, hoverAct: the row and the button under the pointer, by row id.
 /**
  * @typedef {{ usedSet: { repo: string, id: string } | null, focusAskAt: number, handle: any, handles: Record<string, any>, order: string[], tabAt: number, menuHandle: any, search: any, menuSearch: any, name: any, scroll: any, menuScroll: any, chipScroll: any, chipsDrawn: string, searchBox: import("./githubSearchText.js").SearchBox, isSearchFocused: boolean,
- *   isKeyboard: boolean, at: string | null, hoverRow: string | null, hoverAct: string | null, width: number, menu: import("./githubMenus.js").GithubMenu | null,
+ *   isKeyboard: boolean, at: string | null, place: import("../model/githubPanel.js").GithubPlace | null, openedId: string | null, hoverRow: string | null, hoverAct: string | null, width: number, menu: import("./githubMenus.js").GithubMenu | null,
  *   closedMenu: string | null, closedAt: number, isSyncing: boolean, syncedText: string, isFollowing: boolean, scene: number }} GithubState
  */
 
@@ -53,7 +53,7 @@ export const init = ({ view, cx }) => {
   /** @type {GithubState} */
   const gh = {
     handle: cx.focus_handle(), handles: makeFocusHandles(cx), order: [], tabAt: 0, menuHandle: cx.focus_handle(), search: InputState.new({ value: readGithub().text }), menuSearch: InputState.new({ value: "" }), name: InputState.new({ value: "" }),
-    scroll: ScrollHandle.new(), menuScroll: ScrollHandle.new(), chipScroll: ScrollHandle.new(), chipsDrawn: "", searchBox: makeSearchBox(), isSearchFocused: false, isKeyboard: false, at: null, hoverRow: null, hoverAct: null, width: 0,
+    scroll: ScrollHandle.new(), menuScroll: ScrollHandle.new(), chipScroll: ScrollHandle.new(), chipsDrawn: "", searchBox: makeSearchBox(), isSearchFocused: false, isKeyboard: false, at: null, place: null, openedId: null, hoverRow: null, hoverAct: null, width: 0,
     usedSet: null, focusAskAt: 0, menu: null, closedMenu: null, closedAt: 0, isSyncing: false, syncedText: readGithub().text, isFollowing: false, scene: 0,
   };
   view.github = gh;
@@ -152,15 +152,15 @@ const goTo = ({ gh, stop }) => {
   gh.scroll.scroll_to_item(countGithubNotes(view) + getGithubStops(view.groups).findIndex((s) => s.key === stop.key));
 };
 
-// The PR details dialog closed (io/githubDetailsDialog.js): the keyboard is back on its row, also where
-// the PR moved to once its news was seen.
+// The PR details dialog closed (io/githubDetailsDialog.js): the keyboard is back on its row, or on the
+// next one when the PR changed group as its news was seen.
 /** @param {{ view: any, gh: GithubState }} params */
 const takeFocusBack = ({ view, gh }) => {
   const ask = /** @type {{ at: number, id: string } | null} */ (readStore("githubFocusAsk"));
   if (!ask || ask.at === gh.focusAskAt) return;
   gh.focusAskAt = ask.at;
   // Another window's panel opened it.
-  if (gh.at !== `pr:${ask.id}` || Date.now() - ask.at >= FOCUS_ASK_MS) return;
+  if (gh.openedId !== ask.id || Date.now() - ask.at >= FOCUS_ASK_MS) return;
   view.asyncCx.timer.after(0, (/** @type {any} */ cx) => {
     const isKeyboard = gh.isKeyboard;
     const stop = getGithubStops(readView().groups).find((s) => s.key === gh.at) ?? null;
@@ -239,6 +239,7 @@ const handleStop = ({ gh, stop, isDetails, cx }) => {
   if (stop.kind === "group") toggleGithubGroup(stop.group.id);
   else if (isDetails) {
     gh.at = stop.key;
+    gh.openedId = stop.row.id;
     openGithubDetails({ pr: stop.row.pr });
   }
   else runGithubAction({ id: stop.row.id, cx });
@@ -382,6 +383,12 @@ export const render = ({ view: copy, ui, tab }) => {
     }
   }
   const hasBar = view.status !== "idle" && view.status !== "notConnected" && view.status !== "error";
+  if (gh) {
+    const list = JSON.stringify([view.repo?.repo, view.scope, view.filters, view.text]);
+    // An open menu keeps its own row, wherever that went.
+    if (!gh.menu) gh.at = followPlace({ stops, at: gh.at, list, place: gh.place });
+    gh.place = getPlace({ stops, at: gh.at, list }) ?? gh.place;
+  }
   let at = gh?.at ?? null;
   if (gh) {
     gh.order = getFocusOrder({ view, stops, hasBar });

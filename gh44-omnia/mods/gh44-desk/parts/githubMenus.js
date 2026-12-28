@@ -204,6 +204,8 @@ const handlePick = ({ gh, menu, value, cx }) => {
     }
     case "row":
       closeGithubMenu({ gh, cx });
+      // One of them is Details.
+      gh.openedId = menu.row?.id ?? null;
       runGithubMenuItem({ id: menu.row?.id ?? "", item: value, cx });
       return;
     case "chip": {

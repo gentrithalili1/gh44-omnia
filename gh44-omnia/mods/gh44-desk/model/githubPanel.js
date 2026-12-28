@@ -24,6 +24,30 @@ export const stepGithubStop = ({ stops, at, step }) => {
   return stops[Math.max(0, Math.min(stops.length - 1, from + step))];
 };
 
+// Where the lit PR stands: list, the filters it was seen under; index, among its group's rows; order, among all stops.
+/** @typedef {{ list: string, key: string, group: string, index: number, order: number }} GithubPlace */
+/** @param {{ stops: GithubStop[], at: string | null, list: string }} params @returns {GithubPlace | null} */
+export const getPlace = ({ stops, at, list }) => {
+  const order = stops.findIndex((s) => s.key === at);
+  const stop = stops[order];
+  if (stop?.kind !== "pr") return null;
+  const { group } = stop.row;
+  return { list, key: stop.key, group, index: stops.filter((s) => s.kind === "pr" && s.row.group === group).indexOf(stop), order };
+};
+
+// The lit stop once its PR went to another group or off the same list: the row now in its place, the
+// group's last when it was the last, or what comes there with the group gone.
+/** @param {{ stops: GithubStop[], at: string | null, list: string, place: GithubPlace | null }} params @returns {string | null} */
+export const followPlace = ({ stops, at, list, place }) => {
+  if (!place || place.key !== at || place.list !== list || stops.length === 0) return at;
+  const own = stops.filter((s) => s.kind === "pr" && s.row.group === place.group);
+  if (own.some((s) => s.key === at)) return at;
+  const next = own[Math.min(place.index, own.length - 1)]
+    ?? stops.find((s) => s.kind === "group" && s.group.id === place.group)
+    ?? stops[Math.min(place.order, stops.length - 1)];
+  return next.key;
+};
+
 /** @typedef {{ text: string, isMarked: boolean }} TitlePiece */
 // A title in pieces, the typed words marked wherever they show, any case.
 /** @param {{ title: string, words: string[] }} params @returns {TitlePiece[]} */

@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { getGithubMessage, getGithubNotes, getGithubStops, getMoreText, getRowLine, getShrinkingPart, getTitlePieces, stepGithubStop } from "../gh44-omnia/mods/gh44-desk/model/githubPanel.js";
+import { followPlace, getGithubMessage, getGithubNotes, getGithubStops, getMoreText, getPlace, getRowLine, getShrinkingPart, getTitlePieces, stepGithubStop } from "../gh44-omnia/mods/gh44-desk/model/githubPanel.js";
 import { getFilterMenu, getFilterOptions, getFirstIndex, getRepoGroups, getPickStrip, getScopeGroups, getScopeValue, getShownChips, readScopeValue, stepFoot, getRowMenuGroups, hasRowSearch, stepOption } from "../gh44-omnia/mods/gh44-desk/model/githubMenus.js";
 import { DESK_GITHUB_DEFAULTS, NO_ASSIGNEE } from "../gh44-omnia/mods/gh44-desk/model/githubFilters.js";
 
@@ -181,4 +181,19 @@ test("a row's menu: a line between its sections, also once a search leaves some 
   assert.equal(stepOption({ options: [{ isDisabled: true }], index: 0, step: 1 }), 0);
   assert.equal(hasRowSearch(sections), false);
   assert.equal(hasRowSearch([{ id: "a", title: null, items: Array.from({ length: 13 }, (_, i) => item(String(i))) }]), true);
+});
+
+test("a lit PR that leaves its group leaves the highlight in its place", () => {
+  const listOf = (/** @type {Record<string, string[]>} */ groups) => getGithubStops(/** @type {any[]} */ (Object.entries(groups)
+    .map(([id, prs]) => ({ id, label: id, count: prs.length, isFolded: false, rows: prs.map((p) => ({ id: p, group: id })) }))));
+  const before = listOf({ needs: ["a", "b", "c"], agents: ["d"] });
+  const after = (/** @type {string} */ at, /** @type {Record<string, string[]>} */ groups, list = "x") => followPlace({ stops: listOf(groups), at, list, place: getPlace({ stops: before, at, list: "x" }) });
+  assert.equal(after("pr:a", { needs: ["b", "c"], agents: ["a", "d"] }), "pr:b", "the next row, not the PR in its new group");
+  assert.equal(after("pr:b", { needs: ["a", "c"], agents: ["d"] }), "pr:c");
+  assert.equal(after("pr:c", { needs: ["a", "b"], agents: ["c", "d"] }), "pr:b", "the last one was lit");
+  assert.equal(after("pr:a", { needs: ["b", "a", "c"], agents: ["d"] }), "pr:a", "it only moved inside its group");
+  assert.equal(after("pr:d", { needs: ["a", "b", "c", "d"] }), "pr:d", "its group is gone: what stands there now");
+  assert.equal(after("pr:b", { needs: ["a"], agents: ["d"] }, "other filters"), "pr:b", "another list");
+  assert.equal(getPlace({ stops: before, at: "group:needs", list: "x" }), null);
+  assert.equal(followPlace({ stops: before, at: "group:needs", list: "x", place: null }), "group:needs");
 });

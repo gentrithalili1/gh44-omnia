@@ -221,7 +221,7 @@ const PLACES = {
 const REPOS = getGithubRepos({ spaces: SPACES, places: PLACES });
 
 test("the panel shows the active agent's repo; a pick holds until another agent is active", () => {
-  const show = (stored, agent, agentRepo) => getShownRepo({ stored, agent, agentRepo });
+  const show = (stored, agent, agentRepo) => getShownRepo({ isFollowing: true, stored, agent, agentRepo });
   const onShop = show(null, "t1", "o/shop");
   assert.deepEqual(onShop, { repo: "o/shop", agent: "t1", isPick: false });
   assert.equal(show(onShop, "t2", "o/api")?.repo, "o/api");
@@ -310,4 +310,11 @@ test("the list query leaves comments out; the second query's threads join it", (
   const merged = withDetails({ prs: bare, detailed: [byNumber(1281)] });
   assert.equal(merged.find((p) => p.number === 1281).threads.length, 3);
   assert.equal(merged.find((p) => p.number === 1283).threads.length, 0);
+});
+
+test("not following: the shown repo stays whatever agent is active, until another is picked", () => {
+  const stored = { repo: "o/shop", agent: "t1", isPick: false };
+  assert.deepEqual(getShownRepo({ stored, agent: "t2", agentRepo: "o/api", isFollowing: false }), stored);
+  assert.equal(getShownRepo({ stored, agent: "t2", agentRepo: "o/api", isFollowing: true }).repo, "o/api", "on again, it follows at once");
+  assert.equal(getShownRepo({ stored: null, agent: "t2", agentRepo: "o/api", isFollowing: false }).repo, "o/api", "the first one is the active agent's");
 });

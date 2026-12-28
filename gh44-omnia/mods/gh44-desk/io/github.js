@@ -35,6 +35,7 @@ import { getMember } from "../model/world.js";
 import {
   forgetFresh, getGithubLogin, getListEntry, getNeedsEntry, getPlace, getRepoMeta, getSkills, getTeams, getWorktreeOf, lookNow, markTyped, readFolderOf, readFolderOfSpace, readFolderRepos, requestSkills, startGithubLoads,
 } from "./githubLoad.js";
+import { readSettings } from "./settings.js";
 import { isStarting, startPrAgent } from "./githubRun.js";
 import { readOpenPanelTab } from "./panel.js";
 import { readStore, writeStore } from "./shared.js";
@@ -93,7 +94,7 @@ const readRepos = () => keepForRun("githubRepos", () => {
   const active = readActive();
   const repos = isDemo() ? DEMO_GITHUB_REPOS : readFolderRepos();
   const agentRepo = (isDemo() ? DEMO_SPACE_REPOS[active.space ?? ""] : active.at && getPlace(active.at)?.repo) || null;
-  const stored = getShownRepo({ stored: readStore(repoStore()), agent: active.agent, agentRepo });
+  const stored = getShownRepo({ stored: readStore(repoStore()), agent: active.agent, agentRepo, isFollowing: readSettings().githubFollow });
   return { repos, active, agentRepo, stored, shown: toShownRepo({ repos, repo: stored?.repo ?? (isDemo() ? repos[0].repo : null) }) };
 });
 
@@ -249,7 +250,7 @@ export const refreshGithub = () => {
   if (repo && !isDemo()) forgetFresh({ repo });
 };
 
-// Shows another repo until another agent is active; the active agent's own is no pick.
+// Shows another repo until another agent is active, or for good when the tab does not follow it; the active agent's own is no pick.
 /** @param {string} repo */
 export const pickGithubRepo = (repo) => {
   const { active, agentRepo } = readRepos();

@@ -49,11 +49,13 @@ export const getGithubRepos = ({ spaces, folders = [], places }) => {
 export const findRepo = ({ repos, repo }) => repos.find((r) => r.repo.toLowerCase() === repo?.toLowerCase()) ?? null;
 
 // Which repo the panel shows: the active agent's. One picked by hand holds until another agent is
-// active; an agent with no GitHub repo (or not asked yet) leaves the last one. null: none so far.
-/** @param {{ stored: unknown, agent: string | null, agentRepo: string | null }} params @returns {ShownRepo | null} */
-export const getShownRepo = ({ stored, agent, agentRepo }) => {
+// active; an agent with no GitHub repo (or not asked yet) leaves the last one. Not following (Settings ›
+// GitHub), it stays until another is picked. null: none so far.
+/** @param {{ stored: unknown, agent: string | null, agentRepo: string | null, isFollowing: boolean }} params @returns {ShownRepo | null} */
+export const getShownRepo = ({ stored, agent, agentRepo, isFollowing }) => {
   const { repo, agent: before = null, isPick = false } = toRecord(stored);
   const last = typeof repo === "string" && repo ? repo : null;
+  if (last && !isFollowing) return { repo: last, agent: typeof before === "string" ? before : null, isPick: isPick === true };
   if (last && isPick === true && before === agent) return { repo: last, agent, isPick: true };
   const shown = agentRepo ?? last;
   return shown ? { repo: shown, agent, isPick: false } : null;

@@ -221,6 +221,19 @@ test("live: the panel follows the active agent's repo, at once, and keeps the la
   await look();
   assert.deepEqual(github.readGithub().repos.map((r) => [r.value, r.isActive]), [["o/api", true], ["o/shop", false]]);
 
+  // Follow the active agent off: the repo stays, a pick holds for good.
+  writeStore({ name: "settings", value: { githubFollow: false } });
+  await show("t1");
+  await look();
+  assert.equal(shown(), "o/api");
+  github.pickGithubRepo("o/shop");
+  await show("t3");
+  await look();
+  assert.equal(shown(), "o/shop");
+  writeStore({ name: "settings", value: { githubFollow: true } });
+  await look();
+  assert.equal(shown(), "o/api", "on again");
+
   // No Desk tab open: Herdr's active space stands in, and a pick ends with it.
   state.spaces = [["s1", "/code/shop"], ["s2", "/wt/shop-b"]].map(([id, folder], i) => ({ id, folder, branch: "main", tabs: [], active: i === 0 }));
   writeStore({ name: "active", value: null });

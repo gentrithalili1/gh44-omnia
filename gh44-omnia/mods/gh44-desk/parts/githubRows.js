@@ -35,6 +35,8 @@ const TIP_DELAY_MS = 500;
 const SKELETON = [0.8, 0.62, 0.74, 0.55, 0.68];
 const SKELETON_LINE = { height: 9, gap: 11, second: 0.45 };
 const SEPARATOR = "·";
+// So much more does a part give than the next one in line, that it is gone before that one is cut.
+const GIVE_WEIGHT = 1000;
 const NBSP = "\u00a0";
 
 /** @param {{ ui: Ui, tone: string | null, fallback: string }} params */
@@ -57,16 +59,20 @@ const titleText = ({ ui, pieces }) => {
 /** @param {{ ui: Ui, row: GithubRow, line: ReturnType<typeof getRowLine> }} params */
 const reasonLine = ({ ui, row, line }) => {
   const { tokens, c } = ui;
-  const { parts, shrinking, isAgent, isNew } = line;
+  const { parts, isAgent, isNew } = line;
   const pieces = parts.flatMap((part, i) => {
-    const hasDot = i > 0 && !isAgent;
-    const text = part.tone ? div().text_color(toneColor({ ui, tone: part.tone, fallback: c.textMuted })).child(part.text) : div().child(hasDot ? `${SEPARATOR}${NBSP}${part.text}` : part.text);
-    const el = i === shrinking ? text.min_w(0).truncate() : text.flex_none().whitespace_nowrap();
-    return hasDot && part.tone ? [div().flex_none().child(SEPARATOR), el] : [el];
+    const hasDot = i > 0 && !isAgent && !part.isJoined;
+    // The spaces are in the text, so a part that is gone leaves no gap. A giving part's dot is its own and stays.
+    const lead = hasDot ? `${NBSP}${SEPARATOR}${NBSP}` : part.isJoined ? NBSP : "";
+    const isLeadApart = hasDot && Boolean(part.tone || part.give);
+    const text = div().child(isLeadApart ? part.text : `${lead}${part.text}`);
+    if (part.tone) text.text_color(toneColor({ ui, tone: part.tone, fallback: c.textMuted }));
+    const el = part.give ? text.min_w(0).truncate().flex_shrink(GIVE_WEIGHT ** part.give) : text.flex_none().whitespace_nowrap();
+    return isLeadApart ? [div().flex_none().child(lead), el] : [el];
   });
   if (isAgent) pieces.unshift(glyph({ id: `gh-agent-${row.id}`, state: row.agent?.state ?? "idle", tokens, motion: ui.motion, size: tokens.size.iconSm }));
-  if (isNew) pieces.unshift(div().id(`gh-new-${row.id}`).flex_none().size(tokens.size.dotBadge).rounded(tokens.size.dotBadge / 2).bg(c.action).accessibility_label("New"));
-  return h_flex().flex_1().min_w(0).items_center().gap(isAgent ? tokens.space.s3 : tokens.space.s2).overflow_hidden()
+  if (isNew) pieces.unshift(div().id(`gh-new-${row.id}`).flex_none().size(tokens.size.dotBadge).rounded(tokens.size.dotBadge / 2).bg(c.action).mr(tokens.space.s2).accessibility_label("New"));
+  return h_flex().flex_1().min_w(0).items_center().gap(isAgent ? tokens.space.s3 : 0).overflow_hidden()
     .children(pieces);
 };
 
@@ -113,6 +119,13 @@ const actionButton = ({ gh, ui, row, isRowLit }) => {
   return isRowLit ? withTip({ id: `${id}-tip`, ui, text: tip, trigger: el }) : el;
 };
 
+// Its tip, built under the pointer only, is the whole second line: a narrow one may be cut.
+/** @param {{ ui: Ui, row: GithubRow, tip: string | null }} params */
+const statusIcon = ({ ui, row, tip }) => {
+  const el = icon({ name: row.icon, size: ui.tokens.size.iconLg, color: toneColor({ ui, tone: row.tone, fallback: ui.c.textSubtle }) }).mt(1);
+  return tip === null ? el : div().id(`gh-state-${row.id}`).flex_none().tooltip(tip).child(el);
+};
+
 /** @param {{ gh: GithubState | null, ui: Ui, row: GithubRow, words: string[], isAt: boolean, stop: string | null }} params stop: this row holds its group's Tab stop. */
 const prRow = ({ gh, ui, row, words, isAt, stop }) => {
   const { tokens, c } = ui;
@@ -120,11 +133,11 @@ const prRow = ({ gh, ui, row, words, isAt, stop }) => {
   const isRowLit = gh?.hoverRow === row.id || isAt;
   const line = getRowLine({ row, now: Date.now() });
   return div().id(id).relative().flex_none().w_full().mb(ROW_GAP).rounded(tokens.radius.md).bg(isRowLit ? c.hover : c.rowRest).cursor_pointer()
-    .role("button").accessibility_label(`#${row.number} ${row.title}. ${line.parts.map((p) => p.text).join(", ")}`)
+    .role("button").accessibility_label(`#${row.number} ${row.title}. ${line.text}`)
     .children(isAt && gh?.isKeyboard ? [ringLayer({ id: `${id}-ring`, ui, isOn: true, radius: tokens.radius.md })] : [])
     // On the content, not the row: ↵ on a focused element with a click presses it, and ↵ runs the action.
     .child((stop === null ? h_flex() : trackStop(h_flex(), { gh, name: stop })).items_start().gap(ICON_GAP).px(ROW_PAD.x).py(ROW_PAD.y)
-      .child(icon({ name: row.icon, size: tokens.size.iconLg, color: toneColor({ ui, tone: row.tone, fallback: c.textSubtle }) }).mt(1))
+      .child(statusIcon({ ui, row, tip: isRowLit ? line.text : null }))
       .child(v_flex().flex_1().min_w(0).gap(LINE_GAP)
         .child(h_flex().h(TITLE_H).items_center().gap(ICON_GAP).text_size(tokens.type.base).font_weight(500).text_color(c.text)
           .child(div().flex_1().min_w(0).child(titleText({ ui, pieces: getTitlePieces({ title: row.title, words }) })))

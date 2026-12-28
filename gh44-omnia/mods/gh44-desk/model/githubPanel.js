@@ -46,24 +46,42 @@ export const getShrinkingPart = (parts) => {
 const NEWS_WORDS = {
   asked: "asked you", askedAgain: "asked again", commented: "commented", replied: "replied", approved: "approved", changesRequested: "wants changes",
 };
+/** @param {LinePart[]} parts */
+const toLineText = (parts) => parts.map((p, i) => `${i === 0 ? "" : p.isJoined ? " " : " · "}${p.text}`).join("");
 const isMine = (/** @type {string} */ typeId) => typeId.startsWith("my");
+
+// What gives way first on a line that is too narrow; what says nothing never does.
+export const GIVE = { first: 3, next: 2, last: 1 };
+/** @typedef {import("./githubList.js").GithubPart & { give?: number, isJoined?: boolean }} LinePart isJoined: goes on from the part before, with no dot between. */
 
 // A row's second line. With news it says that, with its own time, beside the state of the PR (the toned
 // parts of its reason: conflicts, checks failing); on a PR an agent has, only until it is seen.
-// shrinking: the part that gives way when it is too narrow, never the state or the time.
-/** @param {{ row: GithubRow, now: number }} params @returns {{ parts: import("./githubList.js").GithubPart[], shrinking: number, isAgent: boolean, isNew: boolean }} */
+// What happened and when always stay whole: the person's name gives way first, then the state (the
+// row's icon still tells it), then a team's name. text: the whole line, for the tip and VoiceOver.
+/** @param {{ row: GithubRow, now: number }} params @returns {{ parts: LinePart[], text: string, isAgent: boolean, isNew: boolean }} */
 export const getRowLine = ({ row, now }) => {
   const { news, reason, typeId, action } = row;
   const isAgent = action.kind === "agent" && row.agent !== null;
-  if (!news || (isAgent && !news.isNew)) return { parts: reason, shrinking: getShrinkingPart(reason), isAgent, isNew: false };
+  if (!news || (isAgent && !news.isNew)) {
+    const shrinking = getShrinkingPart(reason);
+    return { parts: reason.map((p, i) => (i === shrinking ? { ...p, give: GIVE.first } : p)), text: toLineText(reason), isAgent, isNew: false };
+  }
   // The news is the state: said once, in its color.
   const isState = (typeId === "myApproved" && news.kind === "approved") || (typeId === "myChangesRequested" && news.kind === "changesRequested");
   const toned = isAgent ? [] : reason.filter((p) => p.tone !== null);
   const states = [...(isState ? [] : toned), ...(typeId === "myApproved" && row.pr.ci === "pending" ? [{ text: "checks running", tone: null }] : [])];
-  const said = { text: `${news.by} ${news.team ? `asked ${news.team}` : NEWS_WORDS[news.kind]}`, tone: isState ? toned[0]?.tone ?? null : null };
-  const parts = isMine(typeId) && !isState ? [...states, said] : [said, ...states];
+  const tone = isState ? toned[0]?.tone ?? null : null;
+  /** @type {LinePart[]} */
+  const said = [
+    { text: news.by, tone, give: GIVE.first },
+    { text: news.team ? "asked" : NEWS_WORDS[news.kind], tone, isJoined: true },
+    ...(news.team ? [{ text: news.team, tone, give: GIVE.last, isJoined: true }] : []),
+  ];
+  const giving = states.map((p) => ({ ...p, give: GIVE.next }));
+  const parts = isMine(typeId) && !isState ? [...giving, ...said] : [...said, ...giving];
   const age = getAge({ iso: news.at, now });
-  return { parts: [...parts, ...(age ? [{ text: age, tone: null }] : [])], shrinking: parts.indexOf(said), isAgent: false, isNew: news.isNew };
+  const line = [...parts, ...(age ? [{ text: age, tone: null }] : [])];
+  return { parts: line, text: toLineText(line), isAgent: false, isNew: news.isNew };
 };
 
 /** @typedef {{ title: string, text: string, command: string | null, action: "retry" | "clear" | null }} GithubMessage */

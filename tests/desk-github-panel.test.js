@@ -46,17 +46,22 @@ test("a row says its news with its own time, beside the PR's state; an agent's r
   const age = { text: "4d", tone: null };
   /** @param {Record<string, any>} rest @param {Record<string, any> | null} news */
   const line = (rest, news) => getRowLine({ now, row: /** @type {any} */ ({ typeId: "myConflicts", reason: [red, age], agent: null, action: { kind: "run" }, pr: { ci: "passing" }, news: news && { by: "ines-m", at: "2026-01-10T11:50:00Z", team: null, isNew: true, ...news }, ...rest }) });
-  const said = (/** @type {ReturnType<typeof getRowLine>} */ l) => l.parts.map((p) => p.text).join(" · ");
+  const said = (/** @type {ReturnType<typeof getRowLine>} */ l) => l.text;
+  /** What gives way, first to last. @param {ReturnType<typeof getRowLine>} l */
+  const giving = (l) => l.parts.filter((p) => p.give).sort((a, b) => Number(b.give) - Number(a.give)).map((p) => p.text);
   assert.equal(said(line({}, null)), "Conflicts · 4d");
   const mine = line({}, { kind: "commented" });
   assert.equal(said(mine), "Conflicts · ines-m commented · 10m");
-  assert.equal(mine.shrinking, 1, "the state stays whole");
+  assert.deepEqual(giving(mine), ["ines-m", "Conflicts"], "never what happened or when");
+  assert.deepEqual(giving(line({}, null)), ["Conflicts"]);
   assert.equal(mine.isNew, true);
   const others = { typeId: "othersPullRequest", reason: [{ text: "ines-m", tone: null }, { text: "checks failing", tone: "blockedText" }, age] };
   assert.equal(said(line(others, { kind: "askedAgain" })), "ines-m asked again · checks failing · 10m");
   assert.equal(said(line(others, { kind: "asked", team: "web" })), "ines-m asked web · checks failing · 10m");
+  assert.deepEqual(giving(line(others, { kind: "asked", team: "web" })), ["ines-m", "checks failing", "web"]);
   const refused = line({ typeId: "myChangesRequested", reason: [{ text: "Changes requested", tone: "blockedText" }, age] }, { kind: "changesRequested" });
-  assert.deepEqual(refused.parts[0], { text: "ines-m wants changes", tone: "blockedText" });
+  assert.equal(said(refused), "ines-m wants changes · 10m");
+  assert.deepEqual(refused.parts.slice(0, 2).map((p) => p.tone), ["blockedText", "blockedText"], "in the state's color");
   assert.equal(said(line({ typeId: "myApproved", reason: [{ text: "Approved", tone: "done" }, { text: "checks running", tone: null }, age], pr: { ci: "pending" } }, { kind: "approved" })), "ines-m approved · checks running · 10m");
   const onIt = { agent: { state: "working" }, action: { kind: "agent" }, reason: [{ text: "fixer", tone: null }, { text: "working 5m", tone: "working" }] };
   assert.equal(said(line(onIt, { kind: "commented", isNew: false })), "fixer · working 5m");

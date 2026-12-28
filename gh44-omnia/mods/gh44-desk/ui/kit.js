@@ -319,3 +319,23 @@ export const islandHead = ({ id, ui, children }) => h_flex().id(id).flex_none().
 // A thin upright line between groups of buttons in a row (the tab row's, before Settings).
 /** @param {{ ui: Ui }} params */
 export const vline = ({ ui }) => div().flex_none().w(1).h(ui.tokens.size.iconLg).mx(ui.tokens.space.s2).bg(ui.c.border);
+
+// The marks of a picked row: a radio when one of a list is picked, a checkbox when several can be. The
+// row around it takes the click and has the role. isFocused: the keyboard is on it.
+const MARK = { size: 14, radius: 3, line: 1.5, check: 10, dot: 6 };
+
+/** @typedef {{ ui: Ui, isOn: boolean, isFocused?: boolean }} MarkParams */
+
+/** @param {MarkParams & { radius: number, child: () => any }} params */
+const mark = ({ ui, isOn, isFocused = false, radius, child }) => {
+  const { c } = ui;
+  return div().flex_none().size(MARK.size).flex().items_center().justify_center().rounded(radius)
+    .border(MARK.line).border_color(isFocused ? c.focus : isOn ? c.actionSolid : c.textSubtle)
+    .when(isOn, (el) => el.bg(c.actionSolid).child(child()));
+};
+
+/** @param {MarkParams} params */
+export const checkboxMark = (params) => mark({ ...params, radius: MARK.radius, child: () => icon({ name: "check", size: MARK.check, color: params.ui.c.onSolid }) });
+
+/** @param {MarkParams} params */
+export const radioMark = (params) => mark({ ...params, radius: MARK.size / 2, child: () => div().size(MARK.dot).rounded(MARK.dot / 2).bg(params.ui.c.onSolid) });

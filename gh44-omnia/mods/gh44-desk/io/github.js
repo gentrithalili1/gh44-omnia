@@ -5,6 +5,7 @@
 // Read (in render; cheap, kept for the run):
 //   readGithub()                the panel: GithubView below
 //   readGithubDetails(id)       one PR's dialog: { row, repo, typeLabel, status, agent, choice, options } | null (id: a row's id)
+//   readGithubMenu(id)          a row's ▾ menu, while it is open: { sections: [{ id, title, items: [{ id, label, icon, tip, isDisabled }] }] } | null
 //   readGithubTypes()           Settings: each PR type with its choice and the picker's options
 //   readGithubSkillsStatus()    the skills of those options: "loading" | "ready" | "error"; retryGithubSkills() reads them again
 //   readNeedsCount()            the number on the icon (the watch writes it to panelCounts.github)
@@ -14,6 +15,7 @@
 //   pickGithubScope(scope)  pickGithubFilter({ field, value })  clearGithubFilter(field)  clearGithubFilters()
 //   saveGithubSet(name)  useGithubSet(id)  removeGithubSet(id)  renameGithubSet({ id, name })  updateGithubSet(id)
 //   setGithubChoice({ typeId, choice })  requestGithubSkills()
+//   runGithubMenuItem({ id, item, cx })  an item of a row's ▾ menu
 //   runGithubAction({ id, cx })  openGithubUrl({ url, cx })
 //   markGithubSeen(id)          its news is seen; the three ways to open a PR call it (these two and openGithubDetails)
 import { shared, spaces } from "herdr";
@@ -28,6 +30,7 @@ import { getGithubGroups, getGithubRow, makePrAgentFinder } from "../model/githu
 import { GITHUB_TYPES, getChoiceOptions, getTypeChoice, isReviewType, setTypeChoice } from "../model/githubTypes.js";
 import { getAgentDetails, getStatusDetails } from "../model/githubDetails.js";
 import { getRepoOptions, getShownRepo, toShownRepo } from "../model/githubRepos.js";
+import { getGithubMenu, getMenuSkill } from "../model/githubMenu.js";
 import { moveSets, toSetsKey } from "../model/githubSets.js";
 import { getSeen, markSeen } from "../model/githubNews.js";
 import { withDetails } from "../model/githubQuery.js";
@@ -40,6 +43,7 @@ import {
 } from "./githubLoad.js";
 import { readSettings } from "./settings.js";
 import { getAvatar } from "./githubAvatars.js";
+import { openGithubDetails } from "./githubDetailsDialog.js";
 import { isStarting, startPrAgent } from "./githubRun.js";
 import { readOpenPanelTab } from "./panel.js";
 import { readStore, writeStore } from "./shared.js";
@@ -386,22 +390,32 @@ export const openGithubUrl = ({ url, cx }) => {
   else cx.open_url(url);
 };
 
+/** @param {{ row: GithubRow, skill: string, cx: any }} params */
+const startSkill = ({ row, skill, cx }) => {
+  const { repos, active } = readRepos();
+  startPrAgent({ pr: row.pr, skill, isReview: isReviewType(row.typeId), repos, activeSpace: active.space, cx });
+};
+/** @param {import("../model/githubList.js").GithubAgent | null} agent */
+const goToAgent = (agent) => {
+  if (agent && putOnStage({ id: agent.id }).status === "unknown") showToast({ text: `${agent.name} is gone` });
+};
+
 // A row's button, and the details dialog's: go to the agent, run the type's skill, or open the page.
 /** @param {{ id: string, cx: any }} params */
 export const runGithubAction = ({ id, cx }) => {
   const found = findRow(id);
   if (!found) return;
-  const { action, agent, pr } = found.row;
+  const { action, agent } = found.row;
   if (action.kind !== "starting") markGithubSeen(id);
   switch (action.kind) {
     case "agent":
-      if (agent && putOnStage({ id: agent.id }).status === "unknown") showToast({ text: `${agent.name} is gone` });
+      goToAgent(agent);
       return;
     case "open":
       openGithubUrl({ url: action.url, cx });
       return;
     case "run":
-      if (action.skill) startPrAgent({ pr, skill: action.skill, isReview: isReviewType(found.row.typeId), repos: readRepos().repos, activeSpace: readRepos().active.space, cx });
+      if (action.skill) startSkill({ row: found.row, skill: action.skill, cx });
       return;
     case "starting":
       return;
@@ -410,6 +424,60 @@ export const runGithubAction = ({ id, cx }) => {
       const unknownKind = action.kind;
       throw new Error(`unknown PR action: ${unknownKind}`);
     }
+  }
+};
+
+// A row's ▾ menu, built when it is open: its skills are many. null: the PR is gone.
+/** @param {string} id @returns {{ sections: import("../model/githubMenu.js").GithubMenuSection[] } | null} */
+export const readGithubMenu = (id) => {
+  const found = findRow(id);
+  if (!found) return null;
+  const { row, repo } = found;
+  return { sections: getGithubMenu({
+    row, choice: getTypeChoice({ saved: readStore(choicesStore()), typeId: row.typeId }), skills: repo.machine ? null : readSkillList(repo), isStarting: isStarting(row.pr.url),
+  }) };
+};
+
+// A picked item of it. A skill starts by the rules of the row's button.
+/** @param {{ id: string, item: string, cx: any }} params */
+export const runGithubMenuItem = ({ id, item, cx }) => {
+  const row = findRow(id)?.row;
+  if (!row) return;
+  const { pr, agent } = row;
+  const skill = getMenuSkill(item);
+  if (skill) {
+    if (isStarting(pr.url)) return;
+    markGithubSeen(id);
+    startSkill({ row, skill, cx });
+    return;
+  }
+  /** @param {string} text */
+  const copy = (text) => {
+    cx.write_to_clipboard(text);
+    showToast({ text: `Copied ${text}` });
+  };
+  switch (/** @type {import("../model/githubMenu.js").GithubMenuActId} */ (item)) {
+    case "agent":
+      markGithubSeen(id);
+      goToAgent(agent);
+      return;
+    case "open":
+      openGithubUrl({ url: pr.url, cx });
+      return;
+    case "copyId":
+      copy(`#${pr.number}`);
+      return;
+    case "copyLink":
+      copy(pr.url);
+      return;
+    case "copyBranch":
+      copy(pr.branch);
+      return;
+    case "details":
+      openGithubDetails({ pr });
+      return;
+    default:
+      throw new Error(`unknown PR menu item: ${item}`);
   }
 };
 

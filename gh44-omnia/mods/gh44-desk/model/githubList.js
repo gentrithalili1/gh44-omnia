@@ -6,7 +6,7 @@ import { getMyReviewState, getReplies, getUnresolvedThreads } from "../lib/omnia
 import { DAY_MS, HOUR_MS, MINUTE_MS } from "../lib/omnia/time.js";
 import { plural } from "../lib/omnia/guards.js";
 import { getPrNews } from "./githubNews.js";
-import { OPEN_CHOICE, OPEN_LABEL, getChoiceLabel, getGithubType, getGithubTypeId, getGithubTypeRank, getTypeChoice } from "./githubTypes.js";
+import { OPEN_CHOICE, OPEN_LABEL, getGithubType, getGithubTypeId, getGithubTypeRank, getTypeChoice } from "./githubTypes.js";
 
 /** @typedef {import("./githubTypes.js").GithubPr} GithubPr */
 /** @typedef {import("./githubTypes.js").GithubTypeId} GithubTypeId */
@@ -152,7 +152,7 @@ const getAction = ({ pr, choice, agent, skills, isStarting, openUrl }) => {
   if (choice === OPEN_CHOICE) return { kind: "open", label: "Open", tip: OPEN_LABEL, skill: null, url: openUrl };
   if (skills && !skills.includes(choice)) return { kind: "open", label: "Open", tip: `${OPEN_LABEL} (/${choice} is not installed)`, skill: null, url: openUrl };
   if (isStarting) return { kind: "starting", label: "Starting", tip: `Starting /${choice} on #${pr.number}`, skill: choice, url: pr.url };
-  return { kind: "run", label: getChoiceLabel(choice), tip: `Run /${choice} on #${pr.number}`, skill: choice, url: pr.url };
+  return { kind: "run", label: choice, tip: `Run /${choice} on #${pr.number}`, skill: choice, url: pr.url };
 };
 
 /**

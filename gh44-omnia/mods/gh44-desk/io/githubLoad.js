@@ -47,7 +47,8 @@ const places = {};
 const repoMeta = new Map();
 /** @type {Map<string, { value: string, label: string, isMine: boolean }[]>} */
 const orgTeams = new Map();
-/** @type {Map<string, { skills: { name: string, description: string }[], at: number }>} */
+// skills null: read, and it failed.
+/** @type {Map<string, { skills: { name: string, description: string }[] | null, at: number }>} */
 const skillLists = new Map();
 /** @type {string | null} */
 let login = null;
@@ -236,10 +237,14 @@ const ensureSkills = ({ cx, repo }) => {
   ensureOnce({
     cx, key: `skills|${folder}`,
     load: async () => {
-      const r = await exec("sh", ["-c", LIST_SKILLS, folder], { timeout: SKILLS_TIMEOUT_MS });
-      const old = skillLists.get(folder)?.skills;
-      if (r.code === 0) skillLists.set(folder, { skills: readSkills(r.stdout), at: Date.now() });
-      else if (old) skillLists.set(folder, { skills: old, at: Date.now() });
+      // A failed read keeps the last list and waits as long as a good one.
+      let skills = skillLists.get(folder)?.skills ?? null;
+      try {
+        const r = await exec("sh", ["-c", LIST_SKILLS, folder], { timeout: SKILLS_TIMEOUT_MS });
+        if (r.code === 0) skills = readSkills(r.stdout);
+      } finally {
+        skillLists.set(folder, { skills, at: Date.now() });
+      }
     },
   });
 };
@@ -314,6 +319,8 @@ export const startGithubLoads = ({ cx, readWanted, onLook }) => {
     if (!wanted.isTextInQuery || Date.now() - typedAt > TYPING_MS) ensurePrs({ cx, key: wanted.key, query: wanted.query, hasComments: false, maxAge });
     ensureRepoMeta({ cx, repo: name });
   };
+  // The last owner's loads ended with its copy, and may not have said so.
+  inflight.clear();
   owner = cx;
   cx.spawn(async (/** @type {any} */ cx) => {
     for (;;) {

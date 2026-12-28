@@ -33,6 +33,12 @@ export const readGithubScene = () => (scene && isDemo() ? scene : null);
 /** @param {Partial<GithubView>} patch @returns {(view: GithubView) => GithubView} */
 const withPatch = (patch) => (view) => ({ ...view, groups: [], ...patch });
 
+// The filters' options not all there: of each list only what is picked.
+/** @param {import("../model/githubMenus.js").OptionsStatus} optionsStatus @returns {(view: GithubView) => GithubView} */
+const withOptions = (optionsStatus) => (view) => ({
+  ...view, filterDefs: view.filterDefs.map((def) => (def.isMulti ? { ...def, optionsStatus, options: def.options.filter((o) => view.filters[def.field].includes(o.value)) } : def)),
+});
+
 // The demo's PRs again and again, every third with a title too long for its row.
 /** @param {GithubView} view @returns {GithubView} */
 const withManyRows = (view) => {
@@ -71,6 +77,9 @@ export const getGithubScenes = (base) => {
     "github-scope": open({ menu: "scope", stores: { ...team, githubSetsDemo: { github: [...DEMO_SAVED_SETS.github, TEXT_SET] } } }),
     "github-repo": open({ menu: "repo" }),
     "github-chip": open({ menu: "chip", field: "checks", stores: filtered({ checks: "passing", authors: ["mara-k", "theo-r"] }) }),
+    "github-labels": open({ menu: "chip", field: "labels", stores: team }),
+    "github-options-loading": open({ menu: "chip", field: "teams", stores: team, change: withOptions("loading") }),
+    "github-options-failed": open({ menu: "filters", field: "teams", stores: team, change: withOptions("error") }),
     "github-search": open({ stores: { githubText: { repo: STOREFRONT, text: "checkout the" } } }),
     "github-nomatch": open({ stores: { githubText: { repo: STOREFRONT, text: "nothing like this" } } }),
     "github-empty": open({ change: withPatch({ status: "empty" }) }),

@@ -2,9 +2,8 @@
 // accordion and a chip's own options. All are New work's select menu (parts/newWorkSelect.js) in a
 // Popup under what opened them; one is open at a time and holds the keyboard until it closes.
 import { Popup } from "gpui-base";
-import { FILTER_ACTIONS, getChosenValue, getFilterMenu, getFilterOptions, getFirstIndex, getRepoGroups, getScopeGroups, getScopeValue, hasOptionSearch, readScopeValue } from "../model/githubMenus.js";
-import { countPicked } from "../model/githubFilters.js";
-import { clearGithubFilters, pickGithubFilter, pickGithubRepo, pickGithubScope, readGithub, removeGithubSet, renameGithubSet, saveGithubSet, updateGithubSet, useGithubSet } from "../io/github.js";
+import { FILTER_ACTIONS, getChosenValue, getFilterMenu, getFilterOptions, getFirstIndex, getRepoGroups, getScopeGroups, getPickStrip, getScopeValue, hasOptionSearch, readScopeValue, stepFoot } from "../model/githubMenus.js";
+import { clearGithubFilter, clearGithubFilters, pickGithubFilter, pickGithubRepo, pickGithubScope, readGithub, refreshGithub, removeGithubSet, renameGithubSet, saveGithubSet, updateGithubSet, useGithubSet } from "../io/github.js";
 import { chipStop } from "../model/githubFocus.js";
 import { focusStop } from "./githubFocus.js";
 import { accordionMenu, getMenuChild, getMenuItems, selectMenu } from "./newWorkSelect.js";
@@ -14,8 +13,8 @@ import { accordionMenu, getMenuChild, getMenuItems, selectMenu } from "./newWork
 /** @typedef {import("../model/githubFilters.js").GithubField} GithubField */
 /** @typedef {import("./github.js").GithubState} GithubState */
 // field: a chip's filter, or the open section of Filters. index: the highlight. pinned: the filters as it
-// opened, whose picks go first. renaming: the saved set whose name is edited in its row.
-/** @typedef {{ kind: "repo" | "scope" | "filters" | "chip", field: GithubField | null, index: number, isNaming: boolean, pinned: GithubView["filters"], renaming: { value: string, error: string | null } | null }} GithubMenu */
+// opened, whose picks go first. foot: the button under the list the keyboard is on. renaming: the saved set whose name is edited in its row.
+/** @typedef {{ kind: "repo" | "scope" | "filters" | "chip", field: GithubField | null, index: number, isNaming: boolean, pinned: GithubView["filters"], foot: import("../model/githubMenus.js").MenuFoot | null, renaming: { value: string, error: string | null } | null }} GithubMenu */
 
 const MENU_W = { repo: 240, scope: 228, filters: 260, chip: 240 };
 // A press outside an open menu closes it; its click on the same button must not reopen it.
@@ -43,7 +42,7 @@ const readList = ({ gh, view, menu }) => {
       const def = findDef({ view, field: menu.field });
       if (!def) return { groups: [], value: null, hasSearch: false };
       return {
-        groups: [{ title: def.title, options: getFilterOptions({ def, filters: view.filters, pinned: menu.pinned, query: gh.menuSearch.value() }) }],
+        groups: [{ title: "", options: getFilterOptions({ def, filters: view.filters, pinned: menu.pinned, query: gh.menuSearch.value() }) }],
         value: getChosenValue({ def, filters: view.filters }), hasSearch: hasOptionSearch(def),
       };
     }
@@ -64,7 +63,9 @@ const getChangedSet = ({ gh, view }) => (view.activeSet || gh.usedSet?.repo !== 
 export const closeGithubMenu = ({ gh, cx }) => {
   const { menu } = gh;
   gh.menu = null;
-  if (menu) focusStop({ gh, name: menu.kind === "chip" ? chipStop(menu.field ?? "") : menu.kind });
+  // A chip with nothing picked goes with its menu.
+  if (menu?.kind === "chip") focusStop({ gh, name: readGithub().chips.some((c) => c.field === menu.field) ? chipStop(menu.field ?? "") : "filters" });
+  else if (menu) focusStop({ gh, name: menu.kind });
   cx.notify();
 };
 
@@ -80,7 +81,7 @@ const handleMouseDownOut = ({ gh, menu, cx }) => {
 /** @param {{ gh: GithubState, kind: GithubMenu["kind"], field?: GithubField | null }} params @returns {GithubMenu} */
 export const makeGithubMenu = ({ gh, kind, field = null }) => {
   /** @type {GithubMenu} */
-  const menu = { kind, field, index: 0, isNaming: false, pinned: readGithub().filters, renaming: null };
+  const menu = { kind, field, index: 0, isNaming: false, pinned: readGithub().filters, foot: null, renaming: null };
   gh.menuSearch.set_value("");
   if (kind === "filters") return menu;
   const { groups, value } = readList({ gh, view: readGithub(), menu });
@@ -100,10 +101,53 @@ export const toggleGithubMenu = ({ gh, kind, field = null, cx }) => {
     return;
   }
   gh.menu = makeGithubMenu({ gh, kind, field });
-  const def = kind === "chip" ? findDef({ view: readGithub(), field }) : null;
+  focusMenuList({ gh, menu: gh.menu });
+  cx.notify();
+};
+
+// The keyboard on the menu's list: in its search, when it has one.
+/** @param {{ gh: GithubState, menu: GithubMenu }} params */
+const focusMenuList = ({ gh, menu }) => {
+  const def = menu.kind === "chip" || menu.kind === "filters" ? findDef({ view: readGithub(), field: menu.field }) : null;
+  menu.foot = null;
   if (def && hasOptionSearch(def)) gh.menuSearch.focus();
   else gh.menuHandle.focus();
+};
+
+// Tab from the list to the buttons under it and ⇧Tab back. false: past the menu's end.
+/** @param {{ gh: GithubState, step: 1 | -1, cx: any }} params */
+export const stepMenuFoot = ({ gh, step, cx }) => {
+  const { menu } = gh;
+  if (!menu) return false;
+  const view = readGithub();
+  const def = menu.kind === "chip" || menu.kind === "filters" ? findDef({ view, field: menu.field }) : null;
+  const strip = def ? getPickStrip({ def, filters: view.filters }) : null;
+  const foot = strip ? stepFoot({ feet: strip.feet, foot: menu.foot, step }) : undefined;
+  if (foot === undefined) return false;
+  if (foot === null) focusMenuList({ gh, menu });
+  else {
+    menu.foot = foot;
+    gh.menuHandle.focus();
+  }
   cx.notify();
+  return true;
+};
+
+// The strip under a list of several, with what its buttons do; the menu stays open.
+/** @param {{ gh: GithubState, view: GithubView, menu: GithubMenu }} params @returns {import("./newWorkSelect.js").PickStrip | null} */
+const readStrip = ({ gh, view, menu }) => {
+  const def = findDef({ view, field: menu.field });
+  const strip = def ? getPickStrip({ def, filters: view.filters }) : null;
+  if (!def || !strip) return null;
+  return {
+    count: strip.count, note: strip.note, foot: menu.foot,
+    onFoot: (foot, cx) => {
+      if (foot === "clear") clearGithubFilter(def.field);
+      else refreshGithub();
+      focusMenuList({ gh, menu });
+      cx.notify();
+    },
+  };
 };
 
 // The menu's search changed: the highlight goes to the first match.
@@ -111,6 +155,7 @@ export const toggleGithubMenu = ({ gh, kind, field = null, cx }) => {
 export const handleMenuSearch = ({ gh, cx }) => {
   const { menu } = gh;
   if (!menu) return;
+  menu.foot = null;
   menu.index = menu.kind === "filters" ? getFirstIndex({ items: readFilterMenu({ gh, view: readGithub(), menu }).items, open: menu.field }) : 0;
   gh.menuScroll.scroll_to_item(0);
   cx.notify();
@@ -140,10 +185,10 @@ const handlePick = ({ gh, menu, value, cx }) => {
       const { field } = menu;
       if (!field) return;
       pickGithubFilter({ field, value });
-      const view = readGithub();
-      // A list stays open for the next pick, until its last pick, and its chip with it, is gone.
-      if (!findDef({ view, field })?.isMulti || countPicked({ filters: view.filters, field }) === 0) closeGithubMenu({ gh, cx });
-      else cx.notify();
+      menu.foot = null;
+      // A list stays open for the next pick.
+      if (findDef({ view: readGithub(), field })?.isMulti) cx.notify();
+      else closeGithubMenu({ gh, cx });
       return;
     }
     default:
@@ -177,13 +222,12 @@ const handleFilterItem = ({ gh, menu, item, cx }) => {
       const items = readItems(isOpening ? field : null);
       menu.index = isOpening ? getFirstIndex({ items, open: field }) : items.findIndex((i) => i.kind === "section" && i.key === field);
       gh.menuScroll.scroll_to_item(0);
-      const def = findDef({ view: readGithub(), field });
-      if (isOpening && def && hasOptionSearch(def)) gh.menuSearch.focus();
-      else gh.menuHandle.focus();
+      focusMenuList({ gh, menu });
       break;
     }
     case "option":
       pickGithubFilter({ field: /** @type {GithubField} */ (item.key), value: item.value });
+      menu.foot = null;
       menu.index = Math.max(0, readItems(menu.field).findIndex((i) => i.kind === "option" && i.value === item.value));
       break;
     case "action":
@@ -248,14 +292,16 @@ const handleRenameEnd = ({ gh, menu, isSaving, cx }) => {
 /** @param {{ gh: GithubState, ui: Ui, view: GithubView, menu: GithubMenu }} params */
 const filtersMenu = ({ gh, ui, view, menu }) => {
   const { sections, actions, items } = readFilterMenu({ gh, view, menu });
+  const strip = readStrip({ gh, view, menu });
   const index = Math.min(menu.index, items.length - 1);
   const title = findDef({ view, field: menu.field })?.title.toLowerCase() ?? "";
   return accordionMenu({
-    id: "gh-menu-filters", ui, sections, actions, items, index, note: "No filters on", emptyText: NO_MATCH,
+    id: "gh-menu-filters", ui, sections, actions, items, index, note: "No filters on", emptyText: NO_MATCH, strip,
     search: gh.menuSearch, searchPlaceholder: `Search ${title}`, naming: menu.isNaming ? { input: gh.name, placeholder: SET_NAME } : null,
     focus: gh.menuHandle, scroll: gh.menuScroll, width: MENU_W.filters,
     onMove: (step, cx) => {
       if (menu.isNaming) return;
+      if (menu.foot) focusMenuList({ gh, menu });
       menu.index = (index + step + items.length) % items.length;
       const item = items[menu.index];
       const options = sections.find((s) => s.isOpen)?.options ?? [];
@@ -263,8 +309,14 @@ const filtersMenu = ({ gh, ui, view, menu }) => {
       cx.notify();
     },
     onPick: (item, cx) => handleFilterItem({ gh, menu, item, cx }),
-    onEnter: (cx) => (menu.isNaming ? handleSave({ gh, menu, cx }) : handleFilterItem({ gh, menu, item: items[index], cx })),
-    onTab: (cx) => (menu.isNaming ? undefined : closeGithubMenu({ gh, cx })),
+    onEnter: (cx) => {
+      if (menu.isNaming) handleSave({ gh, menu, cx });
+      else if (menu.foot) strip?.onFoot(menu.foot, cx);
+      else handleFilterItem({ gh, menu, item: items[index], cx });
+    },
+    onTab: (cx) => {
+      if (!menu.isNaming && !stepMenuFoot({ gh, step: 1, cx })) closeGithubMenu({ gh, cx });
+    },
     onClose: (cx) => {
       if (!menu.isNaming) {
         closeGithubMenu({ gh, cx });
@@ -287,8 +339,10 @@ const listMenu = ({ gh, ui, view, menu }) => {
     id: `gh-menu-${menu.kind}`, ui, groups: count > 0 ? groups : [], value, index: menu.index, hasIconColumn: menu.kind === "repo",
     search: hasSearch ? gh.menuSearch : null, searchPlaceholder: `Search ${findDef({ view, field: menu.field })?.title.toLowerCase() ?? ""}`,
     emptyText: NO_MATCH, focus: gh.menuHandle, scroll: gh.menuScroll, width: MENU_W[menu.kind],
+    strip: menu.kind === "chip" ? readStrip({ gh, view, menu }) : null,
     rename: menu.renaming ? { ...menu.renaming, input: gh.name } : null,
     onMove: (step, cx) => {
+      if (menu.foot) focusMenuList({ gh, menu });
       if (count === 0 || menu.renaming) return;
       menu.index = (Math.min(menu.index, count - 1) + step + count) % count;
       gh.menuScroll.scroll_to_item(Math.max(0, getMenuChild({ groups, n: menu.index })));
@@ -300,7 +354,9 @@ const listMenu = ({ gh, ui, view, menu }) => {
       else handlePick({ gh, menu, value: picked, cx });
     },
     // Tab leaves a filter's options as they are; elsewhere it picks, as in New work.
-    onTab: menu.kind === "chip" ? (_value, cx) => closeGithubMenu({ gh, cx }) : null,
+    onTab: menu.kind === "chip" ? (_value, cx) => {
+      if (!stepMenuFoot({ gh, step: 1, cx })) closeGithubMenu({ gh, cx });
+    } : null,
     onClose: (cx) => (menu.renaming ? handleRenameEnd({ gh, menu, isSaving: false, cx }) : closeGithubMenu({ gh, cx })),
     onRename: (picked, cx) => handleRename({ gh, menu, value: picked, cx }),
     onMouseDownOut: (cx) => handleMouseDownOut({ gh, menu, cx }),

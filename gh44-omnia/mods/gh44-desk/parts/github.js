@@ -6,6 +6,7 @@ import { div } from "gpui-kit";
 import { v_flex, InputState, ScrollHandle } from "gpui-base";
 import { checking, settings } from "herdr";
 import { SEARCH_STOP, getFocusOrder, getStopAt, getStopName, stepFocus } from "../model/githubFocus.js";
+import { getShownChips } from "../model/githubMenus.js";
 import { getGithubStops, stepGithubStop } from "../model/githubPanel.js";
 import { openGithubUrl, readGithub, refreshGithub, runGithubAction, setGithubText, toggleGithubGroup } from "../io/github.js";
 import { openGithubDetails } from "../io/githubDetailsDialog.js";
@@ -16,7 +17,7 @@ import { panelClose } from "./panelClose.js";
 import { MENU_KEYS } from "./newWorkSelect.js";
 import { SEARCH_KEYS, githubBar } from "./githubBar.js";
 import { asStop, focusStop, getFocusedStop, hasRing, makeFocusHandles } from "./githubFocus.js";
-import { closeGithubMenu, handleMenuSearch, isGithubMenuOpen, makeGithubMenu, toggleGithubMenu, withGithubMenu } from "./githubMenus.js";
+import { closeGithubMenu, handleMenuSearch, isGithubMenuOpen, makeGithubMenu, stepMenuFoot, toggleGithubMenu, withGithubMenu } from "./githubMenus.js";
 import { countGithubNotes, githubList } from "./githubRows.js";
 import { readGithubScene } from "./githubScenes.js";
 
@@ -139,6 +140,8 @@ const handleToList = ({ gh, cx }) => {
 /** @param {{ gh: GithubState | null, step: 1 | -1, isSearch?: boolean, cx: any }} params */
 const handleStep = ({ gh, step, isSearch = false, cx }) => {
   if (!gh) return;
+  // ⇧Tab from a button under a menu's list.
+  if (stepMenuFoot({ gh, step, cx })) return;
   if (gh.menu) closeGithubMenu({ gh, cx });
   const stops = getGithubStops(readView().groups);
   const lit = stops.find((s) => s.key === gh.at);
@@ -275,9 +278,10 @@ const head = ({ gh, ui, view, name }) => {
 /** @param {{ view: any, ui: Ui, tab: import("../model/panelTabs.js").PanelTab }} params */
 export const render = ({ view: copy, ui, tab }) => {
   const gh = stateOf(copy);
-  const view = readView();
-  const stops = getGithubStops(view.groups);
+  const read = readView();
+  const stops = getGithubStops(read.groups);
   const scene = readGithubScene();
+  const view = { ...read, chips: getShownChips({ chips: read.chips, defs: read.filterDefs, open: gh?.menu?.kind === "chip" ? gh.menu.field : null }) };
   if (gh) {
     if (scene && scene.at !== gh.scene) {
       gh.scene = scene.at;

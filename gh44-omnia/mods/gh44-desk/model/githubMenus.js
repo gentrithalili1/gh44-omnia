@@ -27,7 +27,7 @@ export const getScopeGroups = ({ scopes, sets }) => [
   ...(sets.length > 0 ? [{ title: "Saved", options: sets.map((s) => ({ value: `${SET_PREFIX}${s.id}`, label: s.name, icon: "star", isRemovable: true, isRenamable: true })) }] : []),
 ];
 
-// The scope menu's checked option: the saved set in use, else the scope.
+// The scope menu's chosen option: the saved set in use, else the scope.
 /** @param {Pick<GithubView, "scope" | "activeSet">} view */
 export const getScopeValue = ({ scope, activeSet }) => (activeSet ? `${SET_PREFIX}${activeSet.id}` : `${SCOPE_PREFIX}${scope}`);
 
@@ -52,7 +52,40 @@ export const getFilterOptions = ({ def, filters, pinned, query }) => {
   }));
 };
 
-// A choice's picked value, for its check; a list marks its own.
+/** @typedef {"loading" | "ready" | "error"} OptionsStatus */
+/** @typedef {"retry" | "clear"} MenuFoot */
+// What stands under a list where several can be picked: how many are, whether all its options are
+// there, and the buttons Tab goes to after the list. Null for a choice of one.
+/** @param {{ def: GithubFilterDef & { optionsStatus?: OptionsStatus }, filters: GithubFilters }} params @returns {{ count: number, note: { text: string, isError: boolean } | null, feet: MenuFoot[] } | null} */
+export const getPickStrip = ({ def, filters }) => {
+  if (!def.isMulti) return null;
+  const count = countPicked({ filters, field: def.field });
+  const isError = def.optionsStatus === "error";
+  return {
+    count, feet: [...(isError ? [/** @type {const} */ ("retry")] : []), ...(count > 0 ? [/** @type {const} */ ("clear")] : [])],
+    note: isError ? { text: `Couldn't load all ${def.field}`, isError } : def.optionsStatus === "loading" ? { text: `Loading ${def.field}…`, isError } : null,
+  };
+};
+
+// Where Tab goes from the list (foot null) or a button under it; undefined past either end.
+/** @param {{ feet: MenuFoot[], foot: MenuFoot | null, step: 1 | -1 }} params @returns {MenuFoot | null | undefined} */
+export const stepFoot = ({ feet, foot, step }) => {
+  /** @type {(MenuFoot | null)[]} */
+  const order = [null, ...feet];
+  return order[order.indexOf(foot) + step];
+};
+
+// The chips to draw: a chip whose last pick went stays while its menu is open, or the menu would go with it.
+/** @template {{ field: string, title: string, text: string }} T @param {{ chips: T[], defs: { field: string, title: string }[], open: string | null }} params */
+export const getShownChips = ({ chips, defs, open }) => {
+  const def = defs.find((d) => d.field === open);
+  if (!def || chips.some((c) => c.field === open)) return chips;
+  const place = defs.indexOf(def);
+  const at = chips.filter((c) => defs.findIndex((d) => d.field === c.field) < place).length;
+  return /** @type {T[]} */ ([...chips.slice(0, at), { field: def.field, title: def.title, text: "Any" }, ...chips.slice(at)]);
+};
+
+// A choice's picked value, for its radio; a list marks its own.
 /** @param {{ def: GithubFilterDef, filters: GithubFilters }} params @returns {string | null} */
 export const getChosenValue = ({ def, filters }) => (def.isMulti ? null : String(filters[def.field]));
 

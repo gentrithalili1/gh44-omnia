@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { getGithubMessage, getGithubNotes, getGithubStops, getMoreText, getShrinkingPart, getTitlePieces, stepGithubStop } from "../gh44-omnia/mods/gh44-desk/model/githubPanel.js";
-import { getFilterMenu, getFilterOptions, getFirstIndex, getRepoGroups, getScopeGroups, getScopeValue, readScopeValue } from "../gh44-omnia/mods/gh44-desk/model/githubMenus.js";
+import { getFilterMenu, getFilterOptions, getFirstIndex, getRepoGroups, getPickStrip, getScopeGroups, getScopeValue, getShownChips, readScopeValue, stepFoot } from "../gh44-omnia/mods/gh44-desk/model/githubMenus.js";
 import { DESK_GITHUB_DEFAULTS, NO_ASSIGNEE } from "../gh44-omnia/mods/gh44-desk/model/githubFilters.js";
 
 const row = (/** @type {string} */ id) => /** @type {any} */ ({ id });
@@ -115,4 +115,28 @@ test("a list's picks as its menu opened go first, and a click moves no row", () 
   assert.equal(order(["d", "b"]), "bdac");
   assert.equal(order(["c"]), "bdac");
   assert.equal(getFilterOptions({ def, filters: at(["c"]), pinned: at(["d"]), query: "" })[3].isChecked, true);
+});
+
+test("under a list of several: the count, whether all options are there, and Tab's buttons", () => {
+  const filters = { ...DESK_GITHUB_DEFAULTS, authors: ["bo", "cy"] };
+  const [authors, , checks] = DEFS;
+  assert.equal(getPickStrip({ def: checks, filters }), null, "a choice of one");
+  assert.deepEqual(getPickStrip({ def: authors, filters }), { count: 2, feet: ["clear"], note: null });
+  assert.deepEqual(getPickStrip({ def: { ...authors, optionsStatus: "loading" }, filters: DESK_GITHUB_DEFAULTS }), { count: 0, feet: [], note: { text: "Loading authors…", isError: false } });
+  const failed = getPickStrip({ def: { ...authors, optionsStatus: "error" }, filters });
+  assert.deepEqual(failed?.feet, ["retry", "clear"]);
+  assert.equal(failed?.note?.text, "Couldn't load all authors");
+  const feet = failed?.feet ?? [];
+  assert.equal(stepFoot({ feet, foot: null, step: 1 }), "retry");
+  assert.equal(stepFoot({ feet, foot: "retry", step: 1 }), "clear");
+  assert.equal(stepFoot({ feet, foot: "clear", step: 1 }), undefined);
+  assert.equal(stepFoot({ feet, foot: "retry", step: -1 }), null);
+  assert.equal(stepFoot({ feet, foot: null, step: -1 }), undefined);
+});
+
+test("a chip with nothing picked stays in its place while its menu is open", () => {
+  const chips = [{ field: "authors", title: "Author", text: "bo" }, { field: "checks", title: "CI", text: "Failing" }];
+  assert.equal(getShownChips({ chips, defs: DEFS, open: null }), chips);
+  assert.equal(getShownChips({ chips, defs: DEFS, open: "checks" }), chips);
+  assert.deepEqual(getShownChips({ chips, defs: DEFS, open: "assignees" }).map((c) => `${c.title} ${c.text}`), ["Author bo", "Assignee Any", "CI Failing"]);
 });

@@ -1,24 +1,24 @@
 // The New work dialog's select menu (round 6, the New agent box's repo and type menus in Desk's
 // look): an optional search field, then grouped rows (a title over each group), each with its icon,
-// label, a muted hint and a check on the chosen one. ↑↓ move the highlight, ↵ or tab picks, esc
+// label and a muted hint, after a radio that is on for the chosen one. ↑↓ move the highlight, ↵ or tab picks, esc
 // closes; typing searches. The list scrolls past MENU_ROWS. A row with a repo to pin (option.pin)
 // shows a pin at its end: lit while pinned, else on hover; a click pins or unpins without picking.
 // A group with a fold (a repos folder) folds on a click on its title: a chevron before the title, its
 // count after it while folded (the New agent box's repo menu). Its rows step in under its name, and in a menu with
 // folders so do every titled group's (Pinned), so all icons line up.
 // The New picker (parts/newPicker.js) adds onTab (tab, and a button on the lit row) and a footer line.
-// The GitHub tab (parts/githubMenus.js) adds checkboxes, avatars and a × per row, and accordionMenu:
-// sections that open one at a time, over a row of buttons.
+// The GitHub tab (parts/githubMenus.js) adds checkboxes, avatars and a × per row, a strip under a list
+// of several (PickStrip), and accordionMenu: sections that open one at a time, over a row of buttons.
 // Presentational: the parts own the state (the highlight, the search and scroll handles) and pass
 // the handlers.
 import { div } from "gpui-kit";
 import { v_flex, h_flex, Input } from "gpui-base";
-import { hoverLayer, trackHover, isHovered } from "../ui/kit.js";
+import { checkboxMark, hoverLayer, trackHover, isHovered, radioMark } from "../ui/kit.js";
 import { icon } from "../ui/icons.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
 /** @typedef {import("../model/newWork.js").NwGroup} NwGroup */
-// isChecked: a list of several, with a checkbox before the row in place of the check after it.
+// isChecked: a row of a list where several can be picked, with a checkbox in place of the radio.
 // avatar: the letter on a person's disc. isRemovable: a × at the row's end (onRemove). isRenamable: a pencil before it (onRename).
 /** @typedef {import("../model/newWork.js").NwOption & { isChecked?: boolean, avatar?: string, isRemovable?: boolean, isRenamable?: boolean }} NwOption */
 
@@ -32,8 +32,7 @@ const MENU_ROWS = 9;
 const TITLE_H = 24;
 // The pin button: a square a little smaller than the row.
 const PIN_BOX = 22;
-// A checkbox, its line and its check; a person's disc and the letter on it.
-const CHECK_BOX = { size: 14, radius: 3, line: 1.5, check: 10 };
+// A person's disc and the letter on it.
 const AVATAR = { size: 16, type: 9 };
 // Options an open section of accordionMenu shows before they scroll.
 const SECTION_ROWS = 8;
@@ -119,12 +118,42 @@ const tabButton = ({ id, ui, label, onClick }) => {
     .child(label);
 };
 
-/** @param {{ ui: Ui, isChecked: boolean }} params */
-const checkBox = ({ ui, isChecked }) => {
-  const { c } = ui;
-  return div().flex_none().size(CHECK_BOX.size).flex().items_center().justify_center().rounded(CHECK_BOX.radius)
-    .border(CHECK_BOX.line).border_color(isChecked ? c.actionSolid : c.textSubtle)
-    .when(isChecked, (/** @type {any} */ b) => b.bg(c.actionSolid).child(icon({ name: "check", size: CHECK_BOX.check, color: c.onSolid })));
+// The mark before a row; null in a menu whose rows act (value null), where nothing stays chosen.
+/** @param {{ ui: Ui, option: NwOption, value: string | null }} params */
+const pickMark = ({ ui, option, value }) => {
+  if (option.isChecked !== undefined) return checkboxMark({ ui, isOn: option.isChecked });
+  return value === null ? null : radioMark({ ui, isOn: option.value === value });
+};
+
+// A menu's text button: a hover, and lit while the keyboard is on it.
+/** @param {{ id: string, ui: Ui, label: string, isLit: boolean, isWide?: boolean, onClick: (cx: any) => void }} params */
+const textButton = ({ id, ui, label, isLit, isWide = false, onClick }) => {
+  const { tokens, c } = ui;
+  return trackHover(div().id(id).relative().flex_none().h(tokens.size.ctlHSm).rounded(tokens.radius.sm).cursor_pointer().when(isWide, (/** @type {any} */ b) => b.w_full())
+    .role("button").accessibility_label(label)
+    .child(hoverLayer({ id: `${id}-hover`, ui, isOn: isLit || isHovered({ ui, id }), color: c.selected, radius: tokens.radius.sm }))
+    .child(h_flex().relative().h_full().min_w(0).px(tokens.space.s4).items_center().text_size(tokens.type.sm).font_weight(500).text_color(c.text).child(div().min_w(0).truncate().child(label)))
+    .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => onClick(cx)), { ui, id });
+};
+
+// Under a list where several can be picked: how many are, with Clear, and over that whether all its
+// options are there. foot: the button the keyboard is on.
+/**
+ * @typedef {{ count: number, foot: "retry" | "clear" | null, note: { text: string, isError: boolean } | null,
+ *   onFoot: (foot: "retry" | "clear", cx: any) => void }} PickStrip
+ */
+/** @param {{ id: string, ui: Ui, strip: PickStrip }} params */
+const pickStrip = ({ id, ui, strip }) => {
+  const { tokens, c } = ui;
+  const { count, foot, note, onFoot } = strip;
+  const line = () => h_flex().flex_none().w_full().h(tokens.size.ctlH).pl(tokens.space.s4).items_center().justify_between().gap(tokens.space.s4).text_size(tokens.type.sm);
+  return v_flex().flex_none().w_full()
+    .when(note !== null, (/** @type {any} */ el) => el.child(line().text_color(note?.isError ? c.blockedText : c.textMuted)
+      .child(div().min_w(0).truncate().child(note?.text ?? ""))
+      .when(note?.isError === true, (/** @type {any} */ b) => b.child(textButton({ id: `${id}-retry`, ui, label: "Try again", isLit: foot === "retry", onClick: (cx) => onFoot("retry", cx) })))))
+    .child(line().mt(tokens.space.s2).pt(tokens.space.s2).h(tokens.size.ctlH + tokens.space.s2).border_t(1).border_color(c.hairline).text_color(c.textMuted)
+      .child(count > 0 ? `${count} picked` : "None picked")
+      .when(count > 0, (/** @type {any} */ b) => b.child(textButton({ id: `${id}-clear`, ui, label: "Clear", isLit: foot === "clear", onClick: (cx) => onFoot("clear", cx) }))));
 };
 
 /** @param {{ ui: Ui, letter: string }} params */
@@ -191,16 +220,16 @@ const titleRow = ({ id, ui, item, onFold }) => {
  *   onFold?: ((fold: string, cx: any) => void) | null,
  *   onTab?: ((value: string, cx: any) => void) | null, tabAction?: { label: string, isShown: (value: string) => boolean } | null, maxRows?: number, footer?: string,
  *   hasIconColumn?: boolean, onRemove?: ((value: string, cx: any) => void) | null, removeTip?: string,
- *   onRename?: ((value: string, cx: any) => void) | null, rename?: RowRename | null }} params hasIconColumn false: a row without an icon keeps no room for one. onRemove: the ×, and ⌫ or ⌦ on the lit row. onRename: the pencil, and F2; rename: the row whose name is being edited.
+ *   onRename?: ((value: string, cx: any) => void) | null, rename?: RowRename | null, strip?: PickStrip | null }} params value null: the rows act, none is chosen. hasIconColumn false: a row without an icon keeps no room for one. onRemove: the ×, and ⌫ or ⌦ on the lit row. onRename: the pencil, and F2; rename: the row whose name is being edited.
  */
 export const selectMenu = ({
   id, ui, groups, value, index, search, searchPlaceholder = "", emptyText, focus, scroll, width, onMove, onPick, onClose, onMouseDownOut,
   onPin = null, pinCopy = { pin: "Pin", unpin: "Unpin" }, onFold = null,
-  onTab = null, tabAction = null, maxRows = MENU_ROWS, footer = "", hasIconColumn = true, onRemove = null, removeTip = "Delete", onRename = null, rename = null,
+  onTab = null, tabAction = null, maxRows = MENU_ROWS, footer = "", hasIconColumn = true, onRemove = null, removeTip = "Delete", onRename = null, rename = null, strip = null,
 }) => {
   const { tokens, c } = ui;
   const { items, options } = getMenuItems(groups);
-  const lit = Math.min(index, options.length - 1);
+  const lit = strip?.foot ? -1 : Math.min(index, options.length - 1);
   const rows = items.map((item) => {
     if (item.kind === "title") return titleRow({ id: `${id}-fold-${item.title}`, ui, item, onFold });
     const { option, n, isInset } = item;
@@ -213,7 +242,7 @@ export const selectMenu = ({
       .child(h_flex().relative().size_full().min_w(0).items_center().gap(tokens.space.s4).px(tokens.space.s4).text_size(tokens.type.sm)
         // Past the chevron of a folder's title.
         .when(isInset, (/** @type {any} */ b) => b.pl(tokens.space.s4 + tokens.size.iconXs + tokens.space.s2))
-        .when(option.isChecked !== undefined, (/** @type {any} */ b) => b.child(checkBox({ ui, isChecked: option.isChecked === true })))
+        .children([pickMark({ ui, option, value })].filter(Boolean))
         .when(option.avatar !== undefined, (/** @type {any} */ b) => b.child(avatarDisc({ ui, letter: option.avatar ?? "" })))
         .when(hasIconColumn || Boolean(option.icon), (/** @type {any} */ b) => b.child(div().flex_none().size(tokens.size.icon)
           .when(Boolean(option.icon), (/** @type {any} */ x) => x.child(icon({ name: option.icon ?? "folder", size: tokens.size.icon, color: GOLD_ICONS.includes(option.icon ?? "") ? c.crown : c.textMuted })))))
@@ -223,8 +252,6 @@ export const selectMenu = ({
           id: `${rowId}-tab`, ui, label: tabAction?.label ?? "", onClick: (cx) => onTab?.(option.value, cx),
         })))
         .when(Boolean(option.pin && onPin), (/** @type {any} */ b) => b.child(pinButton({ id: `${rowId}-pin`, ui, repo: option.pin ?? "", isPinned: Boolean(option.isPinned), isRowLit: isLit, onPin, pinCopy })))
-        .when(option.isChecked === undefined, (/** @type {any} */ b) => b.child(div().flex_none().size(tokens.size.icon)
-          .when(isChosen, (/** @type {any} */ x) => x.child(icon({ name: "check", size: tokens.size.icon, color: c.action })))))
         .when(Boolean(option.isRenamable && onRename), (/** @type {any} */ b) => b.child(rowButton({ id: `${rowId}-edit`, ui, iconName: "pencil", label: `Rename ${option.label}`, isRowLit: isLit, onClick: (cx) => onRename?.(option.value, cx) })))
         .when(Boolean(option.isRemovable && onRemove), (/** @type {any} */ b) => b.child(rowButton({ id: `${rowId}-remove`, ui, iconName: "x", label: `${removeTip} ${option.label}`, isRowLit: isLit, onClick: (cx) => onRemove?.(option.value, cx) }))))
       .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => onPick(option.value, cx)), { ui, id: rowId });
@@ -239,7 +266,8 @@ export const selectMenu = ({
     .on_action("nw-menu-next", (/** @type {any} */ _e, /** @type {any} */ cx) => onMove(1, cx))
     .on_action("nw-menu-pick", (/** @type {any} */ _e, /** @type {any} */ cx) => {
       const option = options[lit];
-      if (option) onPick(option.value, cx);
+      if (strip?.foot) strip.onFoot(strip.foot, cx);
+      else if (option) onPick(option.value, cx);
       else onClose(cx);
     })
     // Never while a field in the menu has the keyboard, nor on a key held down.
@@ -255,21 +283,23 @@ export const selectMenu = ({
     })
     .on_action("nw-menu-tab", (/** @type {any} */ _e, /** @type {any} */ cx) => {
       const option = options[lit];
-      if (option) (onTab ?? onPick)(option.value, cx);
+      if (strip) onTab?.("", cx);
+      else if (option) (onTab ?? onPick)(option.value, cx);
       else onClose(cx);
     })
     .on_action("nw-menu-close", (/** @type {any} */ _e, /** @type {any} */ cx) => onClose(cx))
     .on_mouse_down_out((/** @type {any} */ _e, /** @type {any} */ cx) => onMouseDownOut(cx))
     .when(searchField !== null, (/** @type {any} */ el) => el.child(searchField))
-    .child(items.length === 0
+    .when(items.length > 0 || !strip?.note, (/** @type {any} */ el) => el.child(items.length === 0
       ? div().h(tokens.size.rowH).px(tokens.space.s4).flex().items_center().text_size(tokens.type.sm).text_color(c.textMuted).child(emptyText)
-      : v_flex().id(`${id}-list`).h(listH).overflow_y_scroll().track_scroll(scroll).children(rows))
+      : v_flex().id(`${id}-list`).h(listH).overflow_y_scroll().track_scroll(scroll).children(rows)))
+    .when(strip !== null, (/** @type {any} */ el) => el.child(pickStrip({ id, ui, strip: /** @type {PickStrip} */ (strip) })))
     .when(footer !== "", (/** @type {any} */ el) => el.child(div().flex_none().h(tokens.size.ctlHSm).mt(tokens.space.s2).px(tokens.space.s4).pt(tokens.space.s2)
       .border_t(1).border_color(c.hairline).text_size(tokens.type.xs).text_color(c.textSubtle).whitespace_nowrap().child(footer)));
 };
 
 /**
- * Lists side by side in one menu, each with its title, rows and check, over one footer line. A pick
+ * Lists side by side in one menu, each with its title, rows and radios, over one footer line. A pick
  * keeps it open, so each list can be set in one go. column, index: the highlight's list and row.
  * @param {{ id: string, ui: Ui, columns: { key: string, title: string, options: NwOption[], value: string }[], column: number, index: number, focus: any, width: number,
  *   footer: string, onMove: (step: number, cx: any) => void, onSide: (step: number, cx: any) => void, onPick: (key: string, value: string, cx: any) => void,
@@ -287,8 +317,8 @@ export const columnsMenu = ({ id, ui, columns, column, index, focus, width, foot
       return trackHover(div().id(rowId).relative().flex_none().h(tokens.size.rowH).w_full().rounded(tokens.radius.sm).cursor_pointer()
         .child(hoverLayer({ id: `${rowId}-hover`, ui, isOn: isLit, color: c.hover, radius: tokens.radius.sm }))
         .child(h_flex().relative().size_full().min_w(0).items_center().gap(tokens.space.s4).px(tokens.space.s4).text_size(tokens.type.sm)
-          .child(div().flex_1().min_w(0).truncate().text_color(c.text).when(isChosen, (/** @type {any} */ b) => b.font_weight(600)).child(option.label))
-          .when(isChosen, (/** @type {any} */ b) => b.child(icon({ name: "check", size: tokens.size.icon, color: c.action }))))
+          .child(radioMark({ ui, isOn: isChosen }))
+          .child(div().flex_1().min_w(0).truncate().text_color(c.text).when(isChosen, (/** @type {any} */ b) => b.font_weight(600)).child(option.label)))
         .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => onPick(col.key, option.value, cx)), { ui, id: rowId });
     })));
   const on = (/** @type {(cx: any) => void} */ run) => (/** @type {any} */ _e, /** @type {any} */ cx) => run(cx);
@@ -313,22 +343,23 @@ export const columnsMenu = ({ id, ui, columns, column, index, focus, width, foot
 
 /** @typedef {{ kind: "section", key: string } | { kind: "option", key: string, value: string } | { kind: "action", key: string }} AccordionItem */
 /** @typedef {{ key: string, title: string, count: number, isOpen: boolean, options: NwOption[], value: string | null, hasSearch: boolean }} AccordionSection */
+// strip: under the open section, where several can be picked.
 /**
- * Sections that open one at a time, each with its options (checkboxes, or a check on the chosen one),
- * its search when long, and how many are picked; then a row of buttons, or a field to name something
+ * Sections that open one at a time, each with its options (checkboxes, or radios), its
+ * search when long, and how many are picked; then a row of buttons, or a field to name something
  * in. index: the highlight, over items (every section, the open one's options, the buttons, in order).
  * @param {{ id: string, ui: Ui, sections: AccordionSection[], actions: { key: string, label: string, isWide?: boolean }[], items: AccordionItem[], index: number,
- *   note: string, emptyText: string, search: any, searchPlaceholder: string, naming: { input: any, placeholder: string } | null, focus: any, scroll: any, width: number,
+ *   note: string, emptyText: string, strip: PickStrip | null, search: any, searchPlaceholder: string, naming: { input: any, placeholder: string } | null, focus: any, scroll: any, width: number,
  *   onMove: (step: number, cx: any) => void, onPick: (item: AccordionItem, cx: any) => void, onEnter: (cx: any) => void, onTab: (cx: any) => void,
  *   onClose: (cx: any) => void, onMouseDownOut: (cx: any) => void }} params note: the last row's text when there is no button. isWide: a button on a line of its own, over the others.
  */
 export const accordionMenu = ({
-  id, ui, sections, actions, items, index, note, emptyText, search, searchPlaceholder, naming, focus, scroll, width,
+  id, ui, sections, actions, items, index, note, emptyText, strip, search, searchPlaceholder, naming, focus, scroll, width,
   onMove, onPick, onEnter, onTab, onClose, onMouseDownOut,
 }) => {
   const { tokens, c } = ui;
   const { rowH } = tokens.size;
-  const lit = items[index] ?? null;
+  const lit = strip?.foot ? null : items[index] ?? null;
   /** @param {AccordionItem} item */
   const isSame = (item) => lit?.kind === item.kind && lit.key === item.key && (item.kind !== "option" || (lit.kind === "option" && lit.value === item.value));
   // One row of any kind: the hover and highlight look of selectMenu's rows.
@@ -349,27 +380,22 @@ export const accordionMenu = ({
   /** @param {AccordionSection} section */
   const sectionBody = (section) => v_flex().id(`${id}-${section.key}-body`).flex_none().pl(tokens.space.s4).pt(tokens.space.s1).pb(tokens.space.s3)
     .when(section.hasSearch, (/** @type {any} */ el) => el.child(searchBox({ id: `${id}-search`, ui, search, placeholder: searchPlaceholder })))
-    .child(section.options.length === 0
+    .when(section.options.length > 0 || !strip?.note, (/** @type {any} */ el) => el.child(section.options.length === 0
       ? div().h(rowH).px(tokens.space.s4).flex().items_center().text_size(tokens.type.sm).text_color(c.textMuted).child(emptyText)
       : v_flex().id(`${id}-${section.key}-list`).h(Math.min(section.options.length, SECTION_ROWS) * rowH).overflow_y_scroll().track_scroll(scroll)
         .children(section.options.map((option, n) => menuRow({
           item: { kind: "option", key: section.key, value: option.value }, rowId: `${id}-${section.key}-${n}`,
           children: [
-            ...(option.isChecked === undefined ? [] : [checkBox({ ui, isChecked: option.isChecked })]),
+            ...[pickMark({ ui, option, value: section.value })].filter(Boolean),
             ...(option.avatar === undefined ? [] : [avatarDisc({ ui, letter: option.avatar })]),
             div().flex_1().min_w(0).truncate().text_color(c.text).when(option.value === section.value, (/** @type {any} */ b) => b.font_weight(600)).child(option.label),
-            ...(option.value === section.value ? [icon({ name: "check", size: tokens.size.icon, color: c.action })] : []),
           ],
-        }))));
+        })))))
+    .when(strip !== null, (/** @type {any} */ el) => el.child(pickStrip({ id: `${id}-${section.key}`, ui, strip: /** @type {PickStrip} */ (strip) })));
   /** @param {{ key: string, label: string, isWide?: boolean }} action */
-  const actionButton = ({ key, label, isWide = false }) => {
-    const buttonId = `${id}-do-${key}`;
-    const isLit = (naming === null && isSame({ kind: "action", key })) || isHovered({ ui, id: buttonId });
-    return trackHover(div().id(buttonId).relative().flex_none().h(tokens.size.ctlHSm).rounded(tokens.radius.sm).cursor_pointer().when(isWide, (/** @type {any} */ b) => b.w_full())
-      .child(hoverLayer({ id: `${buttonId}-hover`, ui, isOn: isLit, color: c.selected, radius: tokens.radius.sm }))
-      .child(h_flex().relative().h_full().min_w(0).px(tokens.space.s4).items_center().text_size(tokens.type.sm).font_weight(500).text_color(c.text).child(div().min_w(0).truncate().child(label)))
-      .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => onPick({ kind: "action", key }, cx)), { ui, id: buttonId });
-  };
+  const actionButton = ({ key, label, isWide = false }) => textButton({
+    id: `${id}-do-${key}`, ui, label, isWide, isLit: naming === null && isSame({ kind: "action", key }), onClick: (cx) => onPick({ kind: "action", key }, cx),
+  });
   const wide = actions.filter((a) => a.isWide);
   const foot = h_flex().flex_none().w_full().h(tokens.size.ctlH + tokens.space.s3).items_center().justify_between().gap(tokens.space.s2);
   const on = (/** @type {(cx: any) => void} */ run) => (/** @type {any} */ _e, /** @type {any} */ cx) => run(cx);

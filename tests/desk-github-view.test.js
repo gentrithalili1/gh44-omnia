@@ -184,7 +184,7 @@ test("the scope menu picks a scope, a saved set, and deletes one without picking
   assert.ok(t.byId("gh-menu-scope"));
 });
 
-test("a chip opens its options and goes with its last one; its × turns the filter off; a press beside a menu does not reopen it", async () => {
+test("a chip opens its options and stays while they are open; its × turns the filter off; a press beside a menu does not reopen it", async () => {
   const t = await start();
   writeStore({ name: "githubFilters", value: { "orbit-labs/storefront": { authors: ["mara-k", "theo-r"], checks: "failing" } } });
   await settle();
@@ -193,14 +193,43 @@ test("a chip opens its options and goes with its last one; its × turns the filt
   await t.click(picked()[0]);
   assert.ok(t.byId("gh-menu-chip"));
   await t.click(picked()[1]);
-  assert.equal(t.byId("gh-menu-chip"), undefined);
+  assert.ok(t.byId("gh-menu-chip"), "nothing picked: still open for the next");
+  assert.match(t.text(t.byId("gh-chip-authors")), /Any/);
+  await t.act(t.byId("gh-menu-chip"), "nw-menu-close");
   assert.equal(t.byId("gh-chip-authors"), undefined);
+  assert.equal(state.focus, t.gh.handles.filters);
   await t.click(t.byId("gh-chip-checks"));
   t.byId("gh-menu-chip").on.on_mouse_down_out({}, cx);
   await t.click(t.byId("gh-chip-checks"));
   assert.equal(t.byId("gh-menu-chip"), undefined);
   await t.click(t.byId("gh-chip-checks-clear"));
   assert.equal(t.byId("gh-chip-checks"), undefined);
+});
+
+test("a list of several says how many are picked; Tab goes to its Clear, which empties it and leaves the menu open", async () => {
+  const t = await start();
+  writeStore({ name: "githubFilters", value: { "orbit-labs/storefront": { labels: ["cart", "checkout"], authors: ["mara-k"] } } });
+  await settle();
+  const labels = () => readStore("githubFilters")["orbit-labs/storefront"].labels ?? [];
+  await t.click(t.byId("gh-chip-labels"));
+  assert.match(t.text(t.byId("gh-menu-chip")), /2 picked/);
+  await t.act(t.byId("gh-menu-chip"), "nw-menu-tab");
+  assert.equal(state.focus, t.gh.menuHandle, "off the search, so space presses too");
+  await t.act(t.draw(), "gh-prev");
+  assert.equal(state.focus, t.gh.menuSearch);
+  assert.ok(t.byId("gh-menu-chip"));
+  await t.act(t.byId("gh-menu-chip"), "nw-menu-tab");
+  await t.act(t.byId("gh-menu-chip"), "nw-menu-pick");
+  assert.deepEqual(labels(), []);
+  assert.match(t.text(t.byId("gh-menu-chip")), /None picked/);
+  await t.act(t.byId("gh-menu-chip"), "nw-menu-tab");
+  assert.equal(t.byId("gh-menu-chip"), undefined, "nothing to clear: Tab leaves");
+  await t.click(t.byId("gh-filters"));
+  await t.click(t.byId("gh-menu-filters-authors"));
+  assert.match(t.text(t.byId("gh-menu-filters-authors-body")), /1 picked/);
+  await t.click(t.byId("gh-menu-filters-authors-clear"));
+  assert.equal(t.byId("gh-chip-authors"), undefined);
+  assert.ok(t.byId("gh-menu-filters-authors-body"));
 });
 
 test("another repo: its own list, the search emptied; no match offers Clear filters", async () => {

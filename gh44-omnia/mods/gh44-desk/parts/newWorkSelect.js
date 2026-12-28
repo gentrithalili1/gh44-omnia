@@ -22,7 +22,9 @@ import { icon } from "../ui/icons.js";
 // avatar: the letter on a person's disc. isRemovable: a × at the row's end (onRemove).
 /** @typedef {import("../model/newWork.js").NwOption & { isChecked?: boolean, avatar?: string, isRemovable?: boolean }} NwOption */
 
-export const MENU_CONTEXT = "DeskNwMenu";
+// A window keeps every binding it ever loaded until it restarts, a mod's reload included: a key taken
+// off this context needs a new name for it. "DeskNwMenu" had space in the text fields too.
+export const MENU_CONTEXT = "DeskSelectMenu";
 // A menu of lists side by side (columnsMenu): ← → go to the other list.
 const COLUMNS_CONTEXT = "DeskNwColumns";
 // Rows the list shows before it scrolls; a group title's height.

@@ -228,10 +228,13 @@ const isBound = ({ context, stack }) => context.split(" && ").every((term) => {
 
 test("a text field of the tab, or of any select menu, takes every typed key; space still picks on a list", async () => {
   await start();
-  const FIELDS = [["DeskGithub", "DeskNwMenu", "Input"], ["DeskGithub", "DeskGithubSearch", "Input"], ["DeskNw", "DeskNwMenu", "Input"]];
+  const FIELDS = [["DeskGithub", "DeskSelectMenu", "Input"], ["DeskGithub", "DeskGithubSearch", "Input"], ["DeskNw", "DeskSelectMenu", "Input"]];
   const actionsOf = (/** @type {string} */ key, /** @type {string[]} */ stack) => state.keys.filter((/** @type {any} */ k) => k.keystroke === key && isBound({ context: k.context, stack })).map((/** @type {any} */ k) => k.action);
   for (const stack of FIELDS) for (const key of ["space", "j", "k", "o", "/", "cmd-v"]) assert.deepEqual(actionsOf(key, stack), [], `${key} in ${stack.join(" > ")}`);
-  assert.deepEqual(actionsOf("space", ["DeskGithub", "DeskNwMenu"]), ["nw-menu-pick"]);
+  assert.deepEqual(actionsOf("space", ["DeskGithub", "DeskSelectMenu"]), ["nw-menu-pick"]);
+  // An open window keeps the bindings of code it loaded before: once, space picked in every menu's fields.
+  const STALE = ["DeskNwMenu", "DeskNwMenu > Input"];
+  for (const stack of FIELDS) for (const context of STALE) assert.equal(isBound({ context, stack }), false, `${context} in ${stack.join(" > ")}`);
   assert.ok(actionsOf("enter", FIELDS[0]).includes("nw-menu-pick"));
 });
 

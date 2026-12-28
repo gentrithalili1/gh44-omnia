@@ -8,11 +8,13 @@ const rows = (/** @type {{ choice: string, query?: string, skills?: typeof SKILL
   options: getChoiceOptions({ skills, choice }), choice, query,
 }).flatMap((g) => g.options);
 
-test("the picker lists Open on GitHub first, then the skills", () => {
-  assert.deepEqual(rows({ choice: "review-pr" }).map((o) => o.label), ["Open on GitHub", "debug", "review-pr"]);
+test("the picker lists the picked choice first, then Open on GitHub and the skills by their full names", () => {
+  assert.deepEqual(rows({ choice: "review-pr" }).map((o) => o.label), ["review-pr", "Open on GitHub", "gh44-debug"]);
+  assert.deepEqual(rows({ choice: OPEN_CHOICE }).map((o) => o.label), ["Open on GitHub", "gh44-debug", "review-pr"]);
+  assert.deepEqual(rows({ choice: "gh44-old" }).map((o) => o.label), ["gh44-old", "Open on GitHub", "gh44-debug", "review-pr"]);
 });
 
-test("the picker finds a skill by its shown and its full name", () => {
+test("the picker finds a skill by any part of its full name", () => {
   assert.deepEqual(rows({ choice: OPEN_CHOICE, query: "DEB" }).map((o) => o.value), ["gh44-debug"]);
   assert.deepEqual(rows({ choice: OPEN_CHOICE, query: " gh44-" }).map((o) => o.value), ["gh44-debug"]);
   assert.deepEqual(rows({ choice: OPEN_CHOICE, query: "nope" }), []);
@@ -35,9 +37,9 @@ test("getChangedTypes keeps the types that left their default", () => {
   assert.deepEqual(getChangedTypes(types).map((t) => t.id), ["myDraft"]);
 });
 
-test("the main button follows the PR's action; opening the page has none", () => {
+test("the main button follows the PR's action and names the skill in full; opening the page has none", () => {
   const action = { label: "debug", tip: "", skill: null, url: "" };
-  assert.deepEqual(getMainButton({ ...action, kind: "run" }), { label: "Run debug", iconName: "play", isDisabled: false });
+  assert.deepEqual(getMainButton({ ...action, kind: "run", skill: "gh44-debug" }), { label: "Run gh44-debug", iconName: "play", isDisabled: false });
   assert.equal(getMainButton({ ...action, kind: "agent", label: "Go to agent" })?.label, "Go to agent");
   assert.equal(getMainButton({ ...action, kind: "starting", label: "Starting" })?.isDisabled, true);
   assert.equal(getMainButton({ ...action, kind: "open" }), null);

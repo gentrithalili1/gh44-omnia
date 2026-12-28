@@ -1,11 +1,10 @@
 // What a PR type runs, picked from New work's select menu with its search (parts/newWorkSelect.js):
-// Open on GitHub first, then the installed skills. The PR details dialog and Settings › GitHub share
+// the picked one first, then Open on GitHub and the installed skills, by their full names. The PR details dialog and Settings › GitHub share
 // it. A pick saves for every PR of that type. A chosen skill that is gone stays, marked "not installed".
 // The dialog makes one state (createSkillPicker) for all its pickers: one menu is open at a time.
 import { div } from "gpui-kit";
 import { InputState, Popup, ScrollHandle } from "gpui-base";
-import { SKILL_PICKER_COPY, getPickerGroups, isChoiceMissing } from "../model/githubPicker.js";
-import { getChoiceLabel } from "../model/githubTypes.js";
+import { SKILL_PICKER_COPY, getFullChoiceLabel, getPickerGroups, isChoiceMissing } from "../model/githubPicker.js";
 import { setGithubChoice } from "../io/github.js";
 import { field } from "../ui/kit.js";
 import { icon } from "../ui/icons.js";
@@ -14,8 +13,9 @@ import { MENU_KEYS, getMenuChild, getMenuItems, selectMenu } from "./newWorkSele
 /** @typedef {import("../model/githubTypes.js").GithubTypeId} GithubTypeId */
 /** @typedef {{ open: GithubTypeId | null, index: number, search: any, scroll: any, focus: any, closed: GithubTypeId | null, closedAt: number }} SkillPickerState */
 
-const FIELD_W = 208;
-const MENU_W = 264;
+// Fits "gh44-resolve-conflicts" with "not installed" after it.
+const FIELD_W = 264;
+const MENU_W = 304;
 // A press outside an open menu closes it; its click on the same field must not reopen it.
 const REOPEN_GUARD_MS = 400;
 
@@ -57,7 +57,7 @@ export const skillPicker = ({ id, ui, picker, handle, typeId, choice, options })
     handle?.focus();
     cx.notify();
   };
-  const label = getChoiceLabel(choice);
+  const label = getFullChoiceLabel(choice);
   let trigger = field({
     id, ui, width: FIELD_W, isInvalid: isMissing, isFocused: isOpen || Boolean(handle?.is_focused()),
     onClick: (cx) => {

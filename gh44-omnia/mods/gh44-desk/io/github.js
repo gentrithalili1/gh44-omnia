@@ -11,6 +11,7 @@
 //   readNeedsCount()            the number on the icon (the watch writes it to panelCounts.github)
 // Act:
 //   retryGithubOptions(field)   a filter whose options did not load (filterDefs[].optionsStatus "error")
+//   requestGithubAvatars(logins)  the people an open list draws, [] as it closes: their pictures load
 //   refreshGithub()  pickGithubRepo(repo)  setGithubText(text)  toggleGithubGroup(id)
 //   pickGithubScope(scope)  pickGithubFilter({ field, value })  clearGithubFilter(field)  clearGithubFilters()
 //   saveGithubSet(name)  useGithubSet(id)  removeGithubSet(id)  renameGithubSet({ id, name })  updateGithubSet(id)
@@ -42,7 +43,7 @@ import {
   arePlacesKnown, forgetFresh, getGithubLogin, getListEntry, getNeedsEntry, getOptionsStatus, getPlace, getKnownSkills, getRepoMeta, getSkills, getSkillsStatus, getTeams, getWorktreeOf, lookNow, markTyped, readFolderOf, readFolderOfSpace, readFolderRepos, requestSkills, retryOptions, retrySkills, startGithubLoads,
 } from "./githubLoad.js";
 import { readSettings } from "./settings.js";
-import { getAvatar } from "./githubAvatars.js";
+import { getAvatar, setShownPeople } from "./githubAvatars.js";
 import { openGithubDetails } from "./githubDetailsDialog.js";
 import { isStarting, startPrAgent } from "./githubRun.js";
 import { readOpenPanelTab } from "./panel.js";
@@ -274,6 +275,11 @@ export const retryGithubOptions = (field) => {
   const repo = readShownName();
   if (repo && !isDemo() && field in OPTIONS_OF) retryOptions({ repo, field: OPTIONS_OF[/** @type {keyof typeof OPTIONS_OF} */ (field)] });
 };
+
+// The people an open author or assignee list draws, in its order, those with the typed text only; [] as it
+// closes. Their pictures load a few at a time. Cheap: call it as the list draws.
+/** @param {string[]} logins */
+export const requestGithubAvatars = (logins) => { if (!isDemo()) setShownPeople(logins); };
 
 // Shows another repo until another agent is active, or for good when the tab does not follow it; the active agent's own is no pick.
 /** @param {string} repo */

@@ -10,11 +10,12 @@ import { toMessage } from "../lib/omnia/guards.js";
 import { where } from "../lib/spaces/spaceGit.js";
 import { LIST_SKILLS, readSkills } from "../lib/agents/skills.js";
 import { getGithubListQuery, isGithubQuery } from "../model/githubFilters.js";
-import { GITHUB_LIST_MAX, GITHUB_PAGE_SIZE, getGithubFailure, getNeedsMaxAge, getNeedsPageSize, getNeedsQuery, getOthersMaxAge, getRetryMs, getSearchDocument, withNodes } from "../model/githubQuery.js";
+import { GITHUB_LIST_MAX, GITHUB_PAGE_SIZE, getGithubFailure, getNeedsMaxAge, getNeedsPageSize, getNeedsQuery, getOthersMaxAge, getRetryMs, getSearchDocument, withDetails, withNodes } from "../model/githubQuery.js";
 import { OPTION_FIELDS, SKILLS_FILE, STORED_DAYS, getStoredName, isStoredFile, readStoredSkills, readStoredText, toStoredSkills, toStoredText } from "../model/githubStored.js";
+import { getPrNews } from "../model/githubNews.js";
 import { getGithubRepos, getPlaceKey } from "../model/githubRepos.js";
 import { readRepoPlace } from "./git.js";
-import { getMissingPeople, loadAvatars } from "./githubAvatars.js";
+import { getMissingPeople, getShownPeople, loadAvatars } from "./githubAvatars.js";
 import { loadLabels, loadPeople, loadTeams } from "./githubOptions.js";
 import { keepForRun } from "./runCache.js";
 import { readStore, writeStore } from "./shared.js";
@@ -45,6 +46,8 @@ const CACHE_LIMIT = 30;
 const CLEAN_EVERY_MS = 86_400_000;
 // Teams, labels and people change rarely.
 const OPTIONS_REFRESH_MS = 6 * 3_600_000;
+// Whose news it is does not hang on what was seen.
+const ANY_SEEN = { since: "", prs: {} };
 const STORED_DIR = "data/gh44-desk/github";
 
 /** @type {Map<string, GithubEntry>} */
@@ -549,16 +552,17 @@ const ensureTeams = ({ cx, repo }) => {
   }, onLoad: () => save({ cx, repo }) });
 };
 
-// Everyone whose picture the panel may draw: the authors and the people of the news, then the filters' people.
+// Whose pictures are on screen: the people of an open list, then the listed PRs' authors and who their news is from.
 /** @param {{ cx: any, repo: string, entry: GithubEntry | undefined }} params */
 const ensureAvatars = ({ cx, repo, entry }) => {
-  const prs = [...(entry?.prs ?? []), ...(getNeedsEntry(repo)?.prs ?? [])];
+  const prs = withDetails({ prs: entry?.prs ?? [], detailed: getNeedsEntry(repo)?.prs ?? [] });
+  const teams = getTeams(repo).filter((t) => t.isMine).map((t) => t.value);
   const people = getMissingPeople([
+    ...getShownPeople().map((login) => ({ login, url: null })),
     ...prs.map((pr) => ({ login: pr.author, url: pr.authorAvatarUrl ?? null })),
-    ...prs.flatMap((pr) => pr.acts.map((act) => ({ login: act.by, url: null }))),
-    ...getRepoMeta(repo).users.map((user) => ({ login: user.login, url: null })),
+    ...prs.map((pr) => ({ login: getPrNews({ pr, teams, seen: ANY_SEEN })?.by ?? "", url: null })),
   ]);
-  if (people.length > 0) ensureOnce({ cx, key: "avatars", load: () => loadAvatars({ people, onDraw: bumpGithub }) });
+  if (people.length > 0) ensureOnce({ cx, key: "avatars", load: () => loadAvatars(people) });
 };
 
 // ── Asked for by a click ──

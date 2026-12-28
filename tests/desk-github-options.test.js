@@ -150,36 +150,59 @@ test("an older copy still running beside a newer one stops loading", async () =>
   assert.deepEqual(looks, ["first", "second", "second"]);
 });
 
-test("pictures: those on disk are listed once, the others downloaded once each; a missing one is null and asked for again, later each time", async () => {
+test("pictures: the folder is listed once, a batch is one download, a missing one is asked for again, later each time", async () => {
   const { getAvatar, getMissingPeople, loadAvatars } = await import("../gh44-omnia/mods/gh44-desk/io/githubAvatars.js?own");
-  const calls = [];
-  let running = 0;
-  let most = 0;
+  const programs = [];
   state.exec = async (cmd, args) => {
+    programs.push(cmd);
     if (cmd === "ls") return ok("ana.png\nana.part\n");
-    if (cmd === "test") return { code: 1, stdout: "", stderr: "" };
     if (cmd !== "curl") return ok("");
-    calls.push(args.at(-1));
-    running += 1;
-    most = Math.max(most, running);
-    await settle();
-    running -= 1;
-    return args.at(-1).includes("/gone") ? { code: 22, stdout: "", stderr: "" } : ok("image/jpeg");
+    const parts = args.flatMap((a, i) => (a === "-o" ? [args[i + 1]] : []));
+    return { code: 22, stdout: parts.map((p) => `${p}\t${p.includes("gone") ? "404\ttext/html" : "200\timage/jpeg"}\n`).join(""), stderr: "" };
   };
-  const people = getMissingPeople([{ login: "ana", url: null }, { login: "Bo", url: "https://pics/bo" }, { login: "bo", url: null }, { login: "gone", url: null }, ...["a", "b", "c", "d", "e"].map((login) => ({ login, url: null }))]);
-  let draws = 0;
-  await loadAvatars({ people, onDraw: () => { draws += 1; } });
-  assert.deepEqual([getAvatar("ana"), getAvatar("bo"), getAvatar("gone"), getAvatar("new")], ["data/hub/avatars/ana.png", "data/hub/avatars/Bo.jpg", null, null]);
-  assert.deepEqual([calls.length, calls[0], calls[1]], [7, "https://pics/bo", "https://github.com/gone.png?size=40"]);
-  assert.equal(most, 4);
-  assert.equal(draws, 1, "the one on disk; the rest with the end of the load");
+  const many = Array.from({ length: 30 }, (_, i) => ({ login: `p${i}`, url: null }));
+  const people = [{ login: "ana", url: null }, { login: "Bo", url: "https://pics/bo" }, { login: "bo", url: null }, { login: "gone", url: null }, { login: "", url: null }, ...many];
+  await loadAvatars(getMissingPeople(people));
+  assert.deepEqual([getAvatar("ana"), getAvatar("bo"), getAvatar("gone"), getAvatar("p9"), getAvatar("p10")], ["data/hub/avatars/ana.png", "data/hub/avatars/Bo.jpg", null, "data/hub/avatars/p9.jpg", null]);
+  assert.deepEqual(programs, ["ls", "mkdir", "curl", ...Array(11).fill("mv"), "rm"], "one move per picture");
+  assert.deepEqual(getMissingPeople(people).slice(0, 2).map((p) => p.login), ["p10", "p11"], "the next batch");
+  programs.length = 0;
+  await loadAvatars(getMissingPeople(people));
+  assert.deepEqual(programs, ["mkdir", "curl", ...Array(12).fill("mv")]);
   const again = () => getMissingPeople([{ login: "BO", url: null }, { login: "gone", url: null }]).map((p) => p.login);
   assert.deepEqual(again(), []);
   later += 60_001;
   assert.deepEqual(again(), ["gone"]);
-  await loadAvatars({ people: getMissingPeople([{ login: "gone", url: null }]), onDraw: () => {} });
+  await loadAvatars(getMissingPeople([{ login: "gone", url: null }]));
   later += 60_001;
   assert.deepEqual(again(), []);
   later += 60_001;
   assert.deepEqual(again(), ["gone"]);
+});
+
+test("only the listed PRs' authors, their news' people and an open list's people are asked for, not everyone assignable", async () => {
+  const load = await import("../gh44-omnia/mods/gh44-desk/io/githubLoad.js?pictures");
+  state.files.clear();
+  const act = (login, at) => ({ __typename: "IssueComment", createdAt: at, author: { login, __typename: "User" } });
+  const node = {
+    number: 1, title: "t", url: "https://github.com/o/shop/pull/1", createdAt: "2026-12-01T10:00:00Z", headRefName: "b", author: { login: "me" }, assignees: { nodes: [] }, labels: { nodes: [] },
+    reviewRequests: { nodes: [] }, latestReviews: { nodes: [] }, commits: { nodes: [] }, reviewThreads: { nodes: [] }, timelineItems: { nodes: [act("early", "2026-12-02T10:00:00Z"), act("latest", "2026-12-03T10:00:00Z")] },
+  };
+  const asked = new Set();
+  state.exec = async (cmd, args) => {
+    const line = args.join(" ");
+    if (cmd === "curl") for (const a of args) { const m = /avatars\/(.+)\.desk\.part$/.exec(a); if (m) asked.add(m[1]); }
+    if (line.includes("q=")) return ok(JSON.stringify({ data: { viewer: { login: "me" }, search: { issueCount: 1, pageInfo: { hasNextPage: false }, nodes: [node] } } }));
+    if (line.includes("assignableUsers(")) return ok(Array.from({ length: 500 }, (_, i) => `user${i}\t\n`).join(""));
+    return ok("");
+  };
+  const shop = { repo: "o/shop", name: "shop", main: null, machine: null, at: null, spaces: [] };
+  load.startGithubLoads({ cx, onLook: () => {}, readWanted: () => ({ isOn: true, isOpen: true, active: null, repo: shop, search: { filters: github.readGithub().filters, text: "" }, others: [] }) });
+  for (let i = 0; i < 5; i++) { await settle(); await tick(); }
+  assert.equal(load.getRepoMeta("o/shop").users.length, 500);
+  assert.deepEqual([...asked].sort(), ["latest", "me"]);
+  github.requestGithubAvatars(Array.from({ length: 500 }, (_, i) => `user${i}`));
+  for (let i = 0; i < 8; i++) { await settle(); await tick(); }
+  assert.deepEqual([asked.size, asked.has("user39"), asked.has("user40")], [42, true, false]);
+  github.requestGithubAvatars([]);
 });

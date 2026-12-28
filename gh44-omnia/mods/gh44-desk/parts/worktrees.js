@@ -14,7 +14,7 @@ import {
 } from "../model/worktrees.js";
 import { cleanBranch } from "../model/newWork.js";
 import { formatAge } from "../lib/spaces/worktreeList.js";
-import { button, iconButton, hoverLayer, ringLayer, kbd, trackHover, isHovered, PRIMARY_HOVER_OPACITY } from "../ui/kit.js";
+import { button, iconButton, hoverLayer, ringLayer, kbd, checkboxMark, radioMark, trackHover, isHovered, PRIMARY_HOVER_OPACITY } from "../ui/kit.js";
 import { icon, hueColor } from "../ui/icons.js";
 import { glyph } from "../ui/glyphs.js";
 import { pop, enter, isEntered } from "../ui/motion.js";
@@ -53,9 +53,6 @@ const HEAD_H = 44;
 const FOOT_H = 36;
 const ROW_H = 30;
 const LIST_ROW_GAP = 2;
-const TICK = 14;
-const RADIO = 14;
-const RADIO_DOT = 6;
 // Rows drawn at most; the search finds the rest.
 const MAX_ROWS = 150;
 const LOADING_ROWS = [150, 190, 120, 170, 140];
@@ -728,12 +725,10 @@ const rowMark = ({ wt, ui, item }) => {
   const isTicked = wt.ticked.has(item.id);
   const canTick = !item.isProtected && item.branch !== null;
   const isBox = canTick && (wt.ticked.size > 0 || isHovered({ ui, id }));
-  const box = div().size(TICK).rounded(tokens.radius.sm).border(1).border_color(isTicked ? c.actionSolid : c.textSubtle).flex().items_center().justify_center()
-    .when(isTicked, (/** @type {any} */ el) => el.bg(c.actionSolid).child(icon({ name: "check", size: tokens.size.iconXs, color: c.onSolid })));
   const el = div().id(id).flex_none().w(tokens.space.s7).h_full().flex().items_center().justify_center()
-    .child(isBox ? box : icon({ name: wt.busy.has(item.id) ? "sync" : getItemIcon(item), size: tokens.size.icon, color: c.textMuted }));
+    .child(isBox ? checkboxMark({ ui, isOn: isTicked }) : icon({ name: wt.busy.has(item.id) ? "sync" : getItemIcon(item), size: tokens.size.icon, color: c.textMuted }));
   if (!canTick) return el;
-  return trackHover(el.role("check_box").accessibility_label(`Select ${item.name}`).tooltip("Select, or ⌘ click the row")
+  return trackHover(el.role("check_box").aria_selected(isTicked).accessibility_label(`Select ${item.name}`).tooltip("Select, or ⌘ click the row")
     .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => {
       cx.stop_propagation();
       handleTick({ wt, item, cx });
@@ -1036,8 +1031,7 @@ const pickCard = ({ wt, ui, value, label, text, isLost = false }) => {
   return tabStop(trackHover(h_flex().id(id).relative().flex_none().w_full().p(tokens.space.s4 + 2).gap(tokens.space.s4 + 2).items_start().rounded(tokens.radius.md).cursor_pointer()
     .border(1).border_color(isOn || isFocused({ wt, name }) ? c.action : c.border).bg(isOn ? c.actionTint : isHovered({ ui, id }) ? c.hover : c.surface)
     .role("radio_button").aria_selected(isOn)
-    .child(div().flex_none().mt(tokens.space.s1).size(RADIO).rounded(RADIO / 2).border(1).border_color(isOn ? c.actionSolid : c.textSubtle).flex().items_center().justify_center()
-      .when(isOn, (/** @type {any} */ el) => el.bg(c.actionSolid).child(div().size(RADIO_DOT).rounded(RADIO_DOT / 2).bg(c.onSolid))))
+    .child(radioMark({ ui, isOn }).mt(tokens.space.s1))
     .child(v_flex().flex_1().min_w(0).gap(tokens.space.s1)
       .child(div().text_size(tokens.type.base).font_weight(600).text_color(c.text).child(label))
       .child(note({ ui, text, color: isLost ? c.blockedText : c.textMuted })))
@@ -1099,8 +1093,7 @@ const bulkPane = ({ wt, ui, items }) => {
     ...(go.length > 0 ? [ledger({ label: `Goes away (${go.length})`, rows: go.map((item) => ({ item, iconName: getItemIcon(item), why: item.pr ? `#${item.pr.number} ${item.pr.state}` : "" })) })] : []),
     ...(keep.length > 0 ? [ledger({ label: `Kept (${keep.length})`, rows: keep.map((item) => ({ item, iconName: "check", why: getKeptReason(item) })) })] : []),
     ...(go.some((i) => i.path !== null) ? [tabStop(h_flex().id("wt-also").flex_none().mt(tokens.space.s6).gap(tokens.space.s4).items_center().cursor_pointer().role("check_box").aria_selected(isOn)
-      .child(div().size(TICK).rounded(tokens.radius.sm).border(1).border_color(isOn ? c.actionSolid : isFocused({ wt, name: "also" }) ? c.focus : c.textSubtle).flex().items_center().justify_center()
-        .when(isOn, (/** @type {any} */ el) => el.bg(c.actionSolid).child(icon({ name: "check", size: tokens.size.iconXs, color: c.onSolid }))))
+      .child(checkboxMark({ ui, isOn, isFocused: isFocused({ wt, name: "also" }) }))
       .child(div().text_size(tokens.type.base).text_color(c.text).child("Delete their branches too"))
       .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => handleToggle(cx)), { wt, name: "also", onPress: handleToggle })] : []),
     div().flex_1(),

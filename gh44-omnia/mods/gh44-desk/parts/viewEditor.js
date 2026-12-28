@@ -20,7 +20,7 @@ import {
 import { getSectionOrder, getRuleFieldItems, getRuleValueItems, ruleText, valueLabel, FIELD } from "../model/rules.js";
 import { DRAG_THRESHOLD } from "../model/drop.js";
 import { getSpaceColors } from "../model/tokens.js";
-import { hoverLayer, kbd, trackHover, isHovered, dot } from "../ui/kit.js";
+import { hoverLayer, kbd, trackHover, isHovered, dot, radioMark } from "../ui/kit.js";
 import { icon, iconPath, hueColor } from "../ui/icons.js";
 import { glyph } from "../ui/glyphs.js";
 import { pop, enter, isEntered } from "../ui/motion.js";
@@ -561,7 +561,7 @@ const stepPicker = ({ view, step, cx }) => {
   cx.notify();
 };
 
-// A menu panel (desk.css .menu) with heads and items: icon or pre, label, kbd.
+// A menu panel (desk.css .menu) with heads and items: a radio where one of them is picked, else icon or pre; label, kbd.
 /** @param {{ view: any, ui: Ui, id: string, width: number, entries: any[], lit: number, onPick: (entry: any, cx: any) => void }} params */
 const menuPanel = ({ view, ui, id, width, entries, lit, onPick }) => {
   const { tokens, c } = ui;
@@ -578,9 +578,11 @@ const menuPanel = ({ view, ui, id, width, entries, lit, onPick }) => {
       const itemId = `${id}-${e.key}`;
       const isLit = i === lit || isHovered({ ui, id: itemId });
       const pre = e.pre ?? null;
+      const isPick = typeof e.isChecked === "boolean";
       /** @returns {any} */
       const lead = () => {
-        if (!pre) return icon({ name: e.icon ?? "right", size: tokens.size.icon, color: e.isChecked ? c.action : c.textMuted });
+        if (isPick) return radioMark({ ui, isOn: e.isChecked });
+        if (!pre) return icon({ name: e.icon ?? "right", size: tokens.size.icon, color: c.textMuted });
         switch (pre.kind) {
           case "glyph":
             return glyph({ id: `${itemId}-glyph`, state: pre.state, tokens, motion: ui.motion, role: pre.role ?? "agent" });
@@ -591,6 +593,7 @@ const menuPanel = ({ view, ui, id, width, entries, lit, onPick }) => {
         }
       };
       return trackHover(div().id(itemId).relative().flex_none().h(tokens.size.rowH).w_full().rounded(tokens.radius.sm).cursor_pointer()
+        .when(isPick, (/** @type {any} */ b) => b.role("menu_item_radio").accessibility_label(e.label).aria_selected(e.isChecked))
         .child(hoverLayer({ id: `${itemId}-hover`, ui, isOn: isLit, color: c.hover, radius: tokens.radius.sm }))
         .child(h_flex().relative().size_full().items_center().gap(tokens.space.s4).px(tokens.space.s4)
           .child(div().flex_none().size(tokens.size.icon).flex().items_center().justify_center().child(lead()))
@@ -683,9 +686,10 @@ const ruleChip = ({ view, ui, sectionId, rule, index }) => {
 const swatches = ({ view, ui, section, depth }) => {
   const { tokens, c } = ui;
   return h_flex().id(`ve-swatches-${section.id}`).w_full().gap(SHEET.rowGap).items_center().pl(SHEET.grip + SHEET.rowGap + depth * SHEET.indent)
+    .role("radio_group")
     .children(SECTION_COLORS.map((color) => div().id(`ve-swatch-${section.id}-${color}`).size(SHEET.color).flex_none().flex().items_center().justify_center()
       .rounded(SHEET.buttonRadius).border(1).border_color(color === section.color ? c.focus : c.ringOff).cursor_pointer().hover((/** @type {any} */ s) => s.bg(c.hover))
-      .accessibility_label(VIEW_COPY.colorLabel(color))
+      .role("radio_button").aria_selected(color === section.color).accessibility_label(VIEW_COPY.colorLabel(color))
       .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => {
         const ve = stateOf(view);
         if (ve) ve.colorOpen = null;
@@ -798,7 +802,7 @@ const restRow = ({ view, ui }) => {
     .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => toggle(cx))
     .child(div().flex_1().min_w(0).truncate().child(options.find((o) => o.value === value)?.label ?? ""))
     .child(icon({ name: "down", size: tokens.size.iconSm, color: c.textMuted })), { ui, handle: ve?.stops?.rest, onPress: toggle });
-  const entries = options.map((o) => ({ kind: "item", key: o.value, label: o.label, icon: o.value === value ? "check" : "", isChecked: o.value === value, action: { kind: "rest", rest: o.value } }));
+  const entries = options.map((o) => ({ kind: "item", key: o.value, label: o.label, isChecked: o.value === value, action: { kind: "rest", rest: o.value } }));
   const select = Popup.new("ve-rest-popup", trigger).anchor("top_right")
     .when(isOpen, (/** @type {any} */ el) => el.content(pop(menuPanel({
       view, ui, id: "ve-rest-menu", width: REST_MENU_W, entries, lit: ve?.restIndex ?? 0,

@@ -17,6 +17,7 @@ export const SESSION_LABEL = "revive.session";
 /**
  * @typedef {{ kind: string } & Record<string, unknown>} MenuAction
  * @typedef {{ icon: string, label: string, action: MenuAction }} MenuTrail
+ * isChecked true or false: one of the items is picked, and a radio takes the icon's place.
  * @typedef {{ kind: "item", key: string, label: string, icon: string, kbd?: string | null, isChecked?: boolean | null,
  *   isDisabled?: boolean, isDanger?: boolean, pre?: import("./rules.js").MenuPre | null, trail?: MenuTrail | null, action: MenuAction }} MenuItem
  * @typedef {{ kind: "rule", key: string }} MenuRule

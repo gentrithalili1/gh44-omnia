@@ -15,7 +15,7 @@ import { readMenuItems, queueRowAction, forgetRowMenu, readSession, openRowMenu 
 import { showToast } from "../io/toasts.js";
 import { icon, iconPath, hueColor } from "../ui/icons.js";
 import { glyph } from "../ui/glyphs.js";
-import { kbd, hoverLayer } from "../ui/kit.js";
+import { kbd, hoverLayer, radioMark } from "../ui/kit.js";
 import { pop, enter, isEntered } from "../ui/motion.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
@@ -148,10 +148,11 @@ const head = ({ ui, entry }) => div().id(`mh-${entry.key}`).flex_none().w_full()
 const ruleLine = ({ ui, entry }) => div().id(`mr-${entry.key}`).flex_none().w_full().py(ui.tokens.space.s2)
   .child(div().w_full().h(1).bg(ui.c.hairline));
 
-// A picker value's lead (desk.js valueItems pre): the state glyph or the space's folder in the icon's 14px cell (desk.css .menu .mi-pre).
+// A radio in the icon's place where one of the items is picked (the view menu). A picker value's lead (desk.js valueItems pre): the state glyph or the space's folder in the icon's 14px cell (desk.css .menu .mi-pre).
 /** @param {{ ui: Ui, entry: MenuItem, iconColor: string }} params */
 const leadOf = ({ ui, entry, iconColor }) => {
   const { tokens, c } = ui;
+  if (typeof entry.isChecked === "boolean") return radioMark({ ui, isOn: entry.isChecked });
   const pre = entry.pre ?? null;
   if (!pre) return icon({ name: entry.icon, size: tokens.size.icon, color: iconColor });
   const cell = div().flex_none().size(tokens.size.icon).flex().items_center().justify_center();
@@ -192,8 +193,9 @@ const itemRow = ({ view, ui, entry, index, isLit, items }) => {
   const isOff = Boolean(entry.isDisabled);
   const isDangerLit = Boolean(entry.isDanger) && isLit && !isOff;
   const textColor = isOff ? c.textDisabled : isDangerLit ? c.blocked : c.text;
-  const iconColor = isOff ? c.textDisabled : isDangerLit ? c.blocked : entry.isChecked ? c.action : c.textMuted;
+  const iconColor = isOff ? c.textDisabled : isDangerLit ? c.blocked : c.textMuted;
   return div().id(id).relative().flex_none().h(tokens.size.rowH).w_full().rounded(radius)
+    .when(typeof entry.isChecked === "boolean", (el) => el.role("menu_item_radio").accessibility_label(entry.label).aria_selected(entry.isChecked === true))
     .when(!isOff, (el) => el.cursor_pointer())
     .child(hoverLayer({ id: `${id}-hover`, ui, isOn: isLit && !isOff && !entry.isDanger, color: c.hover, radius }))
     .child(hoverLayer({ id: `${id}-danger`, ui, isOn: isDangerLit, color: c.blockedSubtle, radius }))

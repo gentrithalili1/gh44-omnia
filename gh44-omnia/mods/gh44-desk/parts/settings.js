@@ -11,7 +11,7 @@ import { props, closeOverlay, checking, pickFolder } from "herdr";
 import {
   SETTINGS_COPY, SETTINGS_NAV, SETTINGS_SECTIONS, getRowDescription, getRowValue, getSectionRows, getShownNav, getShownSettingsTab,
 } from "../model/settings.js";
-import { iconButton, button, hoverLayer, ringLayer, field, kbd, switchControl, trackHover, isHovered } from "../ui/kit.js";
+import { iconButton, button, hoverLayer, ringLayer, field, kbd, radioMark, switchControl, trackHover, isHovered } from "../ui/kit.js";
 import { icon } from "../ui/icons.js";
 import { pop, enter, isEntered } from "../ui/motion.js";
 import { readStore, writeStore } from "../io/shared.js";
@@ -189,7 +189,7 @@ const closeMenu = ({ view, key, focus, value, cx }) => {
 };
 
 // A select (desk.css .b-dlg select): the field look sized to its value, a 12px chevron; its menu
-// pops under it with a check on the chosen row.
+// pops under it with a radio per row.
 /** @param {{ view: any, ui: Ui, row: SettingRow, options: SettingOption[], value: unknown, stop: string }} params */
 const selectControl = ({ view, ui, row, options, value, stop }) => {
   const { tokens, c } = ui;
@@ -249,11 +249,11 @@ const menu = ({ view, ui, key, options, value, stop }) => {
       const isChosen = option.value === value;
       const isLit = index === set.menuIndex || isHovered({ ui, id });
       return trackHover(div().id(id).relative().h(tokens.size.rowH).w_full().rounded(tokens.radius.sm).cursor_pointer()
+        .role("menu_item_radio").accessibility_label(option.label).aria_selected(isChosen)
         .child(hoverLayer({ id: `${id}-hover`, ui, isOn: isLit, color: c.hover, radius: tokens.radius.sm }))
         .child(h_flex().relative().size_full().items_center().gap(tokens.space.s4).px(tokens.space.s4)
           .text_size(tokens.type.sm).text_color(c.text).when(isChosen, (/** @type {any} */ b) => b.font_weight(600))
-          .child(div().size(tokens.size.icon).flex_none()
-            .when(isChosen, (/** @type {any} */ b) => b.child(icon({ name: "check", size: tokens.size.icon, color: c.action }))))
+          .child(radioMark({ ui, isOn: isChosen }))
           .child(div().whitespace_nowrap().child(option.label)))
         .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => closeMenu({ view, key, focus: stop, value: option.value, cx })), { ui, id });
     }));

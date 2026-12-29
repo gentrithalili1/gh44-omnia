@@ -6,10 +6,10 @@ import { v_flex, h_flex, HoverCard } from "gpui-base";
 import { getGithubMessage, getGithubNotes, getMoreText, getRowLine, getTitlePieces } from "../model/githubPanel.js";
 import { clearGithubFilters, refreshGithub, runGithubAction, toggleGithubGroup } from "../io/github.js";
 import { openGithubDetails } from "../io/githubDetailsDialog.js";
-import { button, chevron, hoverLayer, ringLayer, trackHover, isHovered } from "../ui/kit.js";
+import { button, chevron, litLayers, ringLayer, trackHover, isHovered } from "../ui/kit.js";
 import { glyph } from "../ui/glyphs.js";
 import { icon } from "../ui/icons.js";
-import { getStopAt, getStopName } from "../model/githubFocus.js";
+import { getStopHolders, getStopName } from "../model/githubFocus.js";
 import { asStop, hasRing, trackStop } from "./githubFocus.js";
 import { isGithubMenuOpen, toggleGithubMenu, withGithubMenu } from "./githubMenus.js";
 import { avatarDisc } from "./newWorkSelect.js";
@@ -197,8 +197,9 @@ const groupHead = ({ gh, ui, group, isFirst, isAt, stop }) => {
   const isOpen = !group.isFolded;
   const head = trackHover(div().id(id).relative().w_full().h(tokens.size.rowH).rounded(radius).cursor_pointer()
     .role("button").accessibility_label(`${group.label}, ${group.count}, ${isOpen ? "open" : "folded"}`)
-    .child(hoverLayer({ id: `${id}-hover`, ui, isOn: isAt || isHovered({ ui, id }), color: c.hover, radius }))
-    .child(ringLayer({ id: `${id}-ring`, ui, isOn: isAt && gh?.isKeyboard === true, radius }))
+    .children(litLayers({ ui, radius, layers: [
+      { id: `${id}-hover`, isOn: isAt || isHovered({ ui, id }), color: c.hover }, { id: `${id}-ring`, isOn: isAt && gh?.isKeyboard === true, isRing: true },
+    ] }))
     .child(trackStop(h_flex(), { gh, name: stop }).relative().size_full().items_center().gap(tokens.space.s3).pl(ROW_PAD.x + 2).pr(tokens.space.s3)
       // The label starts where the rows' titles do.
       .child(div().flex_none().pr(tokens.space.s3).child(chevron({ id: `${id}-chevron`, ui, isOpen })))
@@ -271,10 +272,10 @@ export const githubList = ({ gh, ui, view, stops, at }) => {
     // The rows' own; what differs says so.
     .text_size(tokens.type.sm).text_color(c.cardMuted).when(gh !== null, (/** @type {any} */ el) => el.track_scroll(gh?.scroll))
     .children(getGithubNotes(view).map((note) => noteLine({ gh, ui, note })));
-  // Each group's row with its Tab stop.
-  const holders = new Map([...new Set(stops.map(getStopName))].map((name) => [name, getStopAt({ stops, name, at: gh?.at ?? null })?.key]));
   if (view.status === "loading") return list.child(skeleton({ ui }));
   if (message) return list.child(messageBox({ gh, ui, message }));
+  // Each group's row with its Tab stop.
+  const holders = getStopHolders({ stops, at: gh?.at ?? null });
   return list
     .children(stops.map((stop, i) => {
       const name = getStopName(stop);

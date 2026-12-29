@@ -44,12 +44,19 @@ const FOLLOW_MS = 50;
 const FOCUS_ASK_MS = 1000;
 const KEYS = [{ keystroke: "escape", action: "gh-escape", context: CONTEXT }, { keystroke: "tab", action: "gh-next", context: CONTEXT }, { keystroke: "shift-tab", action: "gh-prev", context: CONTEXT }, ...SEARCH_KEYS, ...MENU_KEYS];
 
+/** @type {GithubView | null} */
+let checkView = null;
+
 /** @param {any} view @returns {GithubState | null} */
 const stateOf = (view) => view.github ?? null;
 
 /** @param {{ view: any, cx: any }} params */
 export const init = ({ view, cx }) => {
-  if (checking()) return;
+  if (checking()) {
+    // Data only, made here: `herdr-app check` stops a draw at about 50 ms, and its store never changes.
+    checkView = readGithub();
+    return;
+  }
   /** @type {GithubState} */
   const gh = {
     handle: cx.focus_handle(), handles: makeFocusHandles(cx), order: [], tabAt: 0, menuHandle: cx.focus_handle(), search: InputState.new({ value: readGithub().text }), menuSearch: InputState.new({ value: "" }), name: InputState.new({ value: "" }),
@@ -89,7 +96,7 @@ export const handleFocus = ({ view, cx }) => {
 
 // The view as shown: in a render-check scene, the demo's with the scene's change.
 const readView = () => {
-  const view = readGithub();
+  const view = checkView ?? readGithub();
   return readGithubScene()?.change?.(view) ?? view;
 };
 

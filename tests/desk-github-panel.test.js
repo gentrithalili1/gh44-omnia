@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { followPlace, getGithubMessage, getGithubNotes, getGithubStops, getMoreText, getPlace, getRowLine, getShrinkingPart, getTitlePieces, stepGithubStop } from "../gh44-omnia/mods/gh44-desk/model/githubPanel.js";
 import { getFilterMenu, getFilterOptions, getFirstIndex, getRepoGroups, getPickStrip, getScopeGroups, getScopeValue, getShownChips, readScopeValue, stepFoot, getRowMenuGroups, hasRowSearch, stepOption } from "../gh44-omnia/mods/gh44-desk/model/githubMenus.js";
+import { getStopAt, getStopHolders, getStopName } from "../gh44-omnia/mods/gh44-desk/model/githubFocus.js";
 import { DESK_GITHUB_DEFAULTS, NO_ASSIGNEE } from "../gh44-omnia/mods/gh44-desk/model/githubFilters.js";
 
 const row = (/** @type {string} */ id) => /** @type {any} */ ({ id });
@@ -23,6 +24,21 @@ test("the stops are the heads and the rows of open groups; steps hold at the end
   assert.equal(step("group:needs", -1), "group:needs");
   assert.equal(step("pr:gone", 1), "pr:a");
   assert.equal(stepGithubStop({ stops: [], at: null, step: 1 }), null);
+});
+
+test("each head and open group has one Tab stop: the row last used, else its first", () => {
+  const listed = (/** @type {string} */ id, /** @type {string} */ group) => /** @type {any} */ ({ id, group });
+  const stops = getGithubStops(/** @type {any[]} */ ([
+    { ...GROUPS[0], rows: [listed("a", "needs"), listed("b", "needs")] }, { ...GROUPS[1], isFolded: false, rows: [listed("c", "wait")] },
+  ]));
+  const holders = (/** @type {string | null} */ at) => Object.fromEntries(getStopHolders({ stops, at }));
+  assert.deepEqual(holders(null), { "head:needs": "group:needs", "rows:needs": "pr:a", "head:wait": "group:wait", "rows:wait": "pr:c" });
+  assert.equal(holders("pr:b")["rows:needs"], "pr:b");
+  assert.equal(holders("pr:b")["rows:wait"], "pr:c");
+  assert.equal(holders("pr:gone")["rows:needs"], "pr:a");
+  for (const at of [null, "group:wait", "pr:b", "pr:gone"]) {
+    for (const stop of stops) assert.equal(holders(at)[getStopName(stop)], getStopAt({ stops, name: getStopName(stop), at })?.key);
+  }
 });
 
 test("typed words are marked in a title, any case, special characters too", () => {

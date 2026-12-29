@@ -137,13 +137,11 @@ export const button = ({ id, ui, label, variant = "default", size = "md", iconNa
   const textColor = isDisabled ? c.textDisabled : variant === "ghost" && isHover ? c.text : c[look.text];
   const isSolid = variant === "primary" || variant === "danger";
   const bg = isDisabled || !look.bg ? null : c[look.bg] ?? c.palette[look.bg];
-  const hover = isSolid
-    ? hoverLayer({ id: `${id}-hover`, ui, isOn: isHover, color: c.onSolid, radius }).opacity(isHover ? PRIMARY_HOVER_OPACITY : 0)
-    : hoverLayer({ id: `${id}-hover`, ui, isOn: isHover, color: c[look.hover], radius });
+  const [hover] = litLayers({ ui, radius, layers: [{ id: `${id}-hover`, isOn: isHover, color: isSolid ? c.onSolid : c[look.hover] }] });
+  if (hover && isSolid) hover.opacity(PRIMARY_HOVER_OPACITY);
   const el = div().id(id).relative().flex_none().h(isShort ? tokens.size.ctlHSm : tokens.size.ctlH).rounded(radius)
     .when(Boolean(bg), (b) => b.bg(bg ?? ""))
-    .child(hover)
-    .child(ringLayer({ id: `${id}-ring`, ui, isOn: isFocused, radius }))
+    .children([...(hover ? [hover] : []), ...litLayers({ ui, radius, layers: [{ id: `${id}-ring`, isOn: isFocused, isRing: true }] })])
     .child(h_flex().relative().h_full().items_center().gap(tokens.space.s3).px(isSmall ? tokens.space.s4 : tokens.space.s5)
       .text_size(isSmall ? tokens.type.xs : tokens.type.sm).font_weight(500).text_color(textColor).whitespace_nowrap()
       .when(Boolean(iconName), (b) => b.child(icon({ name: iconName ?? "", size: tokens.size.icon, color: textColor })))

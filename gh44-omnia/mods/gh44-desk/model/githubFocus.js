@@ -55,6 +55,18 @@ export const getStopAt = ({ stops, name, at }) => {
   return own.find((s) => s.key === at) ?? own[0] ?? null;
 };
 
+// Per Tab stop of the list, the key of the head or row that holds it (getStopAt), in one pass: a draw asks for them all.
+/** @param {{ stops: GithubStop[], at: string | null }} params @returns {Map<string, string>} */
+export const getStopHolders = ({ stops, at }) => {
+  /** @type {Map<string, string>} */
+  const holders = new Map();
+  for (const stop of stops) {
+    const name = getStopName(stop);
+    if (stop.key === at || !holders.has(name)) holders.set(name, stop.key);
+  }
+  return holders;
+};
+
 // Where Tab goes: a stop, or null past either end. From a stop that is not there, the first or the last.
 /** @param {{ order: string[], from: string | null, step: 1 | -1 }} params @returns {string | null} */
 export const stepFocus = ({ order, from, step }) => {

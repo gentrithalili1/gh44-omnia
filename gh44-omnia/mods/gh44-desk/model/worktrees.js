@@ -172,7 +172,7 @@ export const getGroup = (item) => {
 export const getHits = ({ items, tab, query }) => {
   const q = query.trim().toLowerCase();
   const hits = items.filter((i) => getTab(i) === tab && (!q || i.name.toLowerCase().includes(q) || (i.pr !== null && `#${i.pr.number}`.includes(q))));
-  return tab === "branch" ? hits : hits.map((item, n) => ({ item, n })).sort((a, b) => GROUP_ORDER.indexOf(getGroup(a.item)) - GROUP_ORDER.indexOf(getGroup(b.item)) || a.n - b.n).map((h) => h.item);
+  return tab === "branch" ? hits : hits.map((item, n) => ({ item, n, place: GROUP_ORDER.indexOf(getGroup(item)) })).sort((a, b) => a.place - b.place || a.n - b.n).map((h) => h.item);
 };
 
 // The one thing a row says: what stands in the way of removing it, else its PR.

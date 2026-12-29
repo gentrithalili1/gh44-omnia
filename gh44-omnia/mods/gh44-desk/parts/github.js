@@ -15,6 +15,7 @@ import { moveGithubSection, openGithubUrl, readGithub, refreshGithub, runGithubA
 import { openGithubDetails } from "../io/githubDetailsDialog.js";
 import { hoverLayer, iconButton, isHovered, islandHead, ringLayer, trackHover } from "../ui/kit.js";
 import { icon } from "../ui/icons.js";
+import { stepRow } from "../io/nav.js";
 import { closePanel } from "../io/panel.js";
 import { panelClose } from "./panelClose.js";
 import { MENU_KEYS } from "./newWorkSelect.js";
@@ -46,10 +47,14 @@ const OPEN_LABEL = "Pull requests on GitHub";
 const FOLLOW_MS = 50;
 // A PR details dialog that closed longer ago than this no longer moves the keyboard.
 const FOCUS_ASK_MS = 1000;
-const KEYS = [{ keystroke: "escape", action: "gh-escape", context: CONTEXT }, { keystroke: "tab", action: "gh-next", context: CONTEXT }, { keystroke: "shift-tab", action: "gh-prev", context: CONTEXT }, ...SEARCH_KEYS, ...MENU_KEYS];
+const KEYS = [{ keystroke: "escape", action: "gh-escape", context: CONTEXT }, { keystroke: "tab", action: "gh-next", context: CONTEXT }, { keystroke: "shift-tab", action: "gh-prev", context: CONTEXT },
+  { keystroke: "alt-up", action: "gh-move-up", context: CONTEXT }, { keystroke: "alt-down", action: "gh-move-down", context: CONTEXT }, ...SEARCH_KEYS, ...MENU_KEYS];
 
 /** @type {GithubView | null} */
 let checkView = null;
+// The panel's state, for a command that comes in at the tab row.
+/** @type {GithubState | null} */
+let shown = null;
 
 /** @param {any} view @returns {GithubState | null} */
 const stateOf = (view) => view.github ?? null;
@@ -68,6 +73,7 @@ export const init = ({ view, cx }) => {
     usedSet: null, focusAskAt: 0, menu: null, closedMenu: null, closedAt: 0, isSyncing: false, syncedText: readGithub().text, isFollowing: false, scene: 0, sectionDrag: emptySectionDrag(), isSkeletonDim: false, isPulsing: false,
   };
   view.github = gh;
+  shown = gh;
   cx.bind_keys(KEYS);
   gh.search.on("change", (/** @type {any} */ _e, /** @type {any} */ cx) => {
     gh.syncedText = gh.search.value();
@@ -264,15 +270,21 @@ const handleStop = ({ gh, stop, isDetails, cx }) => {
   else runGithubAction({ id: stop.row.id, cx });
 };
 
-// ⌥↑ ⌥↓ on a section's head: it moves one place, and keeps the keyboard.
-/** @param {{ gh: GithubState, e: any }} params @returns {boolean} the key was the head's */
-const handleMoveKey = ({ gh, e }) => {
-  const m = e.modifiers;
-  const step = e.key === "up" ? -1 : e.key === "down" ? 1 : null;
-  if (step === null || !m?.alt || m.control || m.platform || m.shift || gh.menu) return false;
-  const { groups } = readView();
-  const stops = getGithubStops(groups);
-  const stop = getStopAt({ stops, name: getFocusedStop(gh), at: gh.at });
+// The head or row the keyboard is on; name null: on the panel itself, after a click.
+/** @param {{ gh: GithubState, stops: GithubStop[], name: string | null }} params */
+const getLitStop = ({ gh, stops, name }) => (name === null ? stops.find((s) => s.key === gh.at) ?? null : getStopAt({ stops, name, at: gh.at }));
+
+// ⌥↑ ⌥↓ are Desk's agent row steps in keys.json. With the keyboard on a section's head they move that
+// section instead, and it keeps the keyboard. The panel binds them in its own, deeper key context; if
+// keys.json still wins, the tab row asks here first. False: no head has the keyboard.
+/** @param {1 | -1} step */
+export const moveFocusedSection = (step) => {
+  const gh = shown;
+  if (!gh || gh.menu) return false;
+  const name = getFocusedStop(gh);
+  if (name === null && !gh.handle.is_focused()) return false;
+  const stops = getGithubStops(readView().groups);
+  const stop = getLitStop({ gh, stops, name });
   if (stop?.kind !== "group") return false;
   const move = getSectionStep({ stops, id: stop.group.id, step });
   if (move) {
@@ -282,10 +294,15 @@ const handleMoveKey = ({ gh, e }) => {
   return true;
 };
 
+/** @param {{ step: 1 | -1, cx: any }} params */
+const handleMoveKey = ({ step, cx }) => {
+  if (!moveFocusedSection(step)) stepRow({ dir: step });
+  cx.notify();
+};
+
 // The old Omnia's list keys. True: the key was the panel's.
 /** @param {{ gh: GithubState, e: any, cx: any }} params */
 const handleKey = ({ gh, e, cx }) => {
-  if (handleMoveKey({ gh, e })) return true;
   // Only with the keyboard on the panel or a stop of it: a text field or a menu in it has its own keys, and
   // isSearchFocused comes from events a window in the background never gets. A chord is the window's.
   if ((!gh.handle.is_focused() && getFocusedStop(gh) === null) || gh.menu || e.modifiers?.control || e.modifiers?.platform || e.modifiers?.alt) return false;
@@ -296,7 +313,7 @@ const handleKey = ({ gh, e, cx }) => {
   }
   const stops = getGithubStops(readView().groups);
   const name = getFocusedStop(gh);
-  const stop = name === null ? stops.find((s) => s.key === gh.at) ?? null : getStopAt({ stops, name, at: gh.at });
+  const stop = getLitStop({ gh, stops, name });
   switch (e.key) {
     case "j":
     case "down":
@@ -458,6 +475,8 @@ export const render = ({ view: copy, ui, tab }) => {
     })
     .on_action("gh-next", (/** @type {any} */ _e, /** @type {any} */ cx) => handleStep({ gh, step: 1, cx }))
     .on_action("gh-prev", (/** @type {any} */ _e, /** @type {any} */ cx) => handleStep({ gh, step: -1, cx }))
+    .on_action("gh-move-up", (/** @type {any} */ _e, /** @type {any} */ cx) => handleMoveKey({ step: -1, cx }))
+    .on_action("gh-move-down", (/** @type {any} */ _e, /** @type {any} */ cx) => handleMoveKey({ step: 1, cx }))
     .on_action("gh-escape", (/** @type {any} */ _e, /** @type {any} */ cx) => handleEscape({ gh, cx }))
     // Tab came in from outside: nothing else tells the panel it has the keyboard now.
     .on_key_up((/** @type {any} */ e, /** @type {any} */ cx) => {

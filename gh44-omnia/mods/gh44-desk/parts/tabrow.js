@@ -32,6 +32,7 @@ import { getShownPanelTabs, getPanelCount, getPanelTabLabel } from "../model/pan
 import { openSettings, runOpenAtStart } from "../io/settings.js";
 import { SCENES, resetScene } from "./scenes.js";
 import { followStore } from "./conductor.js";
+import { moveFocusedSection } from "./github.js";
 import { stepMember, stepRow, jumpAttention } from "../io/nav.js";
 import { STEP } from "../model/nav.js";
 import { readTreeFocus, moveTeamSection, clearSelection } from "../io/tree.js";
@@ -247,6 +248,8 @@ export const handleCommand = ({ name, value, cx }) => {
         if (treeFocus.id) moveTeamSection({ id: treeFocus.id, dir: name === "rowNext" ? STEP.next : STEP.prev });
         return;
       }
+      // And with it on a section's head in the GitHub tab, they move that section.
+      if (moveFocusedSection(name === "rowNext" ? 1 : -1)) return;
       stepRow({ dir: name === "rowNext" ? STEP.next : STEP.prev });
       return;
     }

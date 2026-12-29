@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { getPrHandoff, getPrPlace, getPrToken } from "../gh44-omnia/mods/gh44-desk/model/githubNewWork.js";
-import { getDraftTitle, getOpeningPrompt, getPreselection, keepLastPlace, pickWhere, isOnlyGiven, isPromptChanged } from "../gh44-omnia/mods/gh44-desk/model/newWork.js";
+import { getCodeNote, getDraftTitle, getOpeningPrompt, getPreselection, keepLastPlace, pickWhere, getStartPlan, isOnlyGiven, isPromptChanged } from "../gh44-omnia/mods/gh44-desk/model/newWork.js";
 
 const URL = "https://github.com/orbit-labs/storefront/pull/1281";
 const PR = { id: "PR_1281", url: URL, number: 1281, title: "Cart: show the free shipping bar", branch: "feat/free-shipping-bar", isFork: false };
@@ -15,9 +15,9 @@ test("the PR's chip shows its number and title and sends its link; a long title 
   assert.ok(long.length <= 70 && long.endsWith("…"), long);
 });
 
-test("New work takes the PR's branch, but not a fork's, which is not on origin", () => {
+test("New work takes the PR's branch, a fork's as the local one it is fetched into", () => {
   assert.equal(getPrHandoff(PR).branch, "feat/free-shipping-bar");
-  assert.equal(getPrHandoff({ ...PR, isFork: true }).branch, "");
+  assert.equal(getPrHandoff({ ...PR, isFork: true }).branch, "pr-1281-feat/free-shipping-bar");
   assert.equal(getOpeningPrompt({ handoff: getPrHandoff(PR), drafts: [] }).token?.text, URL);
   assert.equal(getOpeningPrompt({ handoff: getPrHandoff(PR), drafts: [] }).fromPr, "PR_1281", "its row gets the keyboard back");
 });
@@ -62,4 +62,30 @@ test("a PR opens in a new worktree on its repo for that open only: your last rep
     assert.deepEqual(open(once), last, "yours again");
     assert.deepEqual(open(fromPr(once)), last, "after a second PR too");
   }
+});
+
+const FORK = "pr-1281-feat/free-shipping-bar";
+test("a fork's PR starts with omnia-work --pr and its link; without the link, or with another branch, with --branch", () => {
+  const args = (/** @type {string} */ text, /** @type {string} */ branch, checkout = "new") => {
+    const plan = getStartPlan({ text, branch, choice: { space: null, repo: "shop", checkout, type: "agent", machine: "local" }, space: null, lead: null, nonce: "n1" });
+    return plan.kind === "work" ? plan.args : plan.kind;
+  };
+  assert.deepEqual(args(`${URL} why?`, FORK), ["--repo", "shop", "--pr", URL]);
+  assert.deepEqual(args("why?", FORK), ["--repo", "shop", "--branch", FORK]);
+  assert.deepEqual(args(`${URL} why?`, "mine"), ["--repo", "shop", "--branch", "mine"]);
+  assert.deepEqual(args(`${URL} why?`, "pr-12-x"), ["--repo", "shop", "--branch", "pr-12-x"], "another PR's number");
+  assert.deepEqual(args(`${URL} why?`, FORK, "main"), ["--repo", "shop", "--no-worktree"]);
+});
+
+test("the form says which code a fork's PR, or a changed branch, starts from", () => {
+  const note = (/** @type {Partial<Parameters<typeof getCodeNote>[0]>} */ p) => getCodeNote({ text: `${URL} why?`, branch: FORK, opened: FORK, checkout: "new", isChild: false, isLocal: true, ...p });
+  assert.match(note({}) ?? "", /^Starts from the code of PR #1281, fetched from its fork/);
+  assert.match(note({ opened: null }) ?? "", /^Starts from the code of PR #1281/, "a saved draft of it too");
+  assert.match(note({ isChild: true }) ?? "", /^Starts from the default branch, not from PR #1281/);
+  assert.match(note({ text: "why?" }) ?? "", /link is no longer in the prompt/);
+  assert.match(note({ branch: "mine" }) ?? "", /^Not the PR's branch/);
+  assert.equal(note({ branch: PR.branch, opened: PR.branch }), null, "the field says it");
+  assert.equal(note({ checkout: "main" }), null);
+  assert.equal(note({ isLocal: false }), null);
+  assert.equal(note({ branch: "mine", opened: null }), null, "not from a PR");
 });

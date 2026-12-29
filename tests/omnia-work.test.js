@@ -1,10 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { getPrHandoff } from "../gh44-omnia/mods/gh44-desk/model/githubNewWork.js";
+import { getStartPlan } from "../gh44-omnia/mods/gh44-desk/model/newWork.js";
 
 const BIN = fileURLToPath(new URL("../gh44-omnia/bin/", import.meta.url));
 
@@ -81,4 +83,54 @@ test("--model and --effort go to Claude, before its first message; without them 
   const p = runWork({ home: plain.home, args: ["--repo", plain.repo, "--no-worktree", "--", "fix it"] });
   assert.match(p.calls.find((c) => c.startsWith("run\t")) ?? "", /-- claude --permission-mode auto -- fix it$/);
   assert.match(runWork({ home, args: ["--help"] }).stdout, /--model/);
+});
+
+// origin is a bare repo under a github.com folder, so its name reads as o/shop. PR 7 is a fork's: its head is only at refs/pull/7/head.
+const makeForkPr = () => {
+  const { home, repo } = makeHome();
+  const git = (cwd, ...args) => {
+    const r = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, encoding: "utf8" });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout.trim();
+  };
+  const origin = join(home, "github.com", "o", "shop.git");
+  mkdirSync(origin, { recursive: true });
+  git(origin, "init", "-q", "--bare", "-b", "main");
+  git(repo, "checkout", "-q", "-B", "main");
+  git(repo, "commit", "-q", "--allow-empty", "-m", "main");
+  git(repo, "remote", "add", "origin", origin);
+  git(repo, "push", "-q", "origin", "main");
+  git(repo, "remote", "set-head", "origin", "main");
+  const main = git(repo, "rev-parse", "HEAD");
+  const head = git(repo, "commit-tree", "-p", main, "-m", "the fork's", "HEAD^{tree}");
+  git(repo, "push", "-q", "origin", `${head}:refs/pull/7/head`);
+  mkdirSync(join(home, "app"));
+  writeFileSync(join(home, "app", "settings.json"), JSON.stringify({ worktrees: { directory: join(home, "wt") } }));
+  const gh = join(home, ".local", "bin", "gh");
+  writeFileSync(gh, `#!/usr/bin/env bash\n[ "$3 $5" = "7 o/shop" ] && printf '7\\tfix/y\\ttrue\\thttps://github.com/o/shop/pull/7\\n'\n`);
+  chmodSync(gh, 0o755);
+  return { home, repo, git, main, head };
+};
+
+test("a fork's PR from Desk's New work: the worktree is on the PR's code, not on main", () => {
+  const { home, repo, git, main, head } = makeForkPr();
+  const link = "https://github.com/o/shop/pull/7";
+  const { branch } = getPrHandoff({ id: link, url: link, number: 7, title: "Fix y", branch: "fix/y", isFork: true });
+  const plan = getStartPlan({ text: `${link} why?`, branch, choice: { space: null, repo, checkout: "new", type: "agent", machine: "local" }, space: null, lead: null, nonce: "n1" });
+  assert.equal(plan.kind, "work");
+  const run = () => runWork({ home, args: [...plan.args, ...plan.tail] });
+  const r = run();
+  assert.equal(r.status, 0, r.stderr);
+  const folder = r.stdout.trim();
+  assert.deepEqual([git(folder, "rev-parse", "HEAD"), git(folder, "branch", "--show-current")], [head, branch]);
+  assert.notEqual(head, main);
+  assert.equal(realpathSync(run().stdout.trim()), realpathSync(folder), "a second start reuses it");
+});
+
+test("--pr with a link to another repo's PR fails and makes no worktree", () => {
+  const { home, repo } = makeForkPr();
+  const r = runWork({ home, args: ["--repo", repo, "--pr", "https://github.com/o/other/pull/7", "--", "x"] });
+  assert.equal(r.status, 1);
+  assert.equal(r.stderr, "omnia-work: https://github.com/o/other/pull/7 is not a PR of o/shop.\n");
+  assert.equal(existsSync(join(home, "wt")), false);
 });

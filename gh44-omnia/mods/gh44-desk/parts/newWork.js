@@ -24,7 +24,7 @@ import { div } from "gpui-kit";
 import { v_flex, h_flex, TextareaState, Textarea, InputState, Input, ScrollHandle, Popup } from "gpui-base";
 import { props, closeOverlay, exec, spaces, checking, home, pickFolder } from "herdr";
 import {
-  NEW_WORK_COPY, getWhereValue, getWhereLabel, getWhereGroups, pickWhere, pickMachine, filterGroups, getChoiceRepo, getRepoMain,
+  NEW_WORK_COPY, getWhereValue, getWhereLabel, getCodeNote, getWhereGroups, pickWhere, pickMachine, filterGroups, getChoiceRepo, getRepoMain,
   getCheckoutOptions, fitCheckout, getTypeGroups, getTypeLabel, getLeadChoices, getTypeValue, readTypeValue, getMachineOptions, getOptionLabel, fitChoice, pickSpace,
   getStartProblem, getProblemText, isPromptFixed, getSuggestedWorktree, getPickerQuery, getLinkMatches,
   getPlusGroups, getStartTexts, hasPastedImage, getPickPlace, PLUS_RECENT,
@@ -1803,7 +1803,6 @@ const sentence = ({ view, ui }) => {
 // already work there (their files change too).
 /** @param {{ view: any, ui: Ui }} params */
 const switchNote = ({ view, ui }) => {
-  const { tokens, c } = ui;
   const nw = stateOf(view);
   if (!nw) return null;
   const { repo, spaceRepos } = readWhere(nw);
@@ -1812,8 +1811,25 @@ const switchNote = ({ view, ui }) => {
   if (!picked || picked === NEW_BRANCH || nw.problem === "switch") return null;
   const inMain = spaceRepos.filter((s) => s.repo === repo && !s.isWorktree).map((s) => s.space);
   const agents = readWorld().members.filter((m) => m.space !== null && inMain.includes(m.space)).length;
-  return div().id("nw-switch-note").w_full().px(tokens.space.s5).pb(tokens.space.s5).mt(-tokens.space.s3)
-    .text_size(tokens.type.sm).text_color(c.textMuted).child(NEW_WORK_COPY.switchNote({ ...readMainBranch(picked), agents }));
+  return noteLine({ ui, id: "nw-switch-note", text: NEW_WORK_COPY.switchNote({ ...readMainBranch(picked), agents }) });
+};
+
+// Under the line: the code a new worktree starts from, for a fork's PR or a PR's branch you changed.
+/** @param {{ view: any, ui: Ui }} params */
+const codeNote = ({ view, ui }) => {
+  const nw = stateOf(view);
+  if (!nw) return null;
+  const { isChild, isLocal } = readWhere(nw);
+  const text = getCodeNote({
+    text: nw.input.value(), branch: nw.branch.value(), opened: nw.given?.branch || null, checkout: getFieldKey(nw) === "checkout" ? NEW_WORKTREE : "", isChild, isLocal,
+  });
+  return text ? noteLine({ ui, id: "nw-code-note", text }) : null;
+};
+
+/** @param {{ ui: Ui, id: string, text: string }} params */
+const noteLine = ({ ui, id, text }) => {
+  const { tokens, c } = ui;
+  return div().id(id).w_full().px(tokens.space.s5).pb(tokens.space.s5).mt(-tokens.space.s3).text_size(tokens.type.sm).text_color(c.textMuted).child(text);
 };
 
 // The rail takes the keyboard on Tab: its keys walk, open, delete and undo.
@@ -1932,7 +1948,7 @@ export const render = ({ view, ui }) => {
   const area = isFull && size
     ? { width: size.width - 2 * FULL_INSET - railW, height: size.height - 2 * FULL_INSET }
     : { width: mainW, height: DIALOG_BOX.height };
-  const note = switchNote({ view, ui });
+  const note = switchNote({ view, ui }) ?? codeNote({ view, ui });
   const problem = nw?.problem ?? null;
   const isPromptInvalid = problem === "empty" || problem === "images";
   const main = v_flex().id("nw-main").relative()

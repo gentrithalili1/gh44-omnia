@@ -96,6 +96,10 @@ export const NEW_WORK_COPY = {
   worktreePlaceholder: "new worktree",
   branchTip: "The new worktree's branch",
   branchMissing: "Name the new worktree's branch to start.",
+  forkNote: (/** @type {{ number: string, branch: string }} */ { number, branch }) => `Starts from the code of PR #${number}, fetched from its fork into ${branch}.`,
+  forkChildNote: (/** @type {{ number: string }} */ { number }) => `Starts from the default branch, not from PR #${number}: a sub agent can't fetch a fork's PR. Pick Agent or Lead for its code.`,
+  forkLinkNote: "Starts from the default branch: the PR's link is no longer in the prompt.",
+  notPrNote: (/** @type {{ branch: string }} */ { branch }) => `Not the PR's branch (${branch}): a new branch starts from the default branch.`,
   open: "open",
   linksLoading: "Loading PRs and issues…",
   linksFailed: "gh could not list them: type #number",
@@ -618,6 +622,33 @@ export const cleanBranch = (typed) => typed.trim().replace(BRANCH_BAD, "-").repl
 /** @param {{ text: string, isChild: boolean }} params */
 export const getSuggestedWorktree = ({ text, isChild }) => getSuggestedBranch({ task: text, isUnderLead: isChild }) ?? "";
 
+// A fork's PR has no branch on origin: omnia-work --pr fetches it into this local one.
+/** @param {{ number: number | string, branch: string }} pr */
+export const getForkBranch = ({ number, branch }) => `pr-${number}-${branch}`;
+const FORK_BRANCH = /^pr-(\d+)-./;
+const PR_LINKS = /https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/(\d+)/g;
+
+// The fork's PR a new worktree starts from: its branch is named as getForkBranch does and the prompt
+// has that PR's link (so a saved draft still knows). null: none.
+/** @param {{ text: string, branch: string }} params @returns {{ number: string, link: string } | null} */
+export const getForkPr = ({ text, branch }) => {
+  const number = cleanBranch(branch).match(FORK_BRANCH)?.[1];
+  const link = number ? [...text.matchAll(PR_LINKS)].find((m) => m[1] === number) : null;
+  return number && link ? { number, link: link[0] } : null;
+};
+
+// The form's line on which code a new worktree starts from, where the branch field alone does not
+// say it: a fork's PR, or a PR whose branch you changed. opened: the branch a PR filled in.
+/** @param {{ text: string, branch: string, opened: string | null, checkout: string, isChild: boolean, isLocal: boolean }} params @returns {string | null} */
+export const getCodeNote = ({ text, branch, opened, checkout, isChild, isLocal }) => {
+  const name = cleanBranch(branch);
+  if (!isLocal || checkout !== NEW_WORKTREE || !name) return null;
+  const fork = getForkPr({ text, branch });
+  if (fork) return isChild ? NEW_WORK_COPY.forkChildNote(fork) : NEW_WORK_COPY.forkNote({ number: fork.number, branch: name });
+  if (opened && name !== cleanBranch(opened)) return NEW_WORK_COPY.notPrNote({ branch: opened });
+  return FORK_BRANCH.test(name) && opened ? NEW_WORK_COPY.forkLinkNote : null;
+};
+
 /** @typedef {"empty" | "images" | "branch"} NwFormProblem */
 // What only git or the CLI can say once Start asks them, with its line for the form.
 /** @typedef {{ problem: "switch" | "model", text: string }} NwRefusal */
@@ -682,6 +713,13 @@ const getRepoCheckout = ({ checkout, branch, worktrees }) => {
   return { kind: "main" };
 };
 
+// omnia-work's --branch <name> as --pr <link>: a fork's branch it must fetch.
+/** @param {{ args: string[], link: string }} params */
+const toPrArgs = ({ args, link }) => {
+  const at = args.indexOf("--branch");
+  return at < 0 ? args : [...args.slice(0, at), "--pr", link, ...args.slice(at + 2)];
+};
+
 // What Start runs (desk.js startNew, 03 §2.5):
 // - a child: omnia-child as if from the lead's terminal, in the lead's folder (current), the repo's
 //   main checkout or a worktree of it (--folder), or a new worktree (--worktree, its branch typed:
@@ -728,13 +766,14 @@ export const getStartPlan = ({ text, prompt = null, choice, space, lead, nonce, 
   // A space whose repo is not read (no git, or not yet): omnia-work on its folder.
   const repoArg = repo === AUTO_REPO && space?.folder ? space.folder : repo;
   const known = repoArg === repo ? spaceRepos : [];
+  const fork = choice.checkout === NEW_WORKTREE ? getForkPr({ text: task, branch: typed }) : null;
   const plan = getRepoStartPlan({
     task, repo: repoArg, checkout: getRepoCheckout({ checkout: choice.checkout, branch: typed, worktrees }), isLead: isLeadType,
     spaceRepos: known, ownSpace: choice.space,
   });
   switch (plan.kind) {
     case "tab": return { kind: "tab", space: plan.space, name, task: first, labels };
-    case "work": return { kind: "work", command: "omnia-work", args: [...plan.args, ...(isLeadType ? ["--lead"] : [])], tail: getWorkPromptArgs({ first, task }), labels };
+    case "work": return { kind: "work", command: "omnia-work", args: [...(fork ? toPrArgs({ args: plan.args, link: fork.link }) : plan.args), ...(isLeadType ? ["--lead"] : [])], tail: getWorkPromptArgs({ first, task }), labels };
     case "machine": return { kind: "space", machine: plan.machine, name, task: first, labels };
     default: {
       /** @type {never} */

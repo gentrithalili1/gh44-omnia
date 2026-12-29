@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# omnia-work --repo <auto|repo> [--branch <branch> | --pr <number>] [--linear <ID>] [--extra] [--no-worktree] [--model <model>] [--effort <level>] [--prompt <text>] -- <task>
+# omnia-work --repo <auto|repo> [--branch <branch> | --pr <number|link>] [--linear <ID>] [--extra] [--no-worktree] [--model <model>] [--effort <level>] [--prompt <text>] -- <task>
 # omnia-work --list-repos
 #
 # The New agent box (mods/gh44-agents): a worktree of the repo as a new Herdr space, with Claude
@@ -9,7 +9,7 @@
 #                No clear repo: Claude opens in the repos folder and asks you which.
 #   --repo <r>   a folder, a path in the repos folder (group/repo), or a repo name there (a name
 #                two groups share is refused: give its path)
-#   --pr <n>     the PR's branch (a fork PR: a local pr-<n>-<branch>); --branch a branch; else one named from the task
+#   --pr <n|link>  the PR's branch (a fork PR: a local pr-<n>-<branch>; a link to another repo's PR fails); --branch a branch; else one named from the task
 #   --no-worktree  no worktree: a new space in the repo's main checkout
 #   --lead         Claude starts as a lead: its terminal gets omnia.role=lead (the sidebar's crown)
 #   --model, --effort  Claude's model and effort, for this session only (default: your Claude settings)
@@ -103,9 +103,15 @@ fi
 if [ -n "$pr" ]; then
   github=$(git -C "$main" remote get-url origin | sed -E 's#^.*github\.com[:/]##; s#\.git$##') \
     || fail "No origin remote in $(basename "$main")."
-  head=$(gh pr view "$pr" --repo "$github" --json number,headRefName,isCrossRepository \
-    -q '[.number, .headRefName, .isCrossRepository] | @tsv') || fail "No PR $pr in $github."
-  IFS=$'\t' read -r number branch is_fork <<< "$head"
+  # A link is looked up by its number in this repo, then must be the same PR.
+  link=""
+  if [[ $pr =~ ^https://github\.com/[^/]+/[^/]+/pull/([0-9]+)$ ]]; then link=$pr; pr=${BASH_REMATCH[1]}; fi
+  head=$(gh pr view "$pr" --repo "$github" --json number,headRefName,isCrossRepository,url \
+    -q '[.number, .headRefName, .isCrossRepository, .url] | @tsv') || fail "No PR $pr in $github."
+  IFS=$'\t' read -r number branch is_fork url <<< "$head"
+  if [ -n "$link" ] && [ "$(tr '[:upper:]' '[:lower:]' <<< "$link")" != "$(tr '[:upper:]' '[:lower:]' <<< "$url")" ]; then
+    fail "$link is not a PR of $github."
+  fi
   # A fork's branch is not on origin: its head goes into a local pr-<n>-<branch>. A failed fetch is
   # fine when that branch is there already (checked out, or moved on locally).
   if [ "$is_fork" = true ]; then

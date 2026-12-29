@@ -72,12 +72,12 @@ const newWorkRepo = (tools) => {
 };
 
 // Opened from a PR in the GitHub tab: its repo, its branch for a new worktree, the PR as a chip.
-/** @param {SceneTools} tools */
-const newWorkPr = (tools) => {
+/** @param {SceneTools} tools @param {{ isFork?: boolean }} [options] */
+const newWorkPr = (tools, { isFork = false } = {}) => {
   base(tools);
   const [repo] = DEMO_GITHUB_REPOS;
   const pr = getDemoPrs({ repo: repo.repo, now: Date.now() }).find((p) => p.number === 1281);
-  if (pr) openPrNewWork({ pr, repo });
+  if (pr) openPrNewWork({ pr: { ...pr, isFork }, repo });
 };
 
 // A named prompt on a main checkout: the Name row holds "Flaky CI", the 200 tall field the prompt.
@@ -267,6 +267,8 @@ export const NEW_WORK_SCENES = {
   "new-work-started-agent": startedAgent,
   "new-work-pr": newWorkPr,
   "new-work-pr-light": newWorkPr,
+  "new-work-pr-fork": (tools) => newWorkPr(tools, { isFork: true }),
+  "new-work-pr-fork-light": (tools) => newWorkPr(tools, { isFork: true }),
   "new-work-repo": newWorkRepo,
   "new-work-repo-light": newWorkRepo,
   "new-work-current": newWorkCurrent,

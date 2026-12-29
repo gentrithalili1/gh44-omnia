@@ -20,7 +20,7 @@ const THREAD_COMMENTS_FETCHED = 30;
 const getFields = ({ hasComments }) => `number title url isDraft createdAt additions deletions reviewDecision headRefName isCrossRepository mergeable
   author { login avatarUrl(size: 40) }
   assignees(first: 5) { nodes { login } }
-  labels(first: 5) { nodes { name color } }
+  labels(first: 20) { nodes { name color } }
   reviewRequests(first: 10) { nodes { requestedReviewer { ... on User { login } ... on Team { name combinedSlug } } } }
   latestReviews(first: 10) { nodes { author { login } state submittedAt } }
   commits(last: 1) { nodes { commit { committedDate statusCheckRollup { state contexts(first: ${CHECKS_FETCHED}) { nodes {

@@ -62,7 +62,7 @@ export const getGithubType = (id) => {
 export const isOthersType = (id) => id === "othersReadyToApprove" || id === "othersReplied" || id === "othersPullRequest";
 
 // The review skills by gh44-omnia's rule (settings.js getReviewSkills): the built-in one, and the first its
-// Settings show for "Someone else's PR". A row's menu puts them first.
+// Settings show for "Someone else's PR".
 const BUILT_IN_REVIEW_SKILL = "gh44-code-review";
 // Its entries that are no skill: "(open)", "(checks)" and the like, and Ask.
 const NO_SKILL = /^(\(.*\)|ask)$/;

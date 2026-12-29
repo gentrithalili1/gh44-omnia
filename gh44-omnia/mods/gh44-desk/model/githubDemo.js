@@ -3,6 +3,7 @@
 // lib/omnia/github.js reads. People, repos and PRs are invented. The filters GitHub's search runs on
 // the real list run here instead.
 import { HOUR_MS } from "../lib/omnia/time.js";
+import { PALETTE } from "./tokens.js";
 import { NO_ASSIGNEE, SMALLEST_SORT, isTextMatch } from "./githubFilters.js";
 
 /** @typedef {import("./githubTypes.js").GithubPr} GithubPr */
@@ -24,6 +25,13 @@ export const DEMO_SAVED_SETS = {
 };
 // Demo agents (model/demo.js) at work on a sample PR, by PR number.
 export const DEMO_PR_AGENTS = { 1284: "t71" };
+
+const C = PALETTE.dark;
+/** @type {Record<string, string>} */
+const LABEL_COLORS = {
+  refactor: C.lavender, cart: C.sky, checkout: C.ochre, "ready-for-review": C.sage, bug: C.red, "promo-codes": C.rose, payments: C.seafoam, search: C.skySolid, performance: C.clay,
+  wishlist: C.roseSolid, tokens: C.lavenderSolid,
+};
 
 /**
  * @typedef {{ number: number, title: string, author: string, hours: number, size: [number, number], branch: string, repo?: string, labels?: string[],
@@ -59,7 +67,7 @@ const SAMPLES = [
   },
   { number: 1288, title: "Product page: lazy-load the gallery", author: "priya-s", hours: 3, size: [120, 44], branch: "perf/gallery-lazy", labels: ["performance", "ready-for-review"], users: [DEMO_LOGIN], ci: "pending",
     news: { kind: "asked", by: "priya-s", hours: 2.8 } },
-  { number: 1284, title: "Checkout: keep the promo code on refresh", author: DEMO_LOGIN, hours: 25, size: [44, 6], branch: "fix/promo-refresh", labels: ["checkout", "bug"], ci: "failing", failing: "e2e / checkout" },
+  { number: 1284, title: "Checkout: keep the promo code on refresh", author: DEMO_LOGIN, hours: 25, size: [44, 6], branch: "fix/promo-refresh", labels: ["checkout", "bug", "ready-for-review", "promo-codes"], ci: "failing", failing: "e2e / checkout" },
   { number: 1276, title: "Account: move saved addresses", author: DEMO_LOGIN, hours: 98, size: [310, 285], branch: "refactor/addresses", labels: ["refactor"], users: ["theo-r"] },
   { number: 1290, title: "Header: smaller logo on phones", author: DEMO_LOGIN, hours: 1, size: [8, 8], branch: "fix/header-logo", labels: ["bug"], ci: "pending" },
   { number: 1269, title: "Wishlist: share a list by link", author: DEMO_LOGIN, hours: 144, size: [402, 17], branch: "feat/wishlist-share", labels: ["wishlist"], isDraft: true },
@@ -83,7 +91,7 @@ const toPr = ({ sample: s, now }) => {
   const at = (hours) => new Date(now - hours * HOUR_MS).toISOString();
   return {
     id: url, number: s.number, title: s.title, url, author: s.author, authorAvatarUrl: null, assignees: s.author === DEMO_LOGIN ? [DEMO_LOGIN] : [],
-    branch: s.branch, isFork: false, isDraft: s.isDraft === true, hasConflicts: s.hasConflicts === true, labels: s.labels ?? [], labelColors: {},
+    branch: s.branch, isFork: false, isDraft: s.isDraft === true, hasConflicts: s.hasConflicts === true, labels: s.labels ?? [], labelColors: LABEL_COLORS,
     ci: s.ci ?? "passing", failingChecks: s.failing ? [s.failing] : [], requestedUsers: s.users ?? [],
     requestedTeams: (s.teams ?? []).map((label) => ({ value: `${OWNER}/${label}`, label })),
     reviewers: (s.reviews ?? []).map((r) => r.author), reviews: (s.reviews ?? []).map((r) => ({ author: r.author, state: r.state, submittedAt: at(r.hours) })),

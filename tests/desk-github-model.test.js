@@ -65,6 +65,12 @@ test("the sample PRs fall into the six groups, needs you first and the most pres
   assert.equal(getGithubGroups({ rows: rows(), sort: "newest", fold: { wait: true }, isNarrowed: true }).some((g) => g.isFolded), false);
 });
 
+test("a row carries its age, size and labels with their colors", () => {
+  const pr = PRS.find((p) => p.number === 1284);
+  const { age, additions, deletions, labels } = row({ ...pr, labelColors: { bug: "#ff0000" } });
+  assert.deepEqual([age, additions, deletions, labels.slice(0, 2)], ["1d", 44, 6, [{ name: "checkout", color: null }, { name: "bug", color: "#ff0000" }]]);
+});
+
 test("a row says why in one line", () => {
   assert.equal(words(row(byNumber(1277))), "Conflicts · 4d");
   assert.equal(words(row(byNumber(1279))), "Ready to merge · 1d");

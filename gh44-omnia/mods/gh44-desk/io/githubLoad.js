@@ -54,6 +54,9 @@ const STORED_DIR = "data/gh44-desk/github";
 const cache = new Map();
 /** @type {Set<string>} */
 const inflight = new Set();
+// Of those, the ones a refresh the person asked for waits on.
+/** @type {Set<string>} */
+const askedFor = new Set();
 /** @type {Record<string, import("../model/githubRepos.js").RepoPlace & { at: number }>} */
 const places = {};
 // The filters' lists, by getOptionsKey, and the skills, by getSkillsKey. items null: never read; failures: failed reads since the last good one.
@@ -201,15 +204,20 @@ const getWanted = ({ repo, filters, text }) => {
   return { key: isTextInQuery ? getListKey(repo, query) : baseKey, query, isTextInQuery };
 };
 
-// The list to show: the wanted one, else the repo's last while the wanted one loads.
+// The list to show; entry null: GitHub has not answered this search yet.
 /** @param {{ repo: string } & GithubSearch} params @returns {{ entry: GithubEntry | null, isTextInQuery: boolean, isLoading: boolean }} */
 export const getListEntry = (params) => {
   const { key, isTextInQuery } = getWanted(params);
-  const entry = cache.get(key) ?? null;
-  const isLoading = inflight.has(key) || inflight.has(getNeedsKey(params.repo));
-  if (entry?.prs || entry?.error) return { entry, isTextInQuery, isLoading };
-  return { entry: lastList?.repo === params.repo ? lastList.entry : null, isTextInQuery: false, isLoading: true };
+  return { entry: cache.get(key) ?? null, isTextInQuery, isLoading: inflight.has(key) || inflight.has(getNeedsKey(params.repo)) };
 };
+
+// The repo's last list, whatever its search: the filters keep its people and labels while another loads.
+/** @param {string} repo @returns {GithubPr[]} */
+export const getLastPrs = (repo) => (lastList?.repo === repo ? lastList.entry.prs ?? [] : []);
+
+// Whether a refresh the person asked for still runs in the repo; one Desk starts by itself never counts.
+/** @param {string} repo */
+export const isUserRefreshing = (repo) => [...askedFor].some((key) => key === getNeedsKey(repo) || key.startsWith(getListKey(repo, "")));
 
 // ── Loading ──
 
@@ -285,6 +293,7 @@ const ensurePrs = ({ cx, repo, key, query, hasComments, maxAge }) => {
       if (result.status === "success" && (hasComments || key === savedKeys.get(repo))) save({ cx, repo });
     } finally {
       inflight.delete(key);
+      askedFor.delete(key);
       bumpGithub();
       // The next one without waiting for the tick; a failed one waits its time.
       lookNow();
@@ -594,7 +603,11 @@ export const forgetFresh = ({ repo }) => {
   for (const [key, entry] of cache) if (key.startsWith(`list|${repo}|`) || key === getNeedsKey(repo)) cache.set(key, { ...entry, error: null, at: 0 });
   for (const field of OPTION_FIELDS) forgetList(getOptionsKey({ repo, field }));
   forgetSkills();
+  // Words just typed are asked about now too.
+  typedAt = 0;
   lookNow();
+  for (const key of inflight) if (key === getNeedsKey(repo) || key.startsWith(getListKey(repo, ""))) askedFor.add(key);
+  bumpGithub();
 };
 
 export const markTyped = () => { typedAt = Date.now(); };
@@ -666,6 +679,7 @@ export const startGithubLoads = ({ cx, readWanted, onLook }) => {
   };
   // The last owner's loads ended with its copy, and may not have said so.
   inflight.clear();
+  askedFor.clear();
   owner = cx;
   // A copy still running beside a newer one stops: a load it starts would end with it, marked as running for good.
   cx.spawn(async (/** @type {any} */ inner) => {

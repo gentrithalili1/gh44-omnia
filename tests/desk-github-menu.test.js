@@ -29,31 +29,25 @@ const copied = [];
 const cx = { spawn: (f) => void f(cx), sleep: async () => {}, write_to_clipboard: (t) => copied.push(t), open_url: () => { throw new Error("demo opens nothing"); } };
 const LINKS = ["open", "copyId", "copyLink", "copyBranch"];
 
-test("the skills that fit come first with the picked one on top, then the others, links and copies, Details", () => {
+test("the one picked skill, New work with a prompt, links and copies, Details", () => {
   const review = byType("othersPullRequest");
-  const menu = ids(github.readGithubMenu(review.id).sections);
-  assert.deepEqual(Object.keys(menu), ["fits", "other", "links", "more"]);
-  assert.deepEqual(menu.fits, ["skill:gh44-code-review"]);
-  assert.ok(menu.other.includes("skill:gh44-debug") && !menu.other.includes("skill:gh44-address-review"), "no skill for my own PRs");
-  assert.deepEqual([menu.links, menu.more], [LINKS, ["details"]]);
+  const menuOf = (id) => ids(github.readGithubMenu(id).sections);
+  assert.deepEqual(menuOf(review.id), { run: ["skill:gh44-code-review", "newWork"], links: LINKS, more: ["details"] });
   github.setGithubChoice({ typeId: "othersPullRequest", choice: "security-review" });
-  assert.deepEqual(ids(github.readGithubMenu(review.id).sections).fits, ["skill:security-review", "skill:gh44-code-review"]);
-
-  const mine = ids(github.readGithubMenu(byType("myConflicts").id).sections);
-  assert.deepEqual(mine.fits, ["skill:gh44-resolve-conflicts", "skill:gh44-address-review"]);
-  assert.ok(!mine.other.includes("skill:gh44-code-review"));
-  assert.ok(ids(github.readGithubMenu(byType("othersReadyToApprove").id).sections).fits.length > 0, "a type that only opens has skills too");
+  assert.deepEqual(menuOf(review.id).run, ["skill:security-review", "newWork"]);
+  github.setGithubChoice({ typeId: "othersPullRequest", choice: "open" });
+  assert.deepEqual(menuOf(review.id), { run: ["newWork"], links: LINKS, more: ["details"] }, "Open on GitHub once");
+  github.setGithubChoice({ typeId: "othersPullRequest", choice: "gh44-code-review" });
 });
 
-test("an agent on the PR comes first; a start under way turns the skills off; one not installed is left out", () => {
+test("the skill stays first with an agent on the PR; a start under way turns it off; one not installed is left out", () => {
   const busy = rows().find((r) => r.agent);
-  assert.deepEqual(github.readGithubMenu(busy.id).sections[0].items[0].id, "agent");
+  assert.match(github.readGithubMenu(busy.id).sections[0].items[0].id, /^skill:/);
   const row = byType("myConflicts");
-  const all = getGithubMenu({ reviewSkills: ["gh44-code-review"], row, choice: "gone", skills: [{ name: "gh44-address-review" }, { name: "x", description: "Does x" }], isStarting: true });
-  assert.deepEqual(ids(all).fits, ["skill:gh44-address-review"]);
-  assert.ok(all.every((s) => s.items.every((i) => i.isDisabled === i.id.startsWith("skill:"))));
-  assert.equal(getGithubMenu({ reviewSkills: ["gh44-code-review"], row, choice: "a", skills: [{ name: "a", description: "Does a" }], isStarting: false })[0].items[0].tip, "Does a");
-  assert.deepEqual(ids(getGithubMenu({ reviewSkills: ["gh44-code-review"], row, choice: "a", skills: null, isStarting: false })).other, undefined, "not listed yet");
+  const run = (params) => getGithubMenu({ row, choice: "a", skills: [{ name: "a", description: "Does a" }], isStarting: false, ...params })[0].items;
+  assert.deepEqual([run({})[0].tip, run({ isStarting: true }).map((i) => i.isDisabled)], ["Does a", [true, false]]);
+  assert.deepEqual(run({ choice: "gone" }).map((i) => i.id), ["newWork"]);
+  assert.deepEqual(run({ skills: null }).map((i) => i.id), ["skill:a", "newWork"], "not listed yet");
   assert.equal(github.readGithubMenu("https://github.com/o/r/pull/1"), null);
 });
 

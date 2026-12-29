@@ -19,10 +19,10 @@ import { OPEN_CHOICE, OPEN_LABEL, getGithubType, getGithubTypeId, getGithubTypeR
 /** @typedef {{ kind: "agent" | "run" | "open" | "starting", label: string, tip: string, skill: string | null, url: string }} GithubAction */
 // news: the latest thing someone else did that concerns me: { kind: "asked" | "askedAgain" | "commented" | "replied" | "approved" | "changesRequested",
 // by, avatar, at (ISO), team (the team of mine that was asked, else null), isNew (not seen yet) } | null
-// avatar: a picture's image() path, null while it is missing.
+// avatar: a picture's image() path, null while it is missing. age: the PR's, "2d". A label's color: "#rrggbb" from GitHub.
 /**
  * @typedef {{ id: string, number: number, title: string, url: string, typeId: GithubTypeId, typeLabel: string, icon: string, tone: string,
- *   author: string, avatar: string | null, group: GithubGroupId, reason: GithubPart[], agent: GithubAgent | null, action: GithubAction,
+ *   author: string, avatar: string | null, age: string | null, additions: number, deletions: number, labels: { name: string, color: string | null }[], group: GithubGroupId, reason: GithubPart[], agent: GithubAgent | null, action: GithubAction,
  *   news: (import("./githubNews.js").GithubNews & { avatar: string | null }) | null, pr: GithubPr }} GithubRow
  */
 /** @typedef {{ id: GithubGroupId, label: string, count: number, isFolded: boolean, rows: GithubRow[] }} GithubGroup */
@@ -170,7 +170,8 @@ export const getGithubRow = ({ pr, login, teams, agent, savedSkills, skills, isS
     : [...getTypeReason({ pr, login, typeId }), ...(age ? [part(age)] : [])];
   return {
     id: pr.id, number: pr.number, title: pr.title, url: pr.url, typeId, typeLabel: type.label, icon: type.icon, tone: type.tone,
-    author: pr.author, avatar: getAvatar(pr.author),
+    author: pr.author, avatar: getAvatar(pr.author), age, additions: pr.additions, deletions: pr.deletions,
+    labels: pr.labels.map((name) => ({ name, color: pr.labelColors[name] ?? null })),
     group: getGithubGroupId({ pr, login, teams, agent, isNews: news?.isNew === true, typeId }), reason, agent, news: news && { ...news, avatar: getAvatar(news.by) },
     action: getAction({ pr, agent, skills, isStarting, choice: getTypeChoice({ saved: savedSkills, typeId }), openUrl: getOpenUrl({ pr, login, typeId }) }), pr,
   };
@@ -181,8 +182,10 @@ const getNewsTime = ({ news }) => (news?.isNew ? Date.parse(news.at) : 0);
 
 // The rows in their groups, empty groups left out. Newest first also puts a group's most pressing
 // type on top; Needs you starts with the new news, latest first. While the list is narrowed no group stays folded, so no match hides.
-/** @param {{ rows: GithubRow[], sort: string, fold: Record<string, boolean>, isNarrowed: boolean }} params @returns {GithubGroup[]} */
-export const getGithubGroups = ({ rows, sort, fold, isNarrowed }) => GITHUB_GROUPS.flatMap(({ id, label }) => {
+// order: every group's id (githubOrder.js).
+/** @param {{ rows: GithubRow[], sort: string, fold: Record<string, boolean>, isNarrowed: boolean, order?: GithubGroupId[] }} params @returns {GithubGroup[]} */
+export const getGithubGroups = ({ rows, sort, fold, isNarrowed, order = GITHUB_GROUPS.map((g) => g.id) }) => order.flatMap((id) => {
+  const label = GITHUB_GROUPS.find((g) => g.id === id)?.label ?? "";
   const own = rows.filter((r) => r.group === id);
   if (own.length === 0) return [];
   if (sort === TYPE_ORDERED_SORT) own.sort((a, b) => getGithubTypeRank(a.typeId) - getGithubTypeRank(b.typeId));

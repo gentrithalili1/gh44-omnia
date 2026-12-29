@@ -43,6 +43,25 @@ test("demo mode: the sample list, its count, filters, search, folds and a start 
   assert.deepEqual(github.readGithub().groups.flatMap((g) => g.rows).map((r) => r.number).sort(), [1279, 1281]);
   github.clearGithubFilters();
 
+  // Sections move for the view on screen; a saved filter starts with that order and then has its own.
+  const sections = () => github.readGithub().groups.map((g) => g.id);
+  const usual = sections();
+  github.moveGithubSection({ id: "wait", over: "needs", edge: "before" });
+  assert.equal(sections()[0], "wait");
+  github.pickGithubScope("mine");
+  github.saveGithubSet("Mine");
+  const mine = github.readGithub().activeSet;
+  github.moveGithubSection({ id: "wait", over: "needs", edge: "after" });
+  assert.deepEqual(sections().slice(0, 2), ["needs", "wait"]);
+  github.renameGithubSet({ id: mine.id, name: "My own" });
+  assert.deepEqual(sections().slice(0, 2), ["needs", "wait"]);
+  github.removeGithubSet(mine.id);
+  github.pickGithubScope("all");
+  assert.equal(sections()[0], "wait");
+  assert.deepEqual(Object.keys(readStore("githubOrder")["orbit-labs/storefront"]), [""]);
+  github.moveGithubSection({ id: "wait", over: "team", edge: "after" });
+  assert.deepEqual([sections(), readStore("githubOrder")], [usual, {}]);
+
   // Opening the PR my team was asked on: its news is seen, and it goes back to its group.
   const asked = view.groups[0].rows.find((r) => r.number === 1286);
   assert.deepEqual([asked?.news?.kind, asked?.news?.team, asked?.news?.isNew], ["asked", "frontend-web", true]);
@@ -120,8 +139,37 @@ test("live: one owner loads the count, and the list ahead with the tab closed; a
   await tick();
   assert.equal(searches().length, 2, "a fresh list is not asked for again");
 
+  assert.equal(view.isUserRefresh, false);
+  // Desk's own refresh once the list is old, then one asked for while that still runs.
+  const clock = Date.now;
+  Date.now = () => clock() + 200_000;
+  const answers = state.exec;
+  let open = () => {};
+  const gate = new Promise((r) => { open = () => r(undefined); });
+  state.exec = async (...a) => { await gate; return answers(...a); };
+  await tick();
+  assert.deepEqual([github.readGithub().isRefreshing, github.readGithub().isUserRefresh, github.readGithub().status], [true, false, "ready"]);
+  github.refreshGithub();
+  assert.equal(github.readGithub().isUserRefresh, true);
+  open();
+  await settle(200);
+  assert.deepEqual([github.readGithub().isRefreshing, github.readGithub().isUserRefresh], [false, false]);
+  Date.now = clock;
+
+  // Another scope: nothing of the old list until GitHub answers; back again, the kept answer at once.
+  github.pickGithubScope("mine");
+  const asking = github.readGithub();
+  assert.deepEqual([asking.status, asking.groups, asking.isUserRefresh], ["loading", [], false]);
+  assert.ok(asking.filterDefs.find((d) => d.field === "authors")?.options.some((o) => o.value === "me"), "the filters keep their options");
+  await settle(200);
+  assert.equal(github.readGithub().status, "ready");
+  github.pickGithubScope("all");
+  assert.equal(github.readGithub().status, "ready");
+  await settle(200);
+
   isDown = true;
   github.refreshGithub();
+  assert.equal(github.readGithub().status, "ready", "no skeleton over a list being refreshed");
   await settle(200);
   const failed = github.readGithub();
   assert.equal(failed.refreshError?.reason, "failed");

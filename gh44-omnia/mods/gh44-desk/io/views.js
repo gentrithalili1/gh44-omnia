@@ -399,7 +399,32 @@ export const unfileWithUndo = async ({ id, viewId }) => {
   });
 };
 
-// The selection bar's Move picked a section: the teams go there, the view shows, the selection clears.
+// Several teams dropped on Unsorted, as unfileWithUndo: those a rule still claims stay, and one toast says both.
+/** @param {{ ids: string[], viewId: string }} params */
+export const unfileTeamsWithUndo = async ({ ids, viewId }) => {
+  const view = readView(viewId);
+  if (!view) return;
+  const world = readWorld();
+  const roots = getSelectedRoots({ ids, members: world.members });
+  const membership = readMembership(viewId);
+  const without = Object.fromEntries(Object.entries(membership).filter(([root]) => !roots.includes(root)));
+  const claims = getClaims({ view, teams: getTeams(world), membership: without, world });
+  const stayCount = roots.filter((r) => claims[r]).length;
+  const gone = roots.filter((r) => membership[r] && !claims[r]);
+  const stays = stayCount > 0 ? VIEW_TOASTS.staysMany(stayCount) : "";
+  if (gone.length === 0) {
+    if (stays) showToast({ text: stays });
+    return;
+  }
+  await fileTeams({ viewId, sections: Object.fromEntries(gone.map((r) => [r, null])) });
+  unfold(`sc:unsorted:${viewId}`);
+  showToast({
+    text: [VIEW_TOASTS.movedMany({ n: gone.length, section: VIEW_COPY.unsorted }), stays].filter(Boolean).join(" "),
+    undo: { kind: "view", op: { kind: "setMember", viewId, sections: Object.fromEntries(gone.map((r) => [r, membership[r]])) } },
+  });
+};
+
+// The selection bar's Move picked a section, or several teams were dropped on one: the teams go there, the view shows, the selection clears.
 /** @param {{ ids: string[], viewId: string, sectionId: string }} params */
 export const moveTeamsWithUndo = async ({ ids, viewId, sectionId }) => {
   const section = sectionOf({ viewId, sectionId });
@@ -408,6 +433,7 @@ export const moveTeamsWithUndo = async ({ ids, viewId, sectionId }) => {
   const membership = readMembership(viewId);
   const prev = Object.fromEntries(roots.map((r) => [r, membership[r] ?? null]));
   await fileTeams({ viewId, sections: Object.fromEntries(roots.map((r) => [r, sectionId])) });
+  unfold(`sc:${sectionId}`);
   writeStore({ name: "lens", value: viewId });
   clearSelection();
   showToast({ text: VIEW_TOASTS.movedMany({ n: roots.length, section: section.name }), undo: { kind: "view", op: { kind: "setMember", viewId, sections: prev } } });
@@ -549,17 +575,19 @@ export const discardQuickView = () => {
   writeStore({ name: "lens", value: lensOrDefault(quick?.prevLens ?? LENS.spaces) });
 };
 
-// An agent dropped on the Agents header (V4): a view with its team filed in it, named in place.
-/** @param {{ id: string }} params */
-export const newViewFromDrop = async ({ id }) => {
+// Agents dropped on the Agents header (V4): a view with their teams filed in it, named in place after the first.
+/** @param {{ ids: string[] }} params */
+export const newViewFromDrop = async ({ ids }) => {
   if (checking() || isMerged(readStore("side"))) return;
-  const made = getDropView({ id, world: readWorld(), viewId: newId("v"), sectionId: newId("s") });
+  const world = readWorld();
+  const made = getDropView({ id: ids[0], world, viewId: newId("v"), sectionId: newId("s") });
   if (!made) return;
   const prev = showNewView({ view: made.view, isNaming: true });
-  await fileTeams({ viewId: made.view.id, sections: { [made.root]: made.view.sections[0].id } });
+  const roots = getSelectedRoots({ ids, members: world.members });
+  await fileTeams({ viewId: made.view.id, sections: Object.fromEntries(roots.map((r) => [r, made.view.sections[0].id])) });
   showToast({
-    text: made.toast,
-    undo: { kind: "view", op: { kind: "removeView", viewId: made.view.id, lens: prev, sections: { [made.root]: null } } },
+    text: roots.length > 1 ? VIEW_TOASTS.fromDropMany(roots.length) : made.toast,
+    undo: { kind: "view", op: { kind: "removeView", viewId: made.view.id, lens: prev, sections: Object.fromEntries(roots.map((r) => [r, null])) } },
   });
 };
 

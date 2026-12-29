@@ -95,7 +95,9 @@ export const VIEW_TOASTS = {
   /** @param {{ name: string, section: string }} p */
   moved: ({ name, section }) => `Moved ${name} to ${section}.`,
   /** @param {{ n: number, section: string }} p */
-  movedMany: ({ n, section }) => `Moved ${n} teams to ${section}.`,
+  movedMany: ({ n, section }) => `Moved ${n} ${n === 1 ? "team" : "teams"} to ${section}.`,
+  /** @param {number} n */
+  staysMany: (n) => `${n} ${n === 1 ? "matches" : "match"} a section's rules, so ${n === 1 ? "it stays" : "they stay"} there.`,
   /** @param {string} name */
   alreadyUnsorted: (name) => `${name} is already in Unsorted.`,
   /** @param {{ name: string, section: string }} p */
@@ -108,6 +110,8 @@ export const VIEW_TOASTS = {
   kept: ({ name, n }) => `Kept “${name}” as a view. ⌥${n} opens it.`,
   /** @param {{ name: string, hasTeam: boolean }} p */
   fromDrop: ({ name, hasTeam }) => `New view with ${name}${hasTeam ? "'s team" : ""}. Name it, then drag more teams in.`,
+  /** @param {number} n */
+  fromDropMany: (n) => `New view with ${n} teams. Name it, then drag more teams in.`,
 };
 
 // Copy of the faster views (slice 2.10; desk.js quickBar, newViewPill, secHead naming), verbatim.

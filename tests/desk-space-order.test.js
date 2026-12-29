@@ -66,6 +66,19 @@ test("every kind lands before or after every other kind", () => {
   assert.equal(after.drop.line, "bottom");
 });
 
+test("several selected rows, agents and terminals alike, land together in their order", () => {
+  const s = setup();
+  const both = drop(s, { id: "a2", ids: ["a2", "x1"] }, "ag-a1", TOP);
+  assert.deepEqual(orderOf(both), ["ag-a2", "term-x1", "ag-a1", "sp-wt"]);
+  assert.deepEqual([both.drop.hint, both.drop.action.name], ["Move 2 here", "2 rows"]);
+  const agents = drop(s, { id: "a2", ids: ["a1", "a2"] }, "sp-wt", BOTTOM);
+  assert.deepEqual([orderOf(agents), agents.drop.action.name], [["term-x1", "sp-wt", "ag-a1", "ag-a2"], "2 agents"]);
+  // Beside their own place, over one of them, or with one of another space.
+  assert.equal(drop(s, { id: "a1", ids: ["a1", "a2"] }, "term-x1", TOP).drop.hint, "Already here");
+  assert.equal(drop(s, { id: "a1", ids: ["a1", "a2"] }, "ag-a2", TOP), null);
+  assert.equal(drop(s, { id: "a1", ids: ["a1", "o1"] }, "term-x1", BOTTOM), null);
+});
+
 test("its own place says so; its own row, another space and a row inside a worktree are left to the other rules", () => {
   const s = setup();
   const same = drop(s, { id: "a1" }, "ag-a2", TOP);

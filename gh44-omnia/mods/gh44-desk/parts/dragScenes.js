@@ -83,6 +83,21 @@ const dragMixed = (tools) => base(tools, { side: "merged", drag: { id: "t81", so
 /** @param {SceneTools} tools */
 const dragInView = (tools) => base(tools, { lens: "week", drag: { id: "t46", over: "ag-t41", x: 120, y: 112, spotY: 4, spotH: 32 } });
 
+// Two selected teams of the comp's This week, learn tidy and pane header context, onto Omnia v2: both
+// rows dim, the hint says "File 2 under Omnia v2".
+/** @param {SceneTools} tools */
+const dragMany = (tools) => {
+  base(tools, { lens: "week", drag: { id: "t71", ids: ["t61", "t71"], over: "sc-s-omnia", x: 120, y: 84 } });
+  writeSelection({ ids: ["t61", "t71"], anchor: "t61" });
+};
+
+// Merged: fix new-agent focus and the terminal omnia-decision, selected, above Omnia redesign: "Move 2 here".
+/** @param {SceneTools} tools */
+const dragManyMixed = (tools) => {
+  base(tools, { side: "merged", drag: { id: "t46", ids: ["t46", "t80"], over: "ag-t41", x: 120, y: 112, spotY: 4, spotH: 32 } });
+  writeSelection({ ids: ["t46", "t80"], anchor: "t46" });
+};
+
 // The comp's This week: the section Theme over the top half of Omnia v2's head: the line above it.
 /** @param {SceneTools} tools */
 const dragViewSection = (tools) => base(tools, { lens: "week", drag: { id: "s-theme", source: "section", over: "sc-s-omnia", x: 120, y: 84, spotY: 6, spotH: 28 } });
@@ -125,6 +140,8 @@ export const DRAG_SCENES = {
   "drag-space-group": dragSpaceGroup,
   "drag-mixed": dragMixed,
   "drag-in-view": dragInView,
+  "drag-many": dragMany,
+  "drag-many-mixed": dragManyMixed,
   "drag-view-section": dragViewSection,
   "drag-view-section-moved": dragViewSectionMoved,
   "drag-mixed-moved": dragMixedMoved,

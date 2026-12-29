@@ -90,6 +90,7 @@ Sidebar:
 - [ ] Click a lead's count, or the chevron that takes its time's place under the pointer: its sub agents show, the chevron hides them, the stage stays; a click beside it opens the lead; ← and → on its row fold and open it too.
 - [ ] ⌘K, type `is:needs ` (a pick) and `theme`, esc, click a chip and pick in its list, its × clears it, scroll the chips sideways, ↵ in Name contains opens the first agent (151).
 - [ ] Make a view with a rule in the editor, restart Herdr, see it come back and fill itself (160).
+- [ ] ⌘-click two agents and drag one: both dim, the hint counts them, both move, and one Undo takes both back; in Merged also an agent with a terminal.
 - [ ] Drag a solo agent onto a lead and out again, file one into a view section, drop one on the tab row, reorder two tabs, Undo each (169).
 - [ ] Filter Status › Needs you, Save as view…, name it; Quick view of a team, Keep, ⌥4; drag a row onto the Agents header and name it (175).
 

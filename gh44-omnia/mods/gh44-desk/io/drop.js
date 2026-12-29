@@ -5,7 +5,7 @@
 // omnia.desk.dropDemo and the demo world shows them (model/drop.js withDemoDrop), and no note goes
 // out (demo ids can match real terminals). Thin: the rules are model/drop.js.
 import { run, checking } from "herdr";
-import { getLeadMovePlan, addDropDemo, moveDemoSpace, DROP_COPY } from "../model/drop.js";
+import { getLeadMoveSteps, getStepsUndo, addDropDemo, moveDemoSpace, DROP_COPY } from "../model/drop.js";
 import { getDeskTerminals } from "../model/sidebar.js";
 import { getMoveNotes } from "../lib/agents/leads.js";
 import { openTeam } from "../model/tabs.js";
@@ -18,14 +18,15 @@ import { putOnStage } from "./stage.js";
 import { syncCanvas } from "./canvas.js";
 import { showToast } from "./toasts.js";
 import { setLabels, send } from "./hc.js";
-import { fileIntoWithUndo, unfileWithUndo, newViewFromDrop, moveSectionWithUndo } from "./views.js";
+import { fileIntoWithUndo, moveTeamsWithUndo, unfileWithUndo, unfileTeamsWithUndo, newViewFromDrop, moveSectionWithUndo } from "./views.js";
 
 /** @typedef {import("../model/drop.js").DropAction} DropAction */
 /** @typedef {import("../model/drop.js").LabelSet} LabelSet */
 /**
  * A drop's Undo (io/undo.js kind "drop"): the labels back, the tabs back when the move changed
- * them, a space's order back (null: its natural one), and the notes of the move back. isDemo: written in demo mode, so it never reaches hc.
- * @typedef {{ labels: LabelSet, isDemo: boolean, tabs?: unknown, active?: unknown, order?: { space: string, keys: string[] | null }, notes?: { agent: string, to: string | null, from: string | null } }} DropUndo
+ * them, a space's order back (null: its natural one), and the notes of each move back (one alone in a toast from before several could move). isDemo: written in demo mode, so it never reaches hc.
+ * @typedef {{ labels: LabelSet, isDemo: boolean, tabs?: unknown, active?: unknown, order?: { space: string, keys: string[] | null }, notes?: MoveNote | MoveNote[] }} DropUndo
+ * @typedef {{ agent: string, to: string | null, from: string | null }} MoveNote
  */
 /** @typedef {{ kind: "agent", id: string, at: number, isScene?: boolean, over?: string | null, x?: number, y?: number, isOverTabs?: boolean }} DragState */
 
@@ -82,47 +83,70 @@ const sendNotes = async ({ world, agent, to, from, isDemoMode }) => {
   return sent.filter((x) => x !== null);
 };
 
-// The moved agent's own tab goes; when it was shown, the new lead's team shows it (desk.js reparent).
+// The moved agents' own tabs go; when one was shown, the new lead's team shows it (desk.js reparent).
 // The new lead's root, since the world may not show the label yet.
-/** @param {{ id: string, root: string }} params */
-const showUnderLead = ({ id, root }) => {
+/** @param {{ ids: string[], root: string }} params */
+const showUnderLead = ({ ids, root }) => {
   const tabs = /** @type {any[]} */ (readStore("tabs"));
   const active = readStore("active");
-  const rest = tabs.filter((t) => !(t.kind === "team" && t.root === id));
+  const isMoved = (/** @type {any} */ t) => t.kind === "team" && ids.includes(t.root);
+  const rest = tabs.filter((t) => !isMoved(t));
   if (rest.some((t) => t.id === active)) {
     writeStore({ name: "tabs", value: rest });
     return;
   }
-  const next = openTeam({ tabs: rest, active: null, root, focus: id });
+  const focus = tabs.find((t) => t.id === active && isMoved(t))?.root ?? ids[0];
+  const next = openTeam({ tabs: rest, active: null, root, focus });
   writeStore({ name: "tabs", value: next.tabs });
   writeStore({ name: "active", value: next.active });
   syncCanvas({ hasTab: true });
-  if (!isDemo() && !checking()) run("agent.focus", { terminal: id });
+  if (!isDemo() && !checking()) run("agent.focus", { terminal: focus });
 };
 
-// Move under a lead (desk.js reparent): labels, tabs, notes, then the toast with Undo.
-/** @param {{ id: string, to: string }} params */
-const moveUnderLead = async ({ id, to }) => {
+// Move under a lead (desk.js reparent), one agent or several: labels, tabs, notes, then one toast
+// with one Undo. When hc refuses one, those before it stay moved and the toast says both.
+/** @param {{ ids: string[], to: string }} params */
+const moveUnderLead = async ({ ids, to }) => {
   const world = readWorld();
-  const agent = getMember({ world, id });
   const lead = getMember({ world, id: to });
-  if (!agent || !lead) return;
-  const plan = getLeadMovePlan({ terminals: readInput().terminals, members: world.members, agent: id, to });
-  if (plan.status !== "move") return;
+  if (!lead) return;
+  const nameOf = (/** @type {string} */ id) => getMember({ world, id })?.name ?? id;
+  const agents = ids.filter((id) => getMember({ world, id }));
+  const steps = getLeadMoveSteps({ terminals: readInput().terminals, members: world.members, agents, to });
   const isDemoMode = isDemo();
   const before = { tabs: readStore("tabs"), active: readStore("active") };
-  try {
-    await writeLabels({ labels: plan.labels, isDemoMode });
-  } catch (error) {
-    showToast({ text: DROP_COPY.failed({ name: agent.name, reason: firstLine(error) }) });
+  /** @type {typeof steps} */
+  const done = [];
+  let failure = "";
+  for (const step of steps) {
+    try {
+      await writeLabels({ labels: step.labels, isDemoMode });
+      done.push(step);
+    } catch (error) {
+      failure = DROP_COPY.failed({ name: nameOf(step.agent), reason: firstLine(error) });
+      break;
+    }
+  }
+  if (done.length === 0) {
+    if (failure) showToast({ text: failure });
     return;
   }
-  showUnderLead({ id, root: lead.root });
-  const unsent = await sendNotes({ world, agent: id, to, from: plan.from, isDemoMode });
-  const notes = unsent.length > 0 ? DROP_COPY.unsent(unsent.join(", ")) : DROP_COPY.notes(plan.from !== null);
+  showUnderLead({ ids: done.map((s) => s.agent), root: lead.root });
+  // One after the other: the lead gets a note for each.
+  /** @type {Set<string>} */
+  const unsent = new Set();
+  for (const s of done) for (const who of await sendNotes({ world, agent: s.agent, to, from: s.from, isDemoMode })) unsent.add(who);
+  const [first] = done;
+  const isOne = done.length === 1;
+  const moved = isOne ? DROP_COPY.moved({ name: nameOf(first.agent), lead: lead.name, n: first.n }) : DROP_COPY.movedMany({ n: done.length, lead: lead.name });
+  const told = isOne ? DROP_COPY.notes(first.from !== null) : DROP_COPY.notesMany;
+  const notes = unsent.size > 0 ? DROP_COPY.unsent([...unsent].join(", ")) : told;
   /** @type {DropUndo} */
-  const op = { labels: plan.undo, isDemo: isDemoMode, tabs: before.tabs, active: before.active, notes: { agent: id, to: plan.from, from: to } };
-  showToast({ text: `${DROP_COPY.moved({ name: agent.name, lead: lead.name, n: plan.n })} ${notes}`, undo: { kind: "drop", op } });
+  const op = {
+    labels: getStepsUndo(done), isDemo: isDemoMode, tabs: before.tabs, active: before.active,
+    notes: done.map((s) => ({ agent: s.agent, to: s.from, from: to })),
+  };
+  showToast({ text: [moved, notes, failure].filter(Boolean).join(" "), undo: { kind: "drop", op } });
 };
 
 // Round 8 item 8: the omnia.rank labels of a reorder, and the ones its Undo writes back.
@@ -132,12 +156,12 @@ const getRankLabelSets = ({ ranks, labelsOf }) => ({
   undo: /** @type {LabelSet} */ (Object.fromEntries(ranks.map((r) => [r.id, { [SHARED_KEYS.rankLabel]: labelsOf(r.id)?.[SHARED_KEYS.rankLabel] ?? "" }]))),
 });
 
-// An agent among its siblings (gh44-agents moveToRank): the ranks its drop gave, then a toast
+// One agent or several among their siblings (gh44-agents moveToRank): the ranks its drop gave, then a toast
 // whose Undo puts the ranks back.
-/** @param {{ id: string, ranks: import("../model/drop.js").RankSet[] }} params */
-const moveToRank = async ({ id, ranks }) => {
+/** @param {{ id: string, ids?: string[], ranks: import("../model/drop.js").RankSet[] }} params */
+const moveToRank = async ({ id, ids = [id], ranks }) => {
   const world = readWorld();
-  const name = getMember({ world, id })?.name ?? id;
+  const name = ids.length > 1 ? DROP_COPY.agents(ids.length) : getMember({ world, id })?.name ?? id;
   const { labels, undo } = getRankLabelSets({ ranks, labelsOf: (x) => getMember({ world, id: x })?.labels });
   const isDemoMode = isDemo();
   try {
@@ -207,22 +231,24 @@ const moveInSpace = ({ name, space, order }) => {
 export const runDrop = async ({ action }) => {
   switch (action.kind) {
     case "reparent":
-      await moveUnderLead({ id: action.id, to: action.to });
+      await moveUnderLead({ ids: action.ids ?? [action.id], to: action.to });
       return;
     case "fileInto":
-      await fileIntoWithUndo({ id: action.id, viewId: action.viewId, sectionId: action.sectionId });
+      if (action.ids) await moveTeamsWithUndo({ ids: action.ids, viewId: action.viewId, sectionId: action.sectionId });
+      else await fileIntoWithUndo({ id: action.id, viewId: action.viewId, sectionId: action.sectionId });
       return;
     case "unfile":
-      await unfileWithUndo({ id: action.id, viewId: action.viewId });
+      if (action.ids) await unfileTeamsWithUndo({ ids: action.ids, viewId: action.viewId });
+      else await unfileWithUndo({ id: action.id, viewId: action.viewId });
       return;
     case "openTab":
       putOnStage({ id: action.id });
       return;
     case "newView":
-      await newViewFromDrop({ id: action.id });
+      await newViewFromDrop({ ids: action.ids ?? [action.id] });
       return;
     case "rank":
-      await moveToRank({ id: action.id, ranks: action.ranks });
+      await moveToRank({ id: action.id, ids: action.ids, ranks: action.ranks });
       return;
     case "termRank":
       await moveTerminal({ id: action.id, ranks: action.ranks });
@@ -266,6 +292,6 @@ export const runDropUndo = (raw) => {
       const shown = /** @type {any[]} */ (op.tabs).find((t) => t.id === op.active);
       if (shown?.kind === "team" && !op.isDemo && !checking()) run("agent.focus", { terminal: shown.focus ?? shown.root });
     }
-    if (op.notes) await sendNotes({ world, agent: op.notes.agent, to: op.notes.to, from: op.notes.from, isDemoMode: op.isDemo });
+    for (const note of op.notes ? [op.notes].flat() : []) await sendNotes({ world, ...note, isDemoMode: op.isDemo });
   })();
 };

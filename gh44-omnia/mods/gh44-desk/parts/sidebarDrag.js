@@ -11,13 +11,14 @@
 // on the edge of all the space there holds. In Merged a
 // space's agents, terminals and worktrees reorder as one list, and so do a custom view
 // section's teams (model/spaceOrder.js). A custom view's section head drags its section among the
-// sections beside it.
+// sections beside it. A press on one of several selected rows drags them all (model/drop.js
+// getDragSource): they all dim, the hint counts them, and the drop clears the selection.
 import { div } from "gpui-kit";
 import { settings } from "herdr";
 import { hoverLayer, ringLayer } from "../ui/kit.js";
 import { fadeIn } from "../ui/motion.js";
 import {
-  getDeskDrop, getRowTarget, getRowSource, getExpandKey, isDragStart, isInside, getEdgeDir, getEdgeStep, getHintSpot, isSceneHeld, getOrderedSpaces,
+  getDeskDrop, getDragSource, getRowTarget, getRowSource, getExpandKey, isDragStart, isInside, getEdgeDir, getEdgeStep, getHintSpot, isSceneHeld, getOrderedSpaces,
   getOrderDrop, getSectionDrop, getSpaceRowDrop, EXPAND_MS, EDGE_STEP_MS, SETTLE_LIT_MS, SETTLE_FADE_MS, DRAG_DIM,
 } from "../model/drop.js";
 import { LEAD_TOP_EDGE } from "../model/spaceOrder.js";
@@ -26,6 +27,7 @@ import { getView, getViewClaims } from "../model/views.js";
 import { getLabelRank } from "../lib/agents/ranks.js";
 import { publishDrag, runDrop } from "../io/drop.js";
 import { readInput } from "../io/live.js";
+import { readSelection, clearSelection } from "../io/tree.js";
 import { readStore, writeStore } from "../io/shared.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
@@ -45,19 +47,19 @@ import { readStore, writeStore } from "../io/shared.js";
  * @typedef {{ key: string, row: SidebarRow, over: string, zone: string, spot: import("../model/drop.js").RowSpot | null, drop: Drop,
  *   lineKey: string | null }} DropAt
  * @typedef {"agent" | "space" | "terminal" | "section"} DragKind
- * The drag of one sidebar copy. press: the row pressed (window px); id, kind: what is dragged; x, y,
+ * The drag of one sidebar copy. press: the row pressed (window px); id, kind: what is dragged; ids: all that move with it (itself too); x, y,
  * width, height: the pointer and the list in layout px; at: the target under the pointer; isJust:
  * a release just ended a drag (at endedAt), so the row's click that follows is no click; dir: edge scroll, of the
  * pane under the pointer (edge).
- * @typedef {{ press: { id: string, kind: DragKind, x: number, y: number } | null, id: string | null, kind: DragKind, x: number, y: number, width: number, height: number,
- *   at: DropAt | null, isJust: boolean, endedAt: number, dir: -1 | 0 | 1, edge: EdgePane | null, settle: { id: string, isFading: boolean } | null, env: DragEnv | null }} DragData
+ * @typedef {{ press: { id: string, kind: DragKind, x: number, y: number } | null, id: string | null, ids: string[], kind: DragKind, x: number, y: number, width: number, height: number,
+ *   at: DropAt | null, isJust: boolean, endedAt: number, dir: -1 | 0 | 1, edge: EdgePane | null, settle: { ids: string[], isFading: boolean } | null, env: DragEnv | null }} DragData
  * A drag to draw: this copy's, or a scene's held one (omnia.desk.drag with isScene).
- * @typedef {{ id: string, kind: DragKind, x: number, y: number, width: number, at: DropAt | null }} HeldDrag
+ * @typedef {{ id: string, ids: string[], kind: DragKind, x: number, y: number, width: number, at: DropAt | null }} HeldDrag
  */
 
 /** @returns {DragData} */
 export const emptyDrag = () => ({
-  press: null, id: null, kind: "agent", x: 0, y: 0, width: 0, height: 0, at: null, isJust: false, endedAt: 0, dir: 0, edge: null, settle: null, env: null,
+  press: null, id: null, ids: [], kind: "agent", x: 0, y: 0, width: 0, height: 0, at: null, isJust: false, endedAt: 0, dir: 0, edge: null, settle: null, env: null,
 });
 
 const zoomOf = () => Number(settings()?.zoom ?? 1) || 1;
@@ -107,7 +109,7 @@ const claimsFor = ({ env, target }) => {
 
 // The drop of what is dragged on a row, over the last render's world. spot: where on the row.
 /**
- * @param {{ env: DragEnv | null, source: { id: string, kind: DragKind }, row: SidebarRow, spot?: import("../model/drop.js").RowSpot | null }} params
+ * @param {{ env: DragEnv | null, source: { id: string, ids: string[], kind: DragKind }, row: SidebarRow, spot?: import("../model/drop.js").RowSpot | null }} params
  * @returns {DropAt | null}
  */
 const dropOn = ({ env, source, row, spot = null }) => {
@@ -158,7 +160,7 @@ const hoverRow = ({ drag, row, e, cx }) => {
   const zoom = zoomOf();
   const spot = e?.local_position && e?.bounds ? { y: e.local_position.y / zoom, height: e.bounds.height / zoom } : null;
   if (drag.at?.over === row.key && drag.at.zone === zoneOf(spot)) return;
-  drag.at = dropOn({ env: drag.env, source: { id, kind: drag.kind }, row, spot });
+  drag.at = dropOn({ env: drag.env, source: { id, ids: drag.ids, kind: drag.kind }, row, spot });
   const foldKey = drag.kind === "agent" ? getExpandKey(row) : null;
   if (drag.at?.drop.isOk && !drag.at.drop.line && foldKey) {
     cx.timer.after(EXPAND_MS, (/** @type {any} */ cx) => {
@@ -215,8 +217,11 @@ export const handleListMove = ({ drag, e, cx }) => {
       return;
     }
     if (!isDragStart({ press: drag.press, at: e.position, zoom: zoomOf() })) return;
-    drag.id = drag.press.id;
-    drag.kind = drag.press.kind;
+    const { id, kind } = drag.press;
+    const source = drag.env ? getDragSource({ source: { id, kind }, selIds: readSelection().ids, rows: drag.env.rows, members: drag.env.world.members }) : { id, kind, ids: [id] };
+    drag.id = source.id;
+    drag.ids = source.ids;
+    drag.kind = kind;
     drag.at = null;
     // Only an agent's drag reaches the tab row.
     if (drag.kind === "agent") publishDrag({ kind: "agent", id: drag.id, at: Date.now() });
@@ -249,6 +254,7 @@ export const handleListMove = ({ drag, e, cx }) => {
 const endDrag = ({ drag, cx }) => {
   drag.press = null;
   drag.id = null;
+  drag.ids = [];
   drag.at = null;
   drag.dir = 0;
   drag.edge = null;
@@ -258,18 +264,20 @@ const endDrag = ({ drag, cx }) => {
   cx.notify();
 };
 
-// The moved row lights, then fades (today's settle mark), and the list shows it.
-/** @param {{ drag: DragData, id: string, cx: any }} params */
-const settleRow = async ({ drag, id, cx }) => {
-  drag.settle = { id, isFading: false };
-  writeStore({ name: "treeReveal", value: { id, at: Date.now() } });
+// The moved rows light, then fade (today's settle mark), and the list shows the first.
+/** @param {{ drag: DragData, ids: string[], cx: any }} params */
+const settleRows = async ({ drag, ids, cx }) => {
+  const lit = { ids, isFading: false };
+  const fading = { ids, isFading: true };
+  drag.settle = lit;
+  writeStore({ name: "treeReveal", value: { id: ids[0], at: Date.now() } });
   cx.notify();
   await cx.sleep(SETTLE_LIT_MS);
-  if (drag.settle?.id !== id) return;
-  drag.settle = { id, isFading: true };
+  if (drag.settle !== lit) return;
+  drag.settle = fading;
   cx.notify();
   await cx.sleep(SETTLE_FADE_MS);
-  if (drag.settle?.id !== id || !drag.settle.isFading) return;
+  if (drag.settle !== fading) return;
   drag.settle = null;
   cx.notify();
 };
@@ -278,13 +286,12 @@ const settleRow = async ({ drag, id, cx }) => {
 // worked out again from the last render (the world can change during a drag) and runs if it still can.
 /** @param {{ drag: DragData, cx: any }} params */
 export const handleListUp = ({ drag, cx }) => {
-  const id = drag.id;
-  const at = drag.at;
+  const { id, ids, at } = drag;
   const isAgent = drag.kind === "agent";
   drag.press = null;
   if (!id) return;
   endDrag({ drag, cx });
-  const now = at ? dropOn({ env: drag.env, source: { id, kind: drag.kind }, row: at.row, spot: at.spot }) : null;
+  const now = at ? dropOn({ env: drag.env, source: { id, ids, kind: drag.kind }, row: at.row, spot: at.spot }) : null;
   const action = now?.drop.isOk ? now.drop.action : null;
   if (!action) return;
   cx.spawn(async (/** @type {any} */ cx) => {
@@ -294,7 +301,8 @@ export const handleListUp = ({ drag, cx }) => {
       console.log(`gh44-desk: drop ${action.kind} failed: ${error}`);
       return;
     }
-    if (action.kind === "reparent" || action.kind === "fileInto" || action.kind === "rank" || (action.kind === "spaceOrder" && isAgent)) await settleRow({ drag, id, cx });
+    if (ids.length > 1) clearSelection();
+    if (action.kind === "reparent" || action.kind === "fileInto" || action.kind === "rank" || (action.kind === "spaceOrder" && isAgent)) await settleRows({ drag, ids, cx });
   });
 };
 
@@ -304,15 +312,16 @@ export const handleListUp = ({ drag, cx }) => {
  * @param {{ drag: DragData, scene: any }} params @returns {HeldDrag | null}
  */
 export const getHeld = ({ drag, scene }) => {
-  if (drag.id) return { id: drag.id, kind: drag.kind, x: drag.x, y: drag.y, width: drag.width, at: drag.at };
+  if (drag.id) return { id: drag.id, ids: drag.ids, kind: drag.kind, x: drag.x, y: drag.y, width: drag.width, at: drag.at };
   if (!isSceneHeld({ scene, now: Date.now() })) return null;
   const row = drag.env?.rows.find((r) => r.key === scene.over) ?? null;
   /** @type {DragKind} */
   const kind = scene.source === "space" || scene.source === "terminal" || scene.source === "section" ? scene.source : "agent";
   const spot = typeof scene.spotY === "number" ? { y: scene.spotY, height: Number(scene.spotH ?? 32) } : null;
+  const ids = Array.isArray(scene.ids) ? scene.ids : [scene.id];
   return {
-    id: scene.id, kind, x: Number(scene.x ?? 0), y: Number(scene.y ?? 0), width: SCENE_LIST_W,
-    at: row ? dropOn({ env: drag.env, source: { id: scene.id, kind }, row, spot }) : null,
+    id: scene.id, ids, kind, x: Number(scene.x ?? 0), y: Number(scene.y ?? 0), width: SCENE_LIST_W,
+    at: row ? dropOn({ env: drag.env, source: { id: scene.id, ids, kind }, row, spot }) : null,
   };
 };
 
@@ -322,6 +331,10 @@ export const getHeld = ({ drag, scene }) => {
 const reorderLine = ({ ui, id, edge }) => div().id(`${id}-dropline`).absolute().left(ui.tokens.space.s2).right(ui.tokens.space.s2).h(2).rounded(1).bg(ui.c.focus)
   .when(edge === "top", (x) => x.top(-1))
   .when(edge === "bottom", (x) => x.bottom(-1));
+
+// Whether a drag takes this row: agents and terminals selected together move as one.
+/** @param {{ held: HeldDrag, kind: DragKind, id: string }} params */
+const isHeldRow = ({ held, kind, id }) => held.ids.includes(id) && (held.kind === kind || (held.ids.length > 1 && (kind === "agent" || kind === "terminal")));
 
 // A cell of the tree: a space's, terminal's or section's row starts a drag on its press (an agent row's own
 // press does: parts/sidebar.js itemRow), the dragged row dims, and a reorder's line shows on its
@@ -333,7 +346,7 @@ export const withDropTarget = (el, { drag, held, row, ui }) => {
   /** @type {any} */
   const cell = source ? /** @type {any} */ (el).on_mouse_down("left", (/** @type {any} */ e) => pressRow({ drag, id: source.id, kind: source.kind, e })) : el;
   if (!held || !drag.env) return cell;
-  const isSource = source !== null && source.kind === held.kind && source.id === held.id;
+  const isSource = source !== null && isHeldRow({ held, kind: source.kind ?? "agent", id: source.id });
   const line = held.at?.drop.isOk && held.at.lineKey === row.key ? held.at.drop.line ?? null : null;
   const marked = cell.when(isSource, (/** @type {any} */ x) => x.opacity(DRAG_DIM))
     .when(line !== null, (/** @type {any} */ x) => x.child(reorderLine({ ui, id: row.key, edge: /** @type {"top" | "bottom"} */ (line) })));
@@ -360,7 +373,7 @@ export const dropLayers = ({ ui, id, isLit, radius }) => (isLit
 export const isDropLit = ({ held, key }) => Boolean(held?.at?.drop.isOk && !held.at.drop.line && held.at.key === key);
 
 /** @param {{ held: HeldDrag | null, id: string }} params */
-export const isDragged = ({ held, id }) => held?.kind === "agent" && held.id === id;
+export const isDragged = ({ held, id }) => held !== null && isHeldRow({ held, kind: "agent", id });
 
 export { DRAG_DIM };
 

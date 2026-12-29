@@ -105,9 +105,9 @@ test("redraw: a drag as it is picked up, moves, finds a target, and the settle m
   assert.notEqual(over, moved, "a target lights");
   const refused = keyOf({ held: { ...held, y: 120, at: { key: "ag-t41", drop: { isOk: false } } } });
   assert.notEqual(refused, over, "a refused drop shows its own hint and pointer");
-  const lit = keyOf({ settle: { id: "t46", isFading: false } });
+  const lit = keyOf({ settle: { ids: ["t46"], isFading: false } });
   assert.notEqual(lit, base);
-  assert.notEqual(keyOf({ settle: { id: "t46", isFading: true } }), lit);
+  assert.notEqual(keyOf({ settle: { ids: ["t46"], isFading: true } }), lit);
 });
 
 test("redraw: search results, ports, the crown setting and the theme", () => {

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  getDeskDrop, getRowTarget, getRowSource, getExpandKey, getLeadMovePlan, addDropDemo, withDemoDrop, readDropDemo, moveDemoSpace,
+  getDeskDrop, getDragSource, getLeadMoveSteps, getStepsUndo, getRowTarget, getRowSource, getExpandKey, getLeadMovePlan, addDropDemo, withDemoDrop, readDropDemo, moveDemoSpace,
   isDragStart, isInside, getEdgeDir, getEdgeStep, getHintSpot, getTabDropIndex, DROP_COPY, EDGE_ZONE,
 } from "../gh44-omnia/mods/gh44-desk/model/drop.js";
 import { getDemoInput } from "../gh44-omnia/mods/gh44-desk/model/demo.js";
@@ -289,4 +289,83 @@ test("tab drop index: before the tab dropped on, nothing when it stays", () => {
   assert.equal(getTabDropIndex({ tabs, id: "a", before: "b" }), null);
   assert.equal(getTabDropIndex({ tabs, id: "a", before: "a" }), null);
   assert.equal(getTabDropIndex({ tabs, id: "x", before: "a" }), null);
+});
+
+// ── Several selected rows ──
+
+test("a press on one of several selected rows drags them all, in the list's order", () => {
+  const rows = /** @type {any[]} */ (["t41", "t42", "t46", "t61"].map((id) => ({ kind: "agent", key: `ag-${id}`, id })));
+  /** @param {string} id @param {string[]} selIds @param {any} [kind] */
+  const source = (id, selIds, kind = "agent") => getDragSource({ source: { id, kind }, selIds, rows, members });
+  assert.deepEqual(source("t61", ["t61", "t46"]), { id: "t61", kind: "agent", ids: ["t46", "t61"] });
+  // A row outside the selection, a lone selected row and a space drag alone.
+  assert.deepEqual(source("t41", ["t61", "t46"]).ids, ["t41"]);
+  assert.deepEqual(source("t46", ["t46"]).ids, ["t46"]);
+  assert.deepEqual(source("t46", ["t46", "t61"], "space").ids, ["t46"]);
+  // A sub agent whose lead is selected goes with it, also when it is the one held.
+  assert.deepEqual(source("t42", ["t42", "t41", "t46"]), { id: "t41", kind: "agent", ids: ["t41", "t46"] });
+  // A selected row that does not show (its group is folded) comes along, last.
+  assert.deepEqual(source("t46", ["t51", "t46"]).ids, ["t46", "t51"]);
+});
+
+const solo = (/** @type {string} */ id, /** @type {any} */ extra = {}) => ({ id, name: id, lead: null, root: id, space: "omnia", n: null, labels: {}, ...extra });
+/** @param {string[]} ids @param {any} target @param {any} [extra] */
+const dropMany = (ids, target, extra = {}) => getDeskDrop({ drag: { id: ids[0], ids }, target, members: [...members, solo("t47")], views, ...extra });
+
+test("several agents go under a lead together, or not at all", () => {
+  assert.deepEqual(dropMany(["t46", "t47"], { kind: "agent", id: "t41" }),
+    { isOk: true, hint: "Move 2 under Omnia redesign", action: { kind: "reparent", id: "t46", ids: ["t46", "t47"], to: "t41" } });
+  // One that can't go there refuses for all, in its own words.
+  assert.equal(dropMany(["t46", "t61"], { kind: "agent", id: "t41" }).hint, DROP_COPY.staySpace);
+  assert.equal(dropMany(["t46", "t52"], { kind: "section", viewId: "week", sectionId: "s-omnia" }).hint, "Stays under State tokens");
+  // Over one of the dragged rows: nothing. A terminal among them goes under no one.
+  assert.equal(dropMany(["t46", "t47"], { kind: "agent", id: "t47" }), null);
+  assert.equal(dropMany(["t46", "x1"], { kind: "agent", id: "t41" }).hint, DROP_COPY.notTogether);
+});
+
+test("several teams go to a section, Unsorted or a new view; those already there stay", () => {
+  const section = { kind: "section", viewId: "week", sectionId: "s-chores" };
+  assert.deepEqual(dropMany(["t46", "t47"], section).action, { kind: "fileInto", id: "t46", ids: ["t46", "t47"], viewId: "week", sectionId: "s-chores" });
+  assert.equal(dropMany(["t46", "t47"], section).hint, "File 2 under Chores");
+  assert.deepEqual(dropMany(["t61", "t46"], section).action, { kind: "fileInto", id: "t46", viewId: "week", sectionId: "s-chores" });
+  const unsorted = { kind: "unsorted", viewId: "week" };
+  assert.equal(dropMany(["t46", "t61"], unsorted, { claims: { t46: "s-omnia", t61: "s-chores" } }).hint, "Move 2 to Unsorted");
+  assert.equal(dropMany(["t46", "t47"], unsorted, { claims: {} }).hint, "Already in Unsorted");
+  assert.equal(dropMany(["t46", "t47"], { kind: "newView" }).hint, "New view with 2 teams");
+  // Two sub agents of one team are one team.
+  assert.equal(dropMany(["t42", "t43"], { kind: "newView" }).hint, "New view with Omnia redesign's team");
+});
+
+test("several siblings reorder side by side, wherever they were and whatever their ranks", () => {
+  const ids = ["a", "b", "c", "d", "e"];
+  for (const ranked of [0, 2, 5]) {
+    const rows = ids.map((id, i) => solo(id, { rank: i < ranked ? i + 1 : null }));
+    for (const moved of [["a", "c"], ["b", "e"], ["a", "b", "d"], ["d", "e"]]) for (const to of ids.filter((id) => !moved.includes(id))) for (const y of [4, 28]) {
+      const got = getDeskDrop({ drag: { id: moved[0], ids: moved }, target: { kind: "agent", id: to, isRanked: true, spot: { y, height: 32 } }, members: rows });
+      const want = ids.filter((id) => !moved.includes(id));
+      want.splice(want.indexOf(to) + (y === 4 ? 0 : 1), 0, ...moved);
+      const set = new Map((/** @type {any} */ (got.action)?.ranks ?? []).map((/** @type {any} */ r) => [r.id, r.rank]));
+      const order = rows.map((r, i) => ({ id: r.id, i, rank: set.get(r.id) ?? r.rank ?? Infinity })).sort((p, q) => (p.rank === q.rank ? p.i - q.i : p.rank - q.rank)).map((r) => r.id);
+      assert.deepEqual(order, want, `${ranked} ranked: ${moved} to ${to} at ${y}`);
+      assert.equal(got.hint, want.join() === ids.join() ? "Already here" : `Move ${moved.length} here`);
+    }
+  }
+});
+
+test("several terminals reorder within their space", () => {
+  const terminals = ["x1", "x2", "x3"].map((id) => ({ id, name: id, space: "omnia", rank: null }));
+  const got = getDeskDrop({ drag: { kind: "terminal", id: "x1", ids: ["x1", "x2"] }, target: { kind: "terminal", id: "x3", spot: { y: 20, height: 28 } }, members: [], terminals });
+  assert.equal(got.action.kind, "termRank");
+  assert.deepEqual([...got.action.ranks].sort((a, b) => a.rank - b.rank).map((r) => r.id), ["x3", "x1", "x2"]);
+});
+
+test("several moves under one lead: each its own number, one Undo with the first values", () => {
+  const terminals = [{ address: "t41", labels: { "omnia.children": "4" } }, { address: "t46", labels: { "omnia.rank": "2" } }, { address: "t47", labels: {} }];
+  const steps = getLeadMoveSteps({ terminals, members: [...members, solo("t47")], agents: ["t46", "t47"], to: "t41" });
+  assert.deepEqual(steps.map((s) => s.n), [5, 6]);
+  assert.equal(steps[1].labels.t41["omnia.children"], "6");
+  const undo = getStepsUndo(steps);
+  assert.equal(undo.t41["omnia.children"], "4");
+  assert.equal(undo.t46["omnia.rank"], "2");
+  assert.equal(undo.t47["omnia.lead"], "");
 });

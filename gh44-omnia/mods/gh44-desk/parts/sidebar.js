@@ -354,7 +354,7 @@ const itemRow = ({ ctx, id, guide, depth, lead, name, tail = [], sub = null, isC
       { id: `${id}-ring`, isOn: ctx.keyRow === id, isRing: true },
     ] }))
     .when(ctx.held !== null, (el) => el.children(dropLayers({ ui, id, isLit: isDropLit({ held: ctx.held, key: id }), radius })))
-    .when(dragId !== null && drag.settle?.id === dragId, (el) => el.child(settleLayer({ ui, id, settle: drag.settle, radius })))
+    .when(dragId !== null && Boolean(drag.settle?.ids.includes(dragId)), (el) => el.child(settleLayer({ ui, id, settle: drag.settle, radius })))
     .role("tree_item").aria_selected(isSel)
     .when(ctx.keyRow === id, (el) => el.aria_active_descendant())
     .child(v_flex().relative().w_full().min_h(tokens.size.rowH).justify_center().py(ROW_PAD.y).pl(guide?.iconPad ?? ROW_PAD.lead).pr(tokens.space.s3)

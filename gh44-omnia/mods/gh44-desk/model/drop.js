@@ -6,7 +6,7 @@
 // runs the move.
 import { getLeadMove, LEAD_LABEL } from "../lib/agents/leads.js";
 import { SHARED_KEYS } from "../lib/agents/stores.js";
-import { getRankDrop } from "../lib/agents/ranks.js";
+import { getRankDrop, sortByRank } from "../lib/agents/ranks.js";
 import { getNextN, getChildren, N_LABEL, CHILDREN_LABEL } from "./team.js";
 import { getView, getMembership, VIEW_COPY } from "./views.js";
 import { isCheckoutSpace } from "./sidebar.js";
@@ -80,12 +80,32 @@ export const DROP_COPY = {
   subsectionStays: "Subsections stay in their section",
   /** @param {string} name */
   reordered: (name) => `Moved ${name}.`,
+  // Several selected rows dragged together.
+  /** @param {number} n */
+  agents: (n) => `${n} agents`,
+  /** @param {number} n */
+  rows: (n) => `${n} rows`,
+  /** @param {number} n */
+  manyHere: (n) => `Move ${n} here`,
+  /** @param {{ n: number, name: string }} p */
+  manyUnder: ({ n, name }) => `Move ${n} under ${name}`,
+  /** @param {{ n: number, section: string }} p */
+  fileMany: ({ n, section }) => `File ${n} under ${section}`,
+  /** @param {number} n */
+  manyToUnsorted: (n) => `Move ${n} to ${VIEW_COPY.unsorted}`,
+  /** @param {number} n */
+  newViewMany: (n) => `New view with ${n} teams`,
+  notTogether: "These can't move there together",
+  /** @param {{ n: number, lead: string }} p */
+  movedMany: ({ n, lead }) => `Moved ${n} agents under ${lead}.`,
+  notesMany: "Notes sent to them and their leads.",
 };
 
 /**
  * What is dragged (round 8 item 8): an agent row (kind left out: an agent), a space (a Spaces row,
  * an Agents or Merged space group's head), a terminal row or a custom view's section head.
- * @typedef {{ kind?: "agent" | "space" | "terminal" | "section", id: string }} DragSource
+ * ids: every row that moves, when several selected agents and terminals are dragged (id: the one held).
+ * @typedef {{ kind?: "agent" | "space" | "terminal" | "section", id: string, ids?: string[] }} DragSource
  * Where on a row the pointer is: down the row and its height (layout px). Left out: its middle.
  * @typedef {{ y: number, height: number }} RowSpot
  * Where a drag is over (parts/sidebar.js getRowTarget, the tab row). isRanked: an agent row of a
@@ -98,9 +118,10 @@ export const DROP_COPY = {
  * teams, terminals and worktrees (Merged) or a view section's teams in a new order (space: the list; model/spaceOrder.js).
  * @typedef {{ id: string, rank: number }} RankSet
  * unfile: the team back to Unsorted (io/views.js unfileWithUndo; a rule that still claims it keeps it, with a toast).
- * @typedef {{ kind: "reparent", id: string, to: string } | { kind: "fileInto", id: string, viewId: string, sectionId: string }
- *   | { kind: "unfile", id: string, viewId: string } | { kind: "openTab", id: string } | { kind: "newView", id: string } | { kind: "rank", id: string, ranks: RankSet[] }
- *   | { kind: "termRank", id: string, ranks: RankSet[] } | { kind: "spaceMove", id: string, index: number }
+ * ids: all that move, when several do (id: the first).
+ * @typedef {{ kind: "reparent", id: string, ids?: string[], to: string } | { kind: "fileInto", id: string, ids?: string[], viewId: string, sectionId: string }
+ *   | { kind: "unfile", id: string, ids?: string[], viewId: string } | { kind: "openTab", id: string } | { kind: "newView", id: string, ids?: string[] }
+ *   | { kind: "rank", id: string, ids?: string[], ranks: RankSet[] } | { kind: "termRank", id: string, ids?: string[], ranks: RankSet[] } | { kind: "spaceMove", id: string, index: number }
  *   | { kind: "spaceOrder", name: string, space: string, order: string[] }
  *   | { kind: "sectionMove", id: string, viewId: string, to: number }} DropAction
  * line: a reorder shows a 2px line on that edge of the row, no ring.
@@ -130,6 +151,25 @@ const rankDrop = ({ rows, id, to, edge, kind }) => {
   return drop.status === "move" ? allow(DROP_COPY.moveHere, { kind, id, ranks: drop.ranks }, edge) : refuse(DROP_COPY.alreadyHere);
 };
 
+// The rank drop of several rows: they land side by side, in their order. The first takes the slot
+// and each next one goes after it; only the ranks that end up different are written.
+/** @param {{ rows: { id: string, rank: number | null }[], ids: string[], to: string, edge: "top" | "bottom", kind: "rank" | "termRank" }} params @returns {Drop} */
+const rankManyDrop = ({ rows, ids, to, edge, kind }) => {
+  let now = rows;
+  ids.forEach((id, i) => {
+    const after = i === 0 ? to : ids[i - 1];
+    const at = now.findIndex((r) => r.id === after);
+    const drop = getRankDrop({ rows: now, id, slot: i === 0 && edge === "top" ? at : at + 1 });
+    if (drop.status !== "move") return;
+    const ranks = new Map(drop.ranks.map((r) => [r.id, r.rank]));
+    now = sortByRank({ items: now.map((r) => ({ id: r.id, rank: ranks.get(r.id) ?? r.rank })), rankOf: (r) => r.rank });
+  });
+  if (now.every((r, i) => r.id === rows[i].id)) return refuse(DROP_COPY.alreadyHere);
+  const before = new Map(rows.map((r) => [r.id, r.rank]));
+  const ranks = now.flatMap((r) => (r.rank !== null && r.rank !== before.get(r.id) ? [{ id: r.id, rank: r.rank }] : []));
+  return allow(DROP_COPY.manyHere(ids.length), { kind, id: ids[0], ids, ranks }, edge);
+};
+
 // An agent's siblings as the tree shows them: a top agent among its space's top agents, a sub agent
 // among its lead's agents in its space (gh44-agents leads.js getSubRowSiblings).
 /** @param {{ members: DropMember[], a: DropMember }} params */
@@ -155,6 +195,85 @@ const isInTeam = ({ members, lead, id }) => {
 };
 
 /**
+ * What a press on `source` drags: every selected agent and terminal when it is one of several, top
+ * to bottom as the list shows them, else itself. A sub agent whose lead is selected too goes with
+ * its lead, so holding it holds the lead.
+ * @param {{ source: { id: string, kind: "agent" | "space" | "terminal" | "section" }, selIds: string[], rows: import("./sidebar.js").SidebarRow[],
+ *   members: { id: string, lead: string | null }[] }} params
+ * @returns {{ id: string, kind: "agent" | "space" | "terminal" | "section", ids: string[] }}
+ */
+export const getDragSource = ({ source, selIds, rows, members }) => {
+  const isSelectable = source.kind === "agent" || source.kind === "terminal";
+  if (!isSelectable || selIds.length < 2 || !selIds.includes(source.id)) return { ...source, ids: [source.id] };
+  const leadOf = new Map(members.map((m) => [m.id, m.lead]));
+  const picked = new Set(selIds);
+  // The highest selected agent above `id`, or itself.
+  const topOf = (/** @type {string} */ id) => {
+    let top = id;
+    /** @type {Set<string>} */
+    const seen = new Set();
+    for (let at = /** @type {string | null} */ (id); at && !seen.has(at); at = leadOf.get(at) ?? null) {
+      if (picked.has(at)) top = at;
+      seen.add(at);
+    }
+    return top;
+  };
+  const shown = rows.flatMap((r) => ((r.kind === "agent" || r.kind === "terminal") && picked.has(r.id) ? [r.id] : []));
+  return { ...source, id: topOf(source.id), ids: [...new Set([...shown, ...selIds])].filter((id) => topOf(id) === id) };
+};
+
+// A refusal that only says the row is there already: the others dragged with it may still move.
+/** @param {Drop} drop */
+const isThere = (drop) => !drop.isOk && (drop.hint === DROP_COPY.alreadyHere || drop.hint.startsWith(DROP_COPY.alreadyIn("")));
+
+/**
+ * What a drop of several rows on `target` does: each follows getDeskDrop's rules, and they move
+ * together or not at all, so one that can't go there refuses the drop in its own words. Those that
+ * are there already stay.
+ * @param {Parameters<typeof getDeskDrop>[0] & { ids: string[] }} params @returns {Drop | null}
+ */
+const getManyDrop = ({ ids, drag, target, ...rules }) => {
+  const { members, views = [], terminals = [] } = rules;
+  if (!target || ("id" in target && ids.includes(target.id))) return null;
+  const known = new Set((drag.kind === "terminal" ? terminals : members).map((x) => x.id));
+  if (ids.some((id) => !known.has(id))) return refuse(DROP_COPY.notTogether);
+  const drops = ids.map((id) => getDeskDrop({ ...rules, drag: { kind: drag.kind, id }, target }));
+  const refused = drops.find((d) => d && !d.isOk && !isThere(d));
+  if (refused) return refused;
+  if (drops.some((d) => d === null)) return null;
+  const moves = /** @type {(Drop & { action: DropAction })[]} */ (drops.filter((d) => d?.isOk && d.action));
+  if (moves.length === 0) return drops[0];
+  const { action, line } = moves[0];
+  if (moves.some((m) => m.action.kind !== action.kind)) return refuse(DROP_COPY.notTogether);
+  if (action.kind === "rank" || action.kind === "termRank") {
+    const a = members.find((m) => m.id === ids[0]);
+    const space = terminals.find((t) => t.id === ids[0])?.space;
+    const rows = a ? getSiblings({ members, a }) : terminals.filter((t) => t.space === space);
+    return rankManyDrop({ rows, ids, to: /** @type {{ id: string }} */ (target).id, edge: line ?? "bottom", kind: action.kind });
+  }
+  if (moves.length === 1) return moves[0];
+  const moved = moves.map((m) => /** @type {{ id: string }} */ (m.action).id);
+  const n = moved.length;
+  switch (action.kind) {
+    case "reparent":
+      return allow(DROP_COPY.manyUnder({ n, name: members.find((m) => m.id === action.to)?.name ?? action.to }), { ...action, ids: moved });
+    case "fileInto": {
+      const section = getView({ views, id: action.viewId })?.sections.find((s) => s.id === action.sectionId);
+      return allow(DROP_COPY.fileMany({ n, section: section?.name ?? "" }), { ...action, ids: moved });
+    }
+    case "unfile":
+      return allow(DROP_COPY.manyToUnsorted(n), { ...action, ids: moved });
+    // Sub agents stand for their team, so several of one team are one.
+    case "newView": {
+      const teams = new Set(members.filter((m) => moved.includes(m.id)).map((m) => m.root)).size;
+      return teams === 1 ? moves[0] : allow(DROP_COPY.newViewMany(teams), { ...action, ids: moved });
+    }
+    default:
+      throw new Error(`no drop of several rows for ${JSON.stringify(action)}`);
+  }
+};
+
+/**
  * What a drop of agent `drag.id` on `target` does: the move with its hint, a refusal in words, or
  * null where nothing happens (no agent, the row itself, a section of no view). Round 7 item 4:
  * gh44-omnia's rules (gh44-agents/drop.js). An agent never leaves its space; a sub agent stays
@@ -162,11 +281,13 @@ const isInTeam = ({ members, lead, id }) => {
  * views: the custom views (model/views.js); tabs: Desk's tabs, for the tab row's words. A terminal
  * drag reads terminals (getTerminalDrop); a space's is getSpaceRowDrop. claims: Unsorted's
  * view's claims (root → section, model/views.js getViewClaims), so a team already there says so.
+ * drag.ids: several selected rows move together (getManyDrop).
  * @param {{ drag: DragSource, target: DropTarget | null, members: DropMember[], views?: import("./views.js").DeskView[],
  *   tabs?: { kind: string, root?: string | null }[], terminals?: OrderedTerminal[], claims?: Record<string, string> | null }} params
  * @returns {Drop | null}
  */
 export const getDeskDrop = ({ drag, target, members, views = [], tabs = [], terminals = [], claims = null }) => {
+  if (drag.ids && drag.ids.length > 1) return getManyDrop({ ids: drag.ids, drag, target, members, views, tabs, terminals, claims });
   if (drag.kind === "terminal") return getTerminalDrop({ terminals, from: drag.id, target });
   const byId = new Map(members.map((m) => [m.id, m]));
   const a = byId.get(drag.id);
@@ -260,11 +381,16 @@ export const getOrderDrop = ({ rows, drag, over, spot = null, members }) => {
   // A lead of another space takes no agent (a view's section mixes spaces): all of it is beside it.
   const own = members.find((m) => m.id === drag.id)?.space;
   const leads = new Set(members.filter((m) => m.space === own && (m.isLeadRole || members.some((x) => x.lead === m.id))).map((m) => `${ORDER_KEY_PREFIX.agent}${m.id}`));
-  const at = getSlotDrop({ rows, source, over, spot, leads });
+  const ids = drag.ids ?? [drag.id];
+  const isAgent = (/** @type {string} */ id) => members.some((m) => m.id === id);
+  // Several selected rows may be agents and terminals: this list takes both.
+  const moved = ids.length > 1 ? ids.map((id) => `${isAgent(id) ? ORDER_KEY_PREFIX.agent : ORDER_KEY_PREFIX.terminal}${id}`) : [source];
+  const at = getSlotDrop({ rows, source, moved, over, spot, leads });
   if (!at) return null;
   const row = /** @type {any} */ (rows.find((r) => r.key === source));
-  const name = members.find((m) => m.id === drag.id)?.name ?? row.name;
-  const drop = at.order ? allow(DROP_COPY.moveHere, { kind: "spaceOrder", name, space: at.space, order: at.order }, at.edge) : refuse(DROP_COPY.alreadyHere);
+  const many = ids.every(isAgent) ? DROP_COPY.agents(ids.length) : DROP_COPY.rows(ids.length);
+  const name = ids.length > 1 ? many : members.find((m) => m.id === drag.id)?.name ?? row.name;
+  const drop = at.order ? allow(ids.length > 1 ? DROP_COPY.manyHere(ids.length) : DROP_COPY.moveHere, { kind: "spaceOrder", name, space: at.space, order: at.order }, at.edge) : refuse(DROP_COPY.alreadyHere);
   return { drop, overKey: at.overKey, lineKey: at.lineKey };
 };
 
@@ -471,6 +597,33 @@ export const getLeadMovePlan = ({ terminals, members, agent, to }) => {
     undo[to] = pick(byAddress.get(to)?.labels, [CHILDREN_LABEL]);
   }
   return { status: "move", from: move.from, n, labels, undo };
+};
+
+/**
+ * The moves of several agents under `to`, one after the other: each plan sees the labels of those
+ * before it, so each gets a number of its own. An agent that can't move is left out.
+ * @typedef {{ agent: string, from: string | null, n: number | null, labels: LabelSet, undo: LabelSet }} LeadMoveStep
+ * @param {{ terminals: LabelTerminal[], members: { id: string, lead: string | null, n: number | null }[], agents: string[], to: string }} params
+ * @returns {LeadMoveStep[]}
+ */
+export const getLeadMoveSteps = ({ terminals, members, agents, to }) => {
+  let input = { terminals };
+  return agents.flatMap((agent) => {
+    const plan = getLeadMovePlan({ terminals: input.terminals, members, agent, to });
+    if (plan.status !== "move") return [];
+    input = withDemoDrop({ input, demo: { labels: plan.labels } });
+    return [{ agent, from: plan.from, n: plan.n, labels: plan.labels, undo: plan.undo }];
+  });
+};
+
+// The labels that take several moves back: for a label more than one of them wrote (the lead's
+// count), the value from before the first.
+/** @param {LeadMoveStep[]} steps @returns {LabelSet} */
+export const getStepsUndo = (steps) => {
+  /** @type {LabelSet} */
+  const undo = {};
+  for (const step of steps) for (const [id, set] of Object.entries(step.undo)) undo[id] = { ...set, ...undo[id] };
+  return undo;
 };
 
 // ── Demo mode: moves land in omnia.desk.dropDemo as labels, never in hc (06 change 30) ──

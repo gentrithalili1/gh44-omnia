@@ -68,16 +68,18 @@ const getHeadIndex = ({ rows, at, space }) => {
  * under the pointer. null: not a place in that list, so the other drop rules decide.
  * leads: the keys of lead rows; an agent over one goes under it, except along its block's edges.
  * An agent or terminal never lands by a row inside a worktree: that is another space.
- * @param {{ rows: SlotRow[], source: string, over: string, spot?: { y: number, height: number } | null, leads?: ReadonlySet<string> }} params
+ * moved: every row that moves with source (several selected ones), kept in their order; all of them
+ * must be in source's list.
+ * @param {{ rows: SlotRow[], source: string, moved?: string[], over: string, spot?: { y: number, height: number } | null, leads?: ReadonlySet<string> }} params
  * @returns {SlotDrop | null}
  */
-export const getSlotDrop = ({ rows, source, over, spot = null, leads = new Set() }) => {
+export const getSlotDrop = ({ rows, source, moved = [source], over, spot = null, leads = new Set() }) => {
   const from = rows.find((r) => r.key === source && r.slot);
   const at = rows.findIndex((r) => r.key === over);
   if (!from?.slot || at < 0) return null;
   const space = from.slot;
   const head = getHeadIndex({ rows, at, space });
-  if (head < 0 || rows[head].key === source) return null;
+  if (head < 0 || moved.includes(rows[head].key)) return null;
   if (rows[head].kind === "group" && head !== at && from.kind !== "group") return null;
   const end = getBlockEnd({ rows, head });
   const isTopHalf = head === at && spot !== null && spot.y < spot.height / 2;
@@ -87,8 +89,9 @@ export const getSlotDrop = ({ rows, source, over, spot = null, leads = new Set()
     if (!isTopEdge && !isBottomEdge) return null;
   }
   const keys = rows.flatMap((r) => (r.slot === space ? [r.key] : []));
-  const rest = keys.filter((key) => key !== source);
-  rest.splice(rest.indexOf(rows[head].key) + (isTopHalf ? 0 : 1), 0, source);
+  if (moved.some((key) => !keys.includes(key))) return null;
+  const rest = keys.filter((key) => !moved.includes(key));
+  rest.splice(rest.indexOf(rows[head].key) + (isTopHalf ? 0 : 1), 0, ...keys.filter((key) => moved.includes(key)));
   return {
     space, edge: isTopHalf ? "top" : "bottom", overKey: rows[head].key, lineKey: rows[isTopHalf ? head : end].key,
     order: rest.every((key, i) => key === keys[i]) ? null : rest,

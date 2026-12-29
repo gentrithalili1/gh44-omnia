@@ -78,12 +78,9 @@ export const getReviewSkills = (omniaSettings) => {
 // writes its report into the folder.
 const READING_SKILLS = ["review-pr", "code-review", "join-code-review", "join-code-rereview"];
 
-// What a review skill fetches itself. pr: the PR's head. more: maybe origin's default branch too, as
-// the join ones do; so may any skill not known here. nothing: it reads the PR from gh alone.
-/** @type {Record<string, "pr" | "nothing">} */
-const SKILL_FETCHES = { [BUILT_IN_REVIEW_SKILL]: "pr", "review-pr": "pr", "code-review": "nothing" };
-/** @param {string} skill @returns {"pr" | "more" | "nothing"} */
-export const getSkillFetches = (skill) => SKILL_FETCHES[skill] ?? "more";
+// code-review reads the PR from gh alone; the other review skills fetch its head themselves.
+/** @param {string} skill */
+export const doesFetchPr = (skill) => skill !== "code-review";
 
 // Whether a skill runs in the repo's main checkout: a review of someone else's PR. Any other may change
 // files, so it gets the PR's worktree.

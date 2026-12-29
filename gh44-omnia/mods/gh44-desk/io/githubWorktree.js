@@ -7,7 +7,7 @@ import { exec } from "herdr";
 import { getWorktreePath } from "../lib/omnia/worktree-path.js";
 import { toMessage } from "../lib/omnia/guards.js";
 import { getBranchCheckout, getBranchProblem, getCheckoutSpace, getForkUrl, getGitFolder, getSplitText, isRemoteOf } from "../model/githubRepos.js";
-import { getSkillFetches } from "../model/githubTypes.js";
+import { doesFetchPr } from "../model/githubTypes.js";
 import { keepShared } from "./buildShared.js";
 import { loadLists, loadRepo, readRoot } from "./worktrees.js";
 
@@ -105,8 +105,7 @@ const gitWhenFree = async ({ cx, ...params }) => {
 
 // Starts that move the same branch do it in turn: git fails the second of two fetches that move one ref.
 // By main checkout and branch, "" for the main checkout's own; since when. A turn cut off with its copy runs out.
-// ownFetches: when a skill that may fetch the default branch itself last started, by main checkout.
-const { turns, ownFetches } = keepShared("githubWorktree1", () => ({ turns: /** @type {Map<string, number>} */ (new Map()), ownFetches: /** @type {Map<string, number>} */ (new Map()) }));
+const { turns } = keepShared("githubWorktree1", () => ({ turns: /** @type {Map<string, number>} */ (new Map()) }));
 /** @template T @param {{ repo: WtRepo, branch?: string, cx: any, work: () => Promise<T> }} params @returns {Promise<T>} */
 const inTurn = async ({ repo, branch = "", cx, work }) => {
   const key = JSON.stringify([repo.on, repo.main, branch]);
@@ -319,8 +318,8 @@ const readDefaultBranch = async (repo) => {
   return /^ref: refs\/heads\/(\S+)\s+HEAD$/m.exec(asked.out)?.[1] ?? null;
 };
 
-// Where a review's fetch puts origin's default branch. Not origin's own copy: a fetch of the review itself
-// that moves the same ref would fail. Nor FETCH_HEAD, which a review reads its PR from.
+// Where a review's fetch puts origin's default branch. Never origin's own copy: a fetch or pull of the
+// person's, or of the review itself, that moves the same ref would fail. Nor FETCH_HEAD, which a review reads its PR from.
 const LATEST_REF = "refs/omnia/latest";
 
 // Origin's default branch fetched, no other one, and the main checkout's files moved up to it. number: a PR
@@ -330,15 +329,10 @@ const getLatest = async ({ repo, folder, number, cx }) => {
   /** @type {string | null} */
   let branch;
   let latest = "";
-  /** @type {string} */
-  let copy;
-  let before = "";
   try {
     // Origin may not answer in time.
     branch = await readDefaultBranch(repo).catch(() => null);
     if (!branch) return { fetchProblem: null, filesProblem: { kind: "unknown" } };
-    copy = `refs/remotes/origin/${branch}`;
-    before = (await git({ repo, args: ["rev-parse", "--verify", "--quiet", copy] })).out;
     const what = [`+refs/heads/${branch}:${LATEST_REF}`, ...(number === null ? [] : [`refs/pull/${number}/head`])];
     // --refmap=: the configured refs stay where they are.
     const r = await gitWhenFree({ repo, cx, timeout: LATEST_WAIT_MS, args: [...NO_CLEANUP, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--refmap=", "origin", ...what] });
@@ -348,10 +342,7 @@ const getLatest = async ({ repo, folder, number, cx }) => {
     return { fetchProblem: toMessage(error), filesProblem: null };
   }
   try {
-    const filesProblem = await moveUp({ repo, folder, branch, latest });
-    // Origin's copy too, unless it moved meanwhile or a review may be fetching it right now.
-    if (Date.now() - (ownFetches.get(repo.main) ?? 0) > LATEST_WAIT_MS) await git({ repo, args: ["update-ref", copy, latest, before || NO_COMMIT] });
-    return { fetchProblem: null, filesProblem };
+    return { fetchProblem: null, filesProblem: await moveUp({ repo, folder, branch, latest }) };
   } catch (error) {
     console.log(`gh44-desk: ${folder} not updated: ${toMessage(error)}`);
     return { fetchProblem: null, filesProblem: { kind: "unknown" } };
@@ -369,11 +360,9 @@ export const prepareReviewFolder = async ({ pr, skill, repo: known, cx }) => {
   const { checkouts } = await loadLists(repo);
   const main = checkouts.find((c) => c.path === repo.main);
   if (!main) throw new Error(`${known.name} has no main checkout`);
-  const fetches = getSkillFetches(skill);
-  if (fetches === "more") ownFetches.set(repo.main, Date.now());
   const space = getCheckoutSpace({ checkouts, path: main.path, machine: repo.on, spaces: known.spaces });
   return {
     folder: main.path, machine: repo.on, space, kind: "review", unpushed: 0, fetchProblem: null, filesProblem: null, undo: async () => {},
-    update: () => inTurn({ repo, cx, work: () => getLatest({ repo, folder: main.path, number: fetches === "nothing" ? pr.number : null, cx }) }),
+    update: () => inTurn({ repo, cx, work: () => getLatest({ repo, folder: main.path, number: doesFetchPr(skill) ? null : pr.number, cx }) }),
   };
 };

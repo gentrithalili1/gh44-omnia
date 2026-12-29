@@ -238,6 +238,7 @@ test("a branch name is an argument of its own, never part of a shell script; one
 
 test("a review's folder is there without asking GitHub; then the main checkout gets the latest: no worktree, no branch", async () => {
   const c = setUp();
+  const old = git(c.main, "rev-parse", "origin/main");
   const latest = c.moveOn();
   const before = c.look();
   writeFileSync(join(c.main, ".git/FETCH_HEAD"), "the review's own");
@@ -247,7 +248,7 @@ test("a review's folder is there without asking GitHub; then the main checkout g
   } });
   assert.deepEqual([place.kind, place.folder, place.space, place.fetchProblem], ["review", c.main, "s1", null]);
   assert.equal(git(c.main, "rev-parse", "HEAD"), latest);
-  assert.equal(git(c.main, "rev-parse", "origin/main"), latest);
+  assert.equal(git(c.main, "rev-parse", "origin/main"), old, "origin's own copy is the person's to fetch");
   assert.equal(readFileSync(join(c.main, ".git/FETCH_HEAD"), "utf8"), "the review's own");
   assert.equal(git(c.main, "for-each-ref", "refs/omnia"), "");
   assert.throws(() => git(c.main, "cat-file", "-t", c.x), "only the default branch: no other one, and not the PR");
@@ -273,7 +274,6 @@ test("a review leaves a main checkout alone that has changes, another branch or 
     const place = await c.review();
     assert.deepEqual([place.fetchProblem, place.filesProblem], [null, problem]);
     assert.deepEqual(c.look(), before);
-    assert.equal(git(c.main, "rev-parse", "origin/main"), git(c.origin, "rev-parse", "main"), "fetched all the same");
   }
 });
 
@@ -303,10 +303,9 @@ test("reviews at once in one repo all get the latest; a held lock is waited for"
   assert.equal(git(c.main, "rev-parse", "HEAD"), next);
 });
 
-test("two builds of Desk take turns in one repo, and know of each other's reviews that fetch", async () => {
+test("two builds of Desk take turns in one repo", async () => {
   const newer = await import("../gh44-omnia/mods/gh44-desk/io/githubWorktree.js?build=2");
   const c = setUp();
-  const old = git(c.main, "rev-parse", "origin/main");
   c.moveOn();
   const { exec } = state;
   let running = 0;
@@ -322,7 +321,6 @@ test("two builds of Desk take turns in one repo, and know of each other's review
   state.exec = exec;
   assert.deepEqual(all, Array(2).fill({ fetchProblem: null, filesProblem: null }));
   assert.equal(most, 1);
-  assert.equal(git(c.main, "rev-parse", "origin/main"), old, "left to the review the other build started");
 });
 
 test("a fork's checkout runs none of the fork's hooks; the repo's own PR still runs its hooks", async () => {
@@ -427,15 +425,24 @@ test("a review that fetches the PR and main itself, as join-code-review does, ne
   }
 });
 
-test("origin's own copy is left to a review that may be fetching it; code-review gets the PR's commit", async () => {
+test("the person's own fetch and pull work while a review's update runs; code-review gets the PR's commit", async () => {
   const c = setUp();
-  const old = git(c.main, "rev-parse", "origin/main");
-  const latest = c.moveOn();
-  await c.review({ skill: "join-code-review" });
-  assert.deepEqual([git(c.main, "rev-parse", "HEAD"), git(c.main, "rev-parse", "origin/main")], [latest, old]);
-  await c.review({ skill: "code-review" });
+  c.moveOn();
+  // Someone holds origin's copy the whole time: the update never needs it.
+  const lock = join(c.main, ".git/refs/remotes/origin/main.lock");
+  writeFileSync(lock, "");
+  const place = await c.review({ skill: "code-review" });
+  assert.deepEqual([place.fetchProblem, place.filesProblem], [null, null]);
   assert.equal(git(c.main, "cat-file", "-t", c.x), "commit");
-  assert.equal(git(c.main, "rev-parse", "origin/main"), old, "a review started a moment ago may still fetch it");
+  rmSync(lock);
+  for (let i = 0; i < 6; i++) {
+    const latest = c.commit("main", `own-${i}`);
+    let own;
+    await c.review({ onPlace: () => { own = new Promise((done) => execFile("git", ["fetch", "-q"], { cwd: c.main, env: ENV }, (e, _out, err) => done(e ? err : ""))); } });
+    assert.equal(await own, "");
+    assert.equal(git(c.main, "pull", "-q", "--ff-only"), "");
+    assert.deepEqual([git(c.main, "rev-parse", "HEAD"), git(c.main, "rev-parse", "origin/main")], [latest, latest]);
+  }
 });
 
 test("the PR's branch is fetched while GitHub names its head, once, and each step is told", async () => {

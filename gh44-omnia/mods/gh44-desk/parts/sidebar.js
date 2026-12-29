@@ -71,6 +71,7 @@ import {
 } from "./sidebarDrag.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
+/** @typedef {import("../model/sidebar.js").AgentRow} AgentRow */
 /** @typedef {import("../model/sidebar.js").SidebarRow} SidebarRow */
 /** @typedef {{ ports: Record<string, number[]>, git: Record<string, import("../model/sidebar.js").SpaceGit>, gitRead: string[], closed: import("../model/sidebar.js").ClosedRow[],
  *   closedModel: any, roots: Map<string, number>, records: Map<string, any>, rename: RenameState, tree: TreeState, filters: import("./sideFilters.js").SideFilterState,
@@ -111,9 +112,9 @@ const TWISTY = {
   x: TREE_GRID.mark - (TWISTY_HIT - TREE_GRID.chevronSlot) / 2, y: TREE_GRID.midY - TWISTY_HIT / 2, size: TWISTY_HIT,
 };
 const PORT_CHIP = { px: 5, py: 1 };
-// A lead's count of sub agents: one width folded and open, so it never moves. Its fill and line are the
-// text's color, this strong, so they stay one soft step off the row at rest, hovered or current.
-const TEAM_COUNT = { h: 20, minW: 34, px: 4, chevron: 10, rest: 0.06, hover: 0.12, line: 0.16 };
+// A folded lead's count of sub agents. Its fill is the text's color, this strong, so it stays one soft
+// step off the row at rest, hovered or current.
+const TEAM_COUNT = { h: 20, minW: 34, px: 4, rest: 0.06, hover: 0.12 };
 // An agent row's space name on the right: at most this wide, so a long one never takes the title's room.
 const CHIP_MAX_W = 72;
 // Herdr's own logo, as its sidebar's search shows it.
@@ -435,33 +436,23 @@ const markedLead = ({ ui, id, lead, state }) => (isLogosOn() ? withStateMark({ i
 /** @param {{ ui: Ui, text: string, color: string }} params */
 const mono = ({ ui, text, color }) => div().flex_none().font_family(ui.mono).text_size(ui.tokens.type.xs).text_color(color).whitespace_nowrap().child(text);
 
+// A lead's two buttons that fold its team: its count, and the chevron over its time.
 /** @param {{ key: string }} r */
-const teamIdOf = (r) => `${r.key}-team`;
+const teamIdsOf = (r) => ({ count: `${r.key}-team`, chevron: `${r.key}-fold` });
 
-// A lead's sub agents, before its space and time: folded, +n with their most urgent state; open, n and a chevron.
-// Its click folds them; the rest of the row opens the lead. Only spaces and groups fold on the left.
-/** @param {{ ctx: Ctx, r: import("../model/sidebar.js").AgentRow, team: { count: number, state: string | null }, foldKey: string, isActive: boolean }} params */
-const teamCount = ({ ctx, r, team, foldKey, isActive }) => {
+/** @param {{ ui: Ui, r: { key: string } }} params */
+const isOnTeam = ({ ui, r }) => Object.values(teamIdsOf(r)).some((id) => isHovered({ ui, id }));
+
+// What both share: a click folds the team and leaves the row alone. The row stays lit under them.
+/** @param {{ ctx: Ctx, r: AgentRow, id: string, el: any }} params */
+const asTeamFold = ({ ctx, r, id, el }) => {
   const { ui, fold } = ctx;
-  const { tokens, c } = ui;
-  const id = teamIdOf(r);
-  const isHot = isHovered({ ui, id });
-  const state = r.isOpen ? null : team.state;
-  const color = state === "needs" ? c.needsText : state === "blocked" ? c.blockedText : isHot ? c.text : isActive ? c.onActive : c.textMuted;
-  /** @param {number} amount */
-  const tint = (amount) => withAlpha({ color: c.text, amount });
-  const fill = tint(isHot ? TEAM_COUNT.hover : TEAM_COUNT.rest);
-  const tip = COPY.teamTip({ n: team.count, isOpen: r.isOpen });
-  return trackHover(h_flex().id(id).flex_none().h(TEAM_COUNT.h).min_w(TEAM_COUNT.minW).px(TEAM_COUNT.px).items_center().justify_center().gap(tokens.space.s2)
-    .rounded(tokens.radius.sm).when(r.isOpen, (el) => el.border(1).border_color(tint(TEAM_COUNT.line))).when(!r.isOpen || isHot, (el) => el.bg(fill)).cursor_pointer()
-    .when(state !== null, (el) => el.child(isLogosOn() ? stateMark({ id: `${id}-state`, state: state ?? "", tokens, motion: ui.motion, size: LOGO_SIZE.mark }) : urgentGlyph({ ui, state, id: `${id}-state` })))
-    .child(badge({ ui, n: r.isOpen ? team.count : `+${team.count}`, color }))
-    .when(r.isOpen, (el) => el.child(icon({ name: "down", size: TEAM_COUNT.chevron, color })))
-    .role("button").accessibility_label(`${tip}, ${r.label}`).tooltip(tip)
+  const tip = COPY.teamTip({ n: r.team?.count ?? 0, isOpen: r.isOpen });
+  return trackHover(el.id(id).cursor_pointer().role("button").accessibility_label(`${tip}, ${r.label}`).tooltip(tip)
     .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => {
       cx.stop_propagation();
       // The release of a drag of its row is no click.
-      if (!isDragClick(ctx.data.drag)) toggleFold({ fold, key: foldKey });
+      if (r.foldKey && !isDragClick(ctx.data.drag)) toggleFold({ fold, key: r.foldKey });
     }), {
     ui, id,
     // Back onto its row, which the pointer never left: the row lights again (leaving both, the row's own handler runs next and clears it).
@@ -471,6 +462,36 @@ const teamCount = ({ ctx, r, team, foldKey, isActive }) => {
       cx.notify();
     },
   });
+};
+
+// A folded lead's sub agents, before its space and time: +n with their most urgent state. Open, they show themselves.
+/** @param {{ ctx: Ctx, r: AgentRow, team: { count: number, state: string | null }, isActive: boolean }} params */
+const teamCount = ({ ctx, r, team, isActive }) => {
+  const { ui } = ctx;
+  const { tokens, c } = ui;
+  const id = teamIdsOf(r).count;
+  const isHot = isHovered({ ui, id });
+  const { count, state } = team;
+  const color = state === "needs" ? c.needsText : state === "blocked" ? c.blockedText : isHot ? c.text : isActive ? c.onActive : c.textMuted;
+  return asTeamFold({ ctx, r, id, el: h_flex().flex_none().h(TEAM_COUNT.h).min_w(TEAM_COUNT.minW).px(TEAM_COUNT.px).items_center().justify_center().gap(tokens.space.s2)
+    .rounded(tokens.radius.sm).bg(withAlpha({ color: c.text, amount: isHot ? TEAM_COUNT.hover : TEAM_COUNT.rest }))
+    .when(state !== null, (el) => el.child(isLogosOn() ? stateMark({ id: `${id}-state`, state: state ?? "", tokens, motion: ui.motion, size: LOGO_SIZE.mark }) : urgentGlyph({ ui, state, id: `${id}-state` })))
+    .child(badge({ ui, n: `+${count}`, color })) });
+};
+
+// A lead's time and, in its place, its chevron: shown while its team is open, and on a folded one under the
+// pointer. Both are always there, so nothing on the row moves, and a press that ends the hover (GPUI drops
+// it while the button is down) keeps its click: an element that goes away mid-press gives it to the row.
+/** @param {{ ctx: Ctx, r: AgentRow, time: any, isShown: boolean }} params */
+const teamChevron = ({ ctx, r, time, isShown }) => {
+  const { ui } = ctx;
+  const id = teamIdsOf(r).chevron;
+  const at = (TREE_GRID.glyph - TWISTY_HIT) / 2;
+  return h_flex().relative().flex_none().h(TREE_GRID.glyph).min_w(TREE_GRID.glyph).items_center()
+    .justify_end()
+    .children(time ? [div().opacity(isShown ? 0 : 1).child(time)] : [])
+    .child(asTeamFold({ ctx, r, id, el: div().absolute().top(at).right(getEndPad({ size: TWISTY_HIT, from: rowEndOf(ui) })).size(TWISTY_HIT).flex().items_center().justify_center()
+      .child(div().opacity(isShown ? 1 : 0).child(chevron({ id: `${id}-chev`, ui, isOpen: r.isOpen, color: isHovered({ ui, id }) ? ui.c.text : ui.c.textMuted }))) }));
 };
 
 // A closed row's restore (its icon, or enter on it): the toast at once; live, the restore runs and
@@ -1180,9 +1201,11 @@ const drawRow = ({ ctx, r }) => {
     case "agent": {
       const isSel = ctx.sel.has(r.id);
       const isBright = r.isCurrent || r.isOnDesk || isSel;
-      const isOnTeam = isHovered({ ui, id: teamIdOf(r) });
+      // Opened under the pointer, the count is gone and never says the pointer left: the row takes the hover, and clears it.
+      if (r.isOpen && isHovered({ ui, id: teamIdsOf(r).count })) ui.pointer.hovered = r.key;
+      const isHot = isHovered({ ui, id: r.key }) || isOnTeam({ ui, r });
       const name = div().min_w(0).truncate().text_size(tokens.type.base).font_weight(r.isLead ? 600 : 400)
-        .text_color(isBright || isOnTeam || isHovered({ ui, id: r.key }) ? c.text : c.textMuted).child(r.label);
+        .text_color(isBright || isHot ? c.text : c.textMuted).child(r.label);
       const time = r.since
         ? mono({ ui, text: r.since, color: r.sinceTone === null ? subtleOn({ ui, id: r.key, isActive: r.isCurrent || isSel }) : r.sinceTone === "blocked" ? c.blockedText : c.needsText })
         : null;
@@ -1199,14 +1222,15 @@ const drawRow = ({ ctx, r }) => {
         name: isRenaming ? renameField({ ctx, id: r.id, label: r.label }) : name, sub: isRenaming ? null : sub,
         tail: isRenaming ? [] : [
           // The count first, so space names and times keep their columns.
-          ...(r.team && r.foldKey ? [teamCount({ ctx, r, team: r.team, foldKey: r.foldKey, isActive: r.isCurrent || isSel })] : []),
+          ...(r.team && !r.isOpen ? [teamCount({ ctx, r, team: r.team, isActive: r.isCurrent || isSel })] : []),
           // Distill (round 4): the space name as quiet text, no pill, capped so the title keeps the room.
           ...(r.chip ? [div().flex_none().max_w(CHIP_MAX_W).truncate().text_size(tokens.type.xs).text_color(subtleOn({ ui, id: r.key, isActive: r.isCurrent || isSel })).child(r.chip)] : []),
           // The time in its state, last on every row: in the state's color while it waits, quiet otherwise.
-          ...(time ? [time] : []),
+          // On a lead, the chevron takes its place while the team is open or the pointer is on the row.
+          ...(r.team ? [teamChevron({ ctx, r, time, isShown: r.isOpen || isHot })] : time ? [time] : []),
         ],
         onClick: isRenaming ? null : (cx, e) => handleSelectableClick({ ctx, r, cx, e }),
-        dragId: isRenaming ? null : r.id, isSelectable: !isRenaming, isLit: isOnTeam,
+        dragId: isRenaming ? null : r.id, isSelectable: !isRenaming, isLit: isHot,
       });
     }
     case "terminal": {

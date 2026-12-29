@@ -116,15 +116,14 @@ const sidebarStatus = (tools) => {
   tools.writeStore({ name: "lens", value: "status" });
 };
 
-// A lead's count (parts/sidebar.js teamCount) By leader: one folded, one open, in a set of agent icons.
-/** @param {string} icons @returns {(tools: SceneTools) => void} */
-const teamCountOn = (icons) => (tools) => {
+// A lead's count (parts/sidebar.js teamCount) By leader: one folded, one open, in a set of agent icons. hover: the row the pointer is on.
+/** @param {string} icons @param {string | null} [hover] @returns {(tools: SceneTools) => void} */
+const teamCountOn = (icons, hover = null) => (tools) => {
   sidebarSections(tools);
   tools.writeStore({ name: "settings", value: { ...getStoreDefault("settings"), icons } });
   tools.writeStore({ name: "lens", value: "lead" });
   tools.writeStore({ name: "fold", value: { ...getStoreDefault("fold"), "ld:t41": true } });
-  // The pointer on the open count: its row stays lit.
-  tools.writeStore({ name: "hoverDemo", value: "ld-t51-team" });
+  tools.writeStore({ name: "hoverDemo", value: hover });
 };
 
 // Slice 2.3: the Merged layout (round 3 item 3): each space with its teams, then its terminals;
@@ -228,6 +227,7 @@ export const SCENES = {
   "sidebar-status-light": sidebarStatus,
   "team-count": teamCountOn("logos"),
   "team-count-light": teamCountOn("logos"),
+  "team-count-hover": teamCountOn("logos", "ld-t41"),
   "team-count-rings": teamCountOn("glyphs"),
   "sidebar-merged": sidebarMerged,
   "sidebar-merged-light": sidebarMerged,

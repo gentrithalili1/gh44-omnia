@@ -22,7 +22,8 @@ import { createSkillPicker, skillPicker } from "./githubSkillPicker.js";
 /** @typedef {import("../model/githubDetails.js").GithubDetail} GithubDetail */
 /** @typedef {"github" | "main" | "skill" | "close" | "retry"} DetailsStop */
 /** @typedef {{ overlay: string | null, pr: PrRef, last: GithubDetails | null, root: any, handles: Record<DetailsStop, any>,
- *   picker: import("./githubSkillPicker.js").SkillPickerState, stages: Record<string, "from" | "to"> }} DetailsState */
+ *   picker: import("./githubSkillPicker.js").SkillPickerState, stages: Record<string, "from" | "to">,
+ *   at: DetailsStop | null, isWaiting: boolean }} DetailsState */
 
 const COPY = {
   agent: "Agent", status: "Status", action: "Action for this type", actionNote: "Used for every PR of this type",
@@ -57,7 +58,7 @@ export const init = ({ view, cx }) => {
   const dlg = {
     overlay: typeof p.overlay === "string" ? p.overlay : null, pr: { ...NO_PR, ...p.pr }, last: p.details ?? null, root: cx.focus_handle(),
     handles: { github: cx.focus_handle(), main: cx.focus_handle(), skill: cx.focus_handle(), close: cx.focus_handle(), retry: cx.focus_handle() },
-    picker: createSkillPicker({ cx }), stages: {},
+    picker: createSkillPicker({ cx }), stages: {}, at: null, isWaiting: false,
   };
   view.githubDetailsUi = dlg;
   cx.bind_keys(KEYS);
@@ -94,8 +95,30 @@ const handleStep = ({ dlg, stops, step, cx }) => {
   if (!dlg) return;
   const at = stops.findIndex((s) => dlg.handles[s].is_focused());
   dlg.picker.open = null;
-  dlg.handles[stops[(Math.max(0, at) + step + stops.length) % stops.length]].focus();
+  // On none of them, the dialog itself has the keyboard: the first one, or the last.
+  const next = at === -1 ? Math.min(step, 0) : at + step;
+  dlg.handles[stops[(next + stops.length) % stops.length]].focus();
   cx.notify();
+};
+
+// A stop that goes takes the keyboard with it, and tab and esc would do nothing: Try again goes as it
+// starts a load. The dialog holds the keyboard while that runs, then the main button, or Try again once
+// it failed again. Called in a draw; what gets the keyboard, null when it is fine where it is.
+/** @param {{ dlg: DetailsState, stops: DetailsStop[], isLoading: boolean }} params @returns {DetailsStop | "root" | null} */
+export const getFocusToKeep = ({ dlg, stops, isLoading }) => {
+  const focused = dlg.picker.open ? null : stops.find((s) => dlg.handles[s].is_focused()) ?? null;
+  const isLost = !dlg.picker.open && focused === null && dlg.at !== null && !stops.includes(dlg.at);
+  if (focused !== null || dlg.picker.open) {
+    dlg.at = focused;
+    dlg.isWaiting = false;
+    return null;
+  }
+  if (!isLost && !dlg.isWaiting) return null;
+  const wasWaiting = dlg.isWaiting;
+  dlg.at = null;
+  dlg.isWaiting = isLoading;
+  if (isLoading) return wasWaiting ? null : "root";
+  return stops.includes("retry") ? "retry" : "main";
 };
 
 // esc: the open skill menu first, then the dialog.
@@ -229,6 +252,14 @@ export const render = ({ view, ui }) => {
   const githubStop = main ? "github" : "main";
   /** @type {DetailsStop[]} */
   const stops = ["main", "close", ...(failure ? /** @type {const} */ (["retry"]) : []), ...(details ? /** @type {const} */ (["skill"]) : []), ...(main ? /** @type {const} */ (["github"]) : [])];
+  const kept = dlg ? getFocusToKeep({ dlg, stops, isLoading: status === "loading" }) : null;
+  // After this draw, once the stop is there.
+  if (kept) {
+    view.asyncCx.timer.after(0, (/** @type {any} */ cx) => {
+      (kept === "root" ? dlg?.root : dlg?.handles[kept])?.focus();
+      cx.notify();
+    });
+  }
   const isFocused = (/** @type {DetailsStop} */ stop) => Boolean(dlg?.handles[stop].is_focused());
   const run = (/** @type {any} */ cx) => {
     if (!main?.isDisabled) handleRun({ dlg, cx });

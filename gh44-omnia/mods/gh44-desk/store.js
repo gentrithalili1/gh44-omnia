@@ -140,6 +140,8 @@ export const STORE = {
   githubFold: { key: "omnia.desk.githubFold", initial: /** @type {Record<string, boolean>} */ ({ wait: true, draft: true }) },
   // The sections' order by repo and view, changed ones only (model/githubOrder.js): { [repo]: { [saved set's id, "" without one]: group ids } }
   githubOrder: { key: "omnia.desk.githubOrder", initial: /** @type {Record<string, unknown>} */ ({}) },
+  // The saved set whose sections' order shows, kept while its filters are changed: { repo, id } | null
+  githubOrderSet: { key: "omnia.desk.githubOrderSet", initial: /** @type {{ repo: string, id: string } | null} */ (null) },
   // What each PR type runs, changed ones only: { [type id]: a skill | "open" }; demo mode's apart
   githubSkills: { key: "omnia.desk.githubSkills", initial: /** @type {Record<string, string>} */ ({}) },
   githubSkillsDemo: { key: "omnia.desk.githubSkillsDemo", initial: /** @type {Record<string, string>} */ ({}) },

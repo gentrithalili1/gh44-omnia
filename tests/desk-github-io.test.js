@@ -62,6 +62,42 @@ test("demo mode: the sample list, its count, filters, search, folds and a start 
   github.moveGithubSection({ id: "wait", over: "team", edge: "after" });
   assert.deepEqual([sections(), readStore("githubOrder")], [usual, {}]);
 
+  // A saved filter's order holds while its filters are changed, for a drag too, until they are cleared,
+  // another one is picked or the repo changes.
+  github.pickGithubScope("involves");
+  github.saveGithubSet("Mine too");
+  const own = github.readGithub().activeSet;
+  github.moveGithubSection({ id: "wait", over: "needs", edge: "before" });
+  const first = () => sections()[0];
+  const change = () => { github.setGithubText("c"); github.pickGithubFilter({ field: "checks", value: "pending" }); github.pickGithubFilter({ field: "checks", value: "passing" }); };
+  change();
+  assert.deepEqual([github.readGithub().activeSet, first()], [null, "wait"]);
+  github.moveGithubSection({ id: "wait", over: "needs", edge: "after" });
+  assert.deepEqual(Object.keys(readStore("githubOrder")["orbit-labs/storefront"]), [own.id], "the drag is the saved filter's");
+  github.moveGithubSection({ id: "wait", over: "needs", edge: "before" });
+  github.clearGithubFilters();
+  github.pickGithubScope("all");
+  assert.equal(first(), "needs", "cleared");
+  github.useGithubSet(own.id);
+  change();
+  assert.equal(first(), "wait");
+  github.useGithubSet("demo-team-reviews");
+  assert.equal(first(), "needs", "another saved filter");
+  github.useGithubSet(own.id);
+  change();
+  github.pickGithubRepo("orbit-labs/design-tokens");
+  github.pickGithubRepo("orbit-labs/storefront");
+  assert.equal(first(), "needs", "another repo and back");
+  github.useGithubSet(own.id);
+  github.pickGithubRepo("orbit-labs/design-tokens");
+  github.pickGithubRepo("orbit-labs/storefront");
+  github.setGithubText("c");
+  assert.equal(first(), "wait", "back with its filters on, it is in use again");
+  github.removeGithubSet(own.id);
+  assert.equal(first(), "needs", "removed");
+  github.clearGithubFilters();
+  github.pickGithubScope("all");
+
   // Opening the PR my team was asked on: its news is seen, and it goes back to its group.
   const asked = view.groups[0].rows.find((r) => r.number === 1286);
   assert.deepEqual([asked?.news?.kind, asked?.news?.team, asked?.news?.isNew], ["asked", "frontend-web", true]);

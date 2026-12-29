@@ -195,6 +195,17 @@ const readOptionStatuses = (repo) => {
   return { teams: get("teams"), labels: get("labels"), people: get("people") };
 };
 
+/** @param {string} repo */
+const readSets = (repo) => getGithubSets({ saved: readSavedSets(), repo, filters: readFilters(repo), text: readText(repo) });
+
+// Whose sections' order shows: the saved set in use, still after its filters were changed; NO_SET without one.
+/** @param {string} repo */
+const readOrderView = (repo) => {
+  const { sets, active } = readSets(repo);
+  const kept = readStore("githubOrderSet");
+  return active?.id ?? (kept?.repo === repo ? sets.find((s) => s.id === kept.id)?.id : null) ?? NO_SET;
+};
+
 /** @returns {GithubView} */
 export const readGithub = () => keepForRun("github", () => {
   const { repos, shown, agentRepo } = readRepos();
@@ -204,7 +215,7 @@ export const readGithub = () => keepForRun("github", () => {
   const { prs, isTextInQuery, ...list } = readList(shown);
   const narrowed = isNarrowed({ filters, text });
   const shownPrs = getShownPrs({ prs, filters, text, isTextInQuery });
-  const { sets, active } = getGithubSets({ saved: readSavedSets(), repo: name, filters, text });
+  const { sets, active } = readSets(name);
   const meta = isDemo() ? { users: [], labels: [] } : getRepoMeta(name);
   // The options come from every PR known here, so picking one author leaves the others to pick.
   const known = shown ? [...(list.status === "loading" ? getLastPrs(name) : prs), ...(readNeedsPrs(shown) ?? [])] : [];
@@ -218,7 +229,7 @@ export const readGithub = () => keepForRun("github", () => {
     scope: filters.scope, scopeLabel: GITHUB_SCOPES.find((s) => s.value === filters.scope)?.label ?? "", scopes: GITHUB_SCOPES,
     sets: sets.map((s) => ({ id: s.id, name: s.name, isActive: s.id === active?.id })), activeSet: active ? { id: active.id, name: active.name } : null,
     canSaveSet: canSaveSet({ filters, text }), filters, filterDefs, pickedCount: countAllPicked(filters), chips: getGithubChips({ defs: filterDefs, filters }),
-    groups: shown ? getGithubGroups({ rows: toRows({ prs: shownPrs, repo: shown }), sort: filters.sort, fold: toRecord(readStore("githubFold")), isNarrowed: narrowed, order: getGroupOrder({ stored: readStore("githubOrder"), repo: name, view: active?.id ?? NO_SET }) }) : [],
+    groups: shown ? getGithubGroups({ rows: toRows({ prs: shownPrs, repo: shown }), sort: filters.sort, fold: toRecord(readStore("githubFold")), isNarrowed: narrowed, order: getGroupOrder({ stored: readStore("githubOrder"), repo: name, view: readOrderView(name) }) }) : [],
     shownCount: shownPrs.length,
   };
 });
@@ -260,11 +271,23 @@ export const readGithubTypes = () => {
 
 const readShownName = () => readRepos().shown?.repo ?? null;
 
+/** @param {{ repo: string, id: string } | null} value */
+const writeOrderSet = (value) => writeStore({ name: "githubOrderSet", value });
+// Changes the filters or the text. A saved set they then match is in use, else the one before still is; with
+// nothing left of them, none is.
+/** @param {{ repo: string, change: () => void }} params */
+const changeSearch = ({ repo, change }) => {
+  const before = readOrderView(repo);
+  change();
+  const id = readSets(repo).active?.id ?? (canSaveSet({ filters: readFilters(repo), text: readText(repo) }) ? before : NO_SET);
+  writeOrderSet(id === NO_SET ? null : { repo, id });
+};
+
 /** @param {(filters: import("../model/githubFilters.js").GithubFilters) => import("../model/githubFilters.js").GithubFilters} change */
 const changeFilters = (change) => {
   const repo = readShownName();
   if (!repo) return;
-  writeStore({ name: "githubFilters", value: { ...toRecord(readStore("githubFilters")), [repo]: change(readFilters(repo)) } });
+  changeSearch({ repo, change: () => writeStore({ name: "githubFilters", value: { ...toRecord(readStore("githubFilters")), [repo]: change(readFilters(repo)) } }) });
   lookNow();
 };
 
@@ -288,11 +311,16 @@ export const retryGithubOptions = (field) => {
 /** @param {string[]} logins */
 export const requestGithubAvatars = (logins) => { if (!isDemo()) setShownPeople(logins); };
 
+// Another repo ends the saved set's order; back in the first, the set counts again only while its filters are on.
+/** @param {string} repo the shown one */
+const endOrderSet = (repo) => { if ((readStore("githubOrderSet")?.repo ?? repo) !== repo) writeOrderSet(null); };
+
 // Shows another repo until another agent is active, or for good when the tab does not follow it; the active agent's own is no pick.
 /** @param {string} repo */
 export const pickGithubRepo = (repo) => {
   const { active, agentRepo } = readRepos();
   writeStore({ name: repoStore(), value: { repo, agent: active.agent, isPick: repo !== agentRepo } });
+  endOrderSet(repo);
   lookNow();
 };
 
@@ -305,11 +333,8 @@ export const setGithubText = (text) => {
   const repo = readShownName();
   if (!repo) return;
   markTyped();
-  writeText({ repo, text });
+  changeSearch({ repo, change: () => writeText({ repo, text }) });
 };
-
-/** @param {string} repo */
-const readSets = (repo) => getGithubSets({ saved: readSavedSets(), repo, filters: readFilters(repo), text: readText(repo) });
 
 // Another scope. Leaving a saved set drops all of it, its text too.
 /** @param {string} scope */
@@ -319,6 +344,7 @@ export const pickGithubScope = (scope) => {
   const hasActiveSet = readSets(repo).active !== null;
   if (hasActiveSet) writeText({ repo, text: "" });
   changeFilters((filters) => pickScope({ filters, scope, hasActiveSet }));
+  if (hasActiveSet) writeOrderSet(null);
 };
 /** @param {{ field: import("../model/githubFilters.js").GithubField, value: string }} params */
 export const pickGithubFilter = ({ field, value }) => changeFilters((filters) => pickFilter({ filters, field, value }));
@@ -328,6 +354,7 @@ export const clearGithubFilter = (field) => changeFilters((filters) => clearFilt
 export const clearGithubFilters = () => {
   setGithubText("");
   changeFilters(clearFilters);
+  writeOrderSet(null);
 };
 
 // The scope, the filters and the search's text under a name, for the shown repo; the same name (any case) is replaced. false: no name given, or no room for one more, which a toast says.
@@ -340,10 +367,11 @@ export const saveGithubSet = (name) => {
     return false;
   }
   const id = `${Date.now()}`;
-  const from = readSets(repo).active?.id ?? NO_SET;
+  const from = readOrderView(repo);
   writeSavedSets(saveFilterSet({ saved: readSavedSets(), tab: toSetsKey(repo), name, filters: toSetFilters({ filters: readFilters(repo), text: readText(repo) }), id }));
   const isNew = readSets(repo).sets.some((s) => s.id === id);
   writeStore({ name: "githubOrder", value: copyOrder({ stored: readStore("githubOrder"), repo, view: id, from, isNew }) });
+  writeOrderSet({ repo, id: readSets(repo).active?.id ?? id });
   return true;
 };
 // All of the set: one without a text empties the search.
@@ -387,12 +415,12 @@ export const toggleGithubGroup = (id) => {
   writeStore({ name: "githubFold", value: { ...fold, [id]: fold[id] !== true } });
 };
 
-// Kept for the shown repo and the saved filter in use, or the list without one.
+// Kept for the shown repo and the saved filter in use, changed since or not, or the list without one.
 /** @param {{ id: import("../model/githubList.js").GithubGroupId, over: import("../model/githubList.js").GithubGroupId, edge: "before" | "after" }} params */
 export const moveGithubSection = ({ id, over, edge }) => {
-  const { repo, groups, activeSet } = readGithub();
+  const { repo, groups } = readGithub();
   if (!repo) return;
-  writeStore({ name: "githubOrder", value: moveGroup({ stored: readStore("githubOrder"), repo: repo.repo, view: activeSet?.id ?? NO_SET, shown: groups.map((g) => g.id), id, over, edge }) });
+  writeStore({ name: "githubOrder", value: moveGroup({ stored: readStore("githubOrder"), repo: repo.repo, view: readOrderView(repo.repo), shown: groups.map((g) => g.id), id, over, edge }) });
 };
 
 /** @param {{ typeId: GithubTypeId, choice: string }} params choice: a skill's name, or "open". */
@@ -555,8 +583,9 @@ export const startGithubWatch = ({ cx }) => startGithubLoads({
     return { isOn: isOn(), isOpen: readOpenPanelTab()?.id === TAB, active: active.at, repo: shown, search: { filters: readFilters(repo), text: readText(repo) }, others };
   },
   onLook: () => {
-    const { stored } = readRepos();
+    const { stored, shown } = readRepos();
     if (stored) writeStore({ name: repoStore(), value: stored });
+    if (shown) endOrderSet(shown.repo);
     moveOldSets();
     if (!isDemo() && isOn() && readStore("githubSeen").since === null) writeStore({ name: "githubSeen", value: getSeen({ stored: null, now: Date.now() }) });
     writeCount(readNeedsCount());

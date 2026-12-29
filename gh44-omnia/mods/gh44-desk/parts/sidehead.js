@@ -1,25 +1,17 @@
 // The sidebar head (40px, a window_drag block): room for the traffic lights, which the layout's
-// traffic_lights centers on this row, then empty room to drag the window by, the
-// Sections or Merged switch (desk.js buildSide: round 3, one quiet two-icon control; the choice
-// lives in omnia.desk.side, so it holds between visits) and the collapse button (⌘B, slice 2.4).
+// traffic_lights centers on this row, then empty room to drag the window by, and the collapse button
+// (⌘B, slice 2.4). Sections or Merged is in the Show menu under it (parts/sidebar.js).
 // props().variant "rail" is the collapsed head: macOS's window buttons fill it, so the rail itself
 // carries the expand button (06 change 90).
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { props } from "herdr";
-import { seg, iconButton } from "../ui/kit.js";
-import { readStore, writeStore } from "../io/shared.js";
+import { iconButton } from "../ui/kit.js";
+import { readStore } from "../io/shared.js";
 import { toggleSidebar } from "../io/side.js";
-import { SIDE, getCollapseCopy } from "../model/sidebar.js";
+import { getCollapseCopy } from "../model/sidebar.js";
 import { getEndPad } from "../model/sideGrid.js";
 import { sideSlide } from "./sideSlide.js";
-
-// Copy from comps/b/desk.js buildSide, verbatim.
-const SIDE_OPTIONS = [
-  { value: SIDE.sections, iconName: "sections", tooltip: "Sections: Spaces, Agents, Terminals", ariaLabel: "Sections" },
-  { value: SIDE.merged, iconName: "tree", tooltip: "Merged: one tree of spaces with their agents and terminals", ariaLabel: "Merged" },
-];
-const SIDE_GROUP_LABEL = "Sidebar layout";
 
 /** @param {{ view: any, ui: import("../ui/kit.js").Ui }} params */
 export const render = ({ view, ui }) => {
@@ -31,12 +23,8 @@ export const render = ({ view, ui }) => {
     .when(!isRail, (el) => el
       .child(div().flex_none().w(tokens.size.trafficW))
       .child(div().flex_1())
-      .child(seg({
-        id: "side-seg", ui, options: SIDE_OPTIONS, value: String(readStore("side")), isLabelShown: false, groupLabel: SIDE_GROUP_LABEL,
-        onChange: (value) => writeStore({ name: "side", value }),
-      }))
       .child(iconButton({
-        id: "collapse", ui, iconName: "sidebar", tooltip: collapse.tooltip,
+        id: "collapse", ui, iconName: "sidebar", iconSize: tokens.size.icon, tooltip: collapse.tooltip,
         onClick: () => {
           // The head hides under the pointer: forget the hover, so the button is not lit on expand.
           ui.pointer.hovered = null;

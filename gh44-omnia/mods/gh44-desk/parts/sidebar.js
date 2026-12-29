@@ -1,6 +1,7 @@
-// The sidebar (272px, chrome): search with New beside it, then the Sections tree of round 3
+// The sidebar (272px, chrome): Herdr's Search or run with Show, Filter and New beside it and the
+// chips of the filters that are on (parts/sideFilters.js), then the Sections tree of round 3
 // (r3-sectioned-view.png; desk.js treeSections): Spaces, Agents · By space or By status (⌥1, ⌥2;
-// slice 2.2), Terminals · By space; or, with the head's switch on Merged (slice 2.3, desk.js
+// slice 2.2), Terminals · By space; or, with Show on Merged (slice 2.3, desk.js
 // treeMerged), one tree of spaces, each with its teams then its terminals.
 // model/sidebar.js builds the rows; this part draws them at desk.css sizes and handles clicks.
 // Ports, worktrees, ↓behind and Recently closed come from io/ports.js, io/git.js and io/closed.js,
@@ -10,21 +11,20 @@
 // no ⋯ on any row, as in gh44-omnia; ⇧F10 or the menu key opens the keyboard's row's menu.
 // Slice 2.6: the tree is one Tab stop with the keyboard on a row (04 ★4, desk.js treeKey; rules in
 // model/treeNav.js), and ⌘-click, ⇧-click and Space select agents for the bar under it (★5).
-// Slice 2.7: the search field finds agents and terminals in place of the tree, and turns finished
-// `is: space: lead: on:` tokens into chips (F38, F39; desk.js treeSearch, takeTokens, renderSearchBox).
-// Slice 2.8: the view menu on the Agents header (By space, By status, custom views), a custom
+// A filter leaves the tree as it is, with only the agents that match (model/sidebar.js getFilteredTree).
+// Slice 2.8: the view menu (By space, By status, custom views), a custom
 // view's nested sections with their rules, Unsorted or "n other teams · Show" (desk.js treeView).
 // Slice 2.9: drag an agent row onto a lead, a space, a section or the tab row (parts/sidebarDrag.js).
-// Slice 2.10 (04 V2 V3 V4): Save as view on a filtered search, the quick view's Keep / Discard bar,
+// Slice 2.10 (04 V2 V3 V4): the quick view's Keep / Discard bar,
 // the "+ New view" drop on the Agents header while a row is dragged, and naming a new view there.
-import { div, View } from "gpui-kit";
+import { div, image, View } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState, ScrollHandle } from "gpui-base";
-import { shared, checking, settings } from "herdr";
+import { shared, checking, run, settings } from "herdr";
 import { icon, hueColor } from "../ui/icons.js";
 import { glyph } from "../ui/glyphs.js";
 import { crewMark, spaceMark, familyMark } from "../ui/crew.js";
 import { PRIMARY_HOVER_OPACITY } from "../ui/kit.js";
-import { kbd, row, button, iconButton, hoverLayer, litLayers, trackHover, isHovered, chevron, badge, tag, dot, getFieldLine } from "../ui/kit.js";
+import { row, button, iconButton, hoverLayer, litLayers, trackHover, isHovered, chevron, badge, tag, dot } from "../ui/kit.js";
 import { isAstronautsOn, isLogosOn } from "../io/agentIcons.js";
 import { CLOSED_LOGO, LOGO_SIZE } from "../model/logos.js";
 import { logoMark, stateMark, withStateMark } from "../ui/logos.js";
@@ -51,16 +51,18 @@ import { syncSeen } from "../io/seen.js";
 import { sideSlide } from "./sideSlide.js";
 import { readOrder } from "../io/drop.js";
 import { openRowMenu, queueRowAction, reopenDemoClose, startRename } from "../io/rowActions.js";
-import { getMenuSpot, isFilterMenu, isViewMenu, getRenameOutcome, withDemoClosed, withoutHidden, parseMenuKey, getSpaceFacts } from "../model/menus.js";
+import { getMenuSpot, isViewMenu, getRenameOutcome, withDemoClosed, withoutHidden, parseMenuKey, getSpaceFacts } from "../model/menus.js";
 import {
   getTreeStop, stepTree, getRightMove, getLeftMove, getTypeAheadKey, isTypeAheadKey, getRowBox, toggleSelected, selectRange, getSelBar, getSelectableRows, getSelectionMenuKey,
   TYPE_AHEAD_MS, TREE_COPY,
 } from "../model/treeNav.js";
 import { readSelection, writeSelection, clearSelection, clearSelectionOnPress, countSelectedTerminals, writeTreeFocus, moveTeamSection, runSelAction } from "../io/tree.js";
-import { readSearchState, writeSearchState, clearSearch } from "../io/search.js";
-import { isSearching, getTextWords, SEARCH_COPY } from "../model/search.js";
-import { takeTokens, flipToken, tokenText, ruleText } from "../model/rules.js";
-import { readViewList, setRest, saveSearchAsView, keepQuickView, discardQuickView, finishViewName } from "../io/views.js";
+import { readPaletteKey } from "../io/keys.js";
+import { readSearchState, clearSearch } from "../io/search.js";
+import { getTextWords } from "../model/search.js";
+import { emptySideFilters, initSideFilters, isSideFiltersOpen, sideChips, sideFilterButton, syncSideFilters } from "./sideFilters.js";
+import { MENU_KEYS } from "./newWorkSelect.js";
+import { readViewList, setRest, keepQuickView, discardQuickView, finishViewName } from "../io/views.js";
 import { QUICK_COPY, getQuickView } from "../model/views.js";
 import {
   emptyDrag, pressRow, isDragClick, handleListMove, handleListUp, handleListAway, getHeld, withDropTarget, dropLayers, isDropLit, isDragged,
@@ -70,10 +72,9 @@ import {
 /** @typedef {import("../ui/kit.js").Ui} Ui */
 /** @typedef {import("../model/sidebar.js").SidebarRow} SidebarRow */
 /** @typedef {{ ports: Record<string, number[]>, git: Record<string, import("../model/sidebar.js").SpaceGit>, gitRead: string[], closed: import("../model/sidebar.js").ClosedRow[],
- *   closedModel: any, roots: Map<string, number>, records: Map<string, any>, rename: RenameState, tree: TreeState, search: SearchUi,
+ *   closedModel: any, roots: Map<string, number>, records: Map<string, any>, rename: RenameState, tree: TreeState, filters: import("./sideFilters.js").SideFilterState,
  *   newBox: { left: number, top: number, width: number, height: number } | null, viewBox: { left: number, top: number, width: number, height: number } | null, moveBox: { left: number, top: number, width: number, height: number } | null,
  *   drag: import("./sidebarDrag.js").DragData, viewName: ViewNameState, checkRows: SidebarRow[] | null }} SideData */
-/** @typedef {{ input: any, isFocused: boolean, ask: number, filterBox: { left: number, top: number, width: number, height: number } | null }} SearchUi */
 /** @typedef {{ input: any, id: string | null, at: number }} RenameState */
 /** @typedef {{ input: any, id: string | null, at: number }} ViewNameState */
 /**
@@ -114,8 +115,9 @@ const TWISTY = {
 const PORT_CHIP = { px: 5, py: 1 };
 // An agent row's space name on the right: at most this wide, so a long one never takes the title's room.
 const CHIP_MAX_W = 72;
-// The view control: its longest name, and the room the Agents title keeps beside it.
-const VIEW_PICK_W = 160;
+// Herdr's own logo, as its sidebar's search shows it.
+const HERDR_LOGO = "frame/welcome/herdr.png";
+// The room the Agents title keeps beside the name field or the New view pill.
 const TITLE_MIN_W = 88;
 // desk.css .nv-drop .ico: 12px.
 const NV_ICON = 12;
@@ -123,9 +125,8 @@ const NV_ICON = 12;
 const AGENTS_KEY = "sec-agents";
 const MACHINE_KEY = "omnia.machine.names";
 const COPY = {
-  viewTip: "View  ⌥1 – ⌥9",
-  /** @param {string} lens */
-  viewLabel: (lens) => `Agents view: ${lens}`,
+  run: "Search or run",
+  show: "Show  ⌥1 – ⌥9",
   /** @param {number} n */
   behindTip: (n) => `${n} commits behind its base`,
   /** @param {string} name */
@@ -148,7 +149,7 @@ const emptyData = () => ({ ports: {}, git: {}, gitRead: [], closed: [], closedMo
   rename: { input: null, id: null, at: 0 },
   tree: { handle: null, scrolls: null, paneH: {}, height: 0, stop: null, isKeyboard: false, buffer: "", bufferGen: 0, heights: {}, origin: null, topH: 0, width: 0,
     ask: 0, reveal: 0, pointerMenuAt: 0, rows: [], split: null, keepPress: null },
-  search: { input: null, isFocused: false, ask: 0, filterBox: null }, viewBox: null, newBox: null, moveBox: null, drag: emptyDrag(),
+  filters: emptySideFilters(), viewBox: null, newBox: null, moveBox: null, drag: emptyDrag(),
   viewName: { input: null, id: null, at: 0 }, checkRows: null });
 
 /** @param {any} view @returns {SideData} */
@@ -193,13 +194,13 @@ export const init = ({ view, cx }) => {
     data.checkRows = readCheckRows(data);
     return;
   }
-  cx.bind_keys([...RENAME_KEYS, ...TREE_KEYS, ...SEARCH_KEYS, ...VIEW_NAME_KEYS]);
+  cx.bind_keys([...RENAME_KEYS, ...TREE_KEYS, ...MENU_KEYS, ...VIEW_NAME_KEYS]);
   data.tree.handle = cx.focus_handle();
   data.tree.scrolls = Object.fromEntries(PANE_KEYS.map((key) => [key, ScrollHandle.new()]));
   // Round 5: the tree in a retained view of its own (TreeBox), made here: cx.new is refused in render.
   const holder = { draw: /** @type {(() => any) | null} */ (null) };
   data.treeBox = { holder, entity: cx.new(TreeBox, { holder }), key: "" };
-  initSearch({ data });
+  initSideFilters({ sf: data.filters, cx });
   poll({ view, cx, every: PORTS_EVERY_MS, read: async (d) => ({ ports: await readPorts({ terminals: getDeskTerminals(readInput()), roots: d.roots }) }) });
   // Round 8 item 5: a space new to the window has its git read within a second, so a worktree's
   // space nests under its repo's at once (gh44-spaces shows a space once its git is known); one
@@ -623,238 +624,45 @@ const quickBar = ({ ui, r }) => {
     } }));
 };
 
-// ── Search (slice 2.7, F38 F39; desk.js treeSearch, takeTokens, renderSearchBox) ──
+// ── The head: Search or run, Show, Filter, New ──
 
-const SEARCH_CONTEXT = "DeskSearch";
-// While the field is empty and chips show, ⌫ removes the last chip (desk.js): the field's key
-// context switches then, so only then does a binding take ⌫ from the input.
-const SEARCH_BACK_CONTEXT = "DeskSearchBack";
-const SEARCH_KEYS = [
-  { keystroke: "escape", action: "desk-search-escape", context: `${SEARCH_CONTEXT} > Input` },
-  { keystroke: "escape", action: "desk-search-escape", context: `${SEARCH_BACK_CONTEXT} > Input` },
-  { keystroke: "backspace", action: "desk-search-pop", context: `${SEARCH_BACK_CONTEXT} > Input` },
-];
-// desk.css .side-search: 20px chips and field line, 3px above and below them while chips show, an
-// 18px × on a chip with a 10px icon, a field of 64px at least.
 // desk.css .tree-empty: line-height 1.5.
 const HINT_LINE = 1.5;
-const SEARCH_BOX = { border: 1, line: 20, padY: 3, closeW: 18, closeIcon: 10, inputMinW: 64 };
-const FILTER_MENU = "filter:pick";
 const LENS_MENU = "lens:";
-
-/** @param {{ data: SideData }} params */
-const initSearch = ({ data }) => {
-  const input = InputState.new({ placeholder: SEARCH_COPY.placeholder, value: readSearchState().query });
-  data.search.input = input;
-  input.on("change", (/** @type {any} */ _e, /** @type {any} */ cx) => handleSearchChange({ data, cx }));
-  input.on("submit", (/** @type {any} */ _e, /** @type {any} */ cx) => handleSearchEnter({ data, cx }));
-  input.on("focus", (/** @type {any} */ _e, /** @type {any} */ cx) => {
-    data.search.isFocused = true;
-    // The keyboard left the tree: ⌥↑ ⌥↓ step rows again (06 change 134).
-    if (readStore("treeFocus") !== null) writeTreeFocus(null);
-    cx.notify();
-  });
-  input.on("blur", (/** @type {any} */ _e, /** @type {any} */ cx) => {
-    data.search.isFocused = false;
-    cx.notify();
-  });
-};
-
-// Typing (desk.js input on #search): a token followed by a space becomes a chip; the rest is the query.
-/** @param {{ data: SideData, cx: any }} params */
-const handleSearchChange = ({ data, cx }) => {
-  const input = data.search.input;
-  if (!input) return;
-  const state = readSearchState();
-  const taken = takeTokens({ text: input.value(), tokens: state.tokens, isAll: false, world: readWorld() });
-  if (taken.isChanged) input.set_value(taken.text);
-  writeSearchState({ query: taken.text.trim(), tokens: taken.tokens });
-  cx.notify();
-};
-
-// The search is over: the field empties, the tree comes back.
-/** @param {{ data: SideData }} params */
-const endSearch = ({ data }) => {
-  data.search.input?.set_value("");
-  clearSearch();
-};
-
-// ↵ (desk.js): first a typed token becomes a chip; else the first result opens (an agent onto the
-// stage, a terminal as its shell tab); with none, plain text starts New work with it.
-/** @param {{ data: SideData, cx: any }} params */
-const handleSearchEnter = ({ data, cx }) => {
-  const input = data.search.input;
-  if (!input) return;
-  const state = readSearchState();
-  const taken = takeTokens({ text: input.value(), tokens: state.tokens, isAll: true, world: readWorld() });
-  if (taken.isChanged) {
-    input.set_value(taken.text);
-    writeSearchState({ query: taken.text.trim(), tokens: taken.tokens });
-    cx.notify();
-    return;
-  }
-  const first = data.tree.rows.find((r) => r.kind === "agent" || r.kind === "terminal");
-  if (first?.kind === "agent" || first?.kind === "terminal") {
-    endSearch({ data });
-    input.blur();
-    if (first.kind === "agent") putOnStage({ id: first.id });
-    else openShellTab({ term: first.id });
-  } else if (state.query && state.tokens.length === 0) {
-    endSearch({ data });
-    openNewWork({ text: state.query });
-  }
-  cx.notify();
-};
-
-// esc (desk.js): a search clears and the field keeps the
-// keyboard; an empty field lets it go.
-/** @param {{ data: SideData, cx: any }} params */
-const handleSearchEscape = ({ data, cx }) => {
-  const input = data.search.input;
-  if (!input) return;
-  if (isSearching(readSearchState()) || input.value()) endSearch({ data });
-  else input.blur();
-  cx.notify();
-};
-
-// ⌫ in an empty field removes the last chip (desk.js). Text typed meanwhile: the input deletes.
-/** @param {{ data: SideData, cx: any }} params */
-const handleSearchPop = ({ data, cx }) => {
-  const state = readSearchState();
-  if (data.search.input?.value() || state.tokens.length === 0) {
-    cx.propagate();
-    return;
-  }
-  writeSearchState({ query: state.query, tokens: state.tokens.slice(0, -1) });
-  cx.notify();
-};
-
-// A chip clicked flips is and is not; its × removes it. The field keeps the keyboard (desk.js).
-/** @param {{ data: SideData, index: number, isRemove: boolean, cx: any }} params */
-const handleChip = ({ data, index, isRemove, cx }) => {
-  cx.stop_propagation();
-  const state = readSearchState();
-  const tokens = isRemove ? state.tokens.filter((_t, i) => i !== index) : flipToken({ tokens: state.tokens, index });
-  writeSearchState({ query: state.query, tokens });
-  data.search.input?.focus();
-  cx.notify();
-};
 
 // Which menu is open (its menu key), or null: its button in the head stays lit.
 const readOpenMenu = () => (readStore("menuOverlay") ? /** @type {string | null} */ (readStore("menuKey")) : null);
 
-// The funnel (desk.js openFilter, rulePicker): the field, then its value, in a menu under it.
-/** @param {{ ctx: Ctx, cx: any }} params */
-const openFilterPicker = ({ ctx, cx }) => {
-  cx.stop_propagation();
-  ctx.data.tree.pointerMenuAt = Date.now();
-  openRowMenu({ menuKey: FILTER_MENU, spot: getMenuSpot({ box: ctx.data.search.filterBox, pointer: null, isEnd: true }) });
-};
-
-// ⌘K, the rail's search and a picked filter ask for the field (omnia.desk.searchAsk); the field
-// takes the keyboard on a timer, never from render (06 change 39). A search set elsewhere (a scene)
-// shows in an idle field.
-/** @param {{ view: any, data: SideData, search: import("../model/search.js").SearchState }} params */
-const syncSearch = ({ view, data, search }) => {
-  const input = data.search.input;
-  if (!input || checking() || !view.asyncCx) return;
-  if (!data.search.isFocused && input.value().trim() !== search.query && !view.isSearchSyncPending) {
-    view.isSearchSyncPending = true;
-    view.asyncCx.timer.after(0, (/** @type {any} */ cx) => {
-      view.isSearchSyncPending = false;
-      const query = readSearchState().query;
-      if (!data.search.isFocused && input.value().trim() !== query) input.set_value(query);
-      cx.notify();
-    });
-  }
-  const ask = /** @type {{ at?: number, isSelect?: boolean } | null} */ (readStore("searchAsk"));
-  const at = Number(ask?.at ?? 0);
-  if (at <= data.search.ask) return;
-  data.search.ask = at;
-  if (Date.now() - at >= ASK_FRESH_MS) return;
-  view.asyncCx.timer.after(0, (/** @type {any} */ cx) => {
-    input.focus();
-    if (ask?.isSelect) input.set_selected_range({ start: 0, end: input.value().length });
-    cx.notify();
-  });
-};
-
-// One filter chip (desk.css .tok): the token, flipped by a click, and its ×.
-/** @param {{ ctx: Ctx, rule: import("../model/rules.js").Rule, index: number, world: any }} params */
-const chip = ({ ctx, rule, index, world }) => {
-  const { ui, data } = ctx;
+// Herdr's own search, as in its sidebar (sheet-side): a click opens "Search or run", the command palette.
+/** @param {{ ui: Ui }} params */
+const runField = ({ ui }) => {
   const { tokens, c } = ui;
-  const radius = tokens.radius.sm;
-  const isNot = rule.op === "not";
-  const text = tokenText({ rule, world });
-  const id = `tok-${index}`;
-  const isTextHot = isHovered({ ui, id: `${id}-t` });
-  const isXHot = isHovered({ ui, id: `${id}-x` });
-  const label = trackHover(div().id(`${id}-t`).relative().h_full().min_w(0).flex().items_center().pl(tokens.space.s3).pr(tokens.space.s1).rounded_l(radius).cursor_pointer()
-    .child(hoverLayer({ id: `${id}-t-hover`, ui, isOn: isTextHot, color: c.actionTint, radius }))
-    .child(div().relative().min_w(0).truncate().text_color(isTextHot ? c.text : isNot ? c.textMuted : c.text).child(text))
-    .tooltip(SEARCH_COPY.chipTip({ text: ruleText({ rule, world }), isNot }))
-    .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => handleChip({ data, index, isRemove: false, cx })), { ui, id: `${id}-t` });
-  const close = trackHover(div().id(`${id}-x`).relative().flex_none().w(SEARCH_BOX.closeW).h_full().flex().items_center().justify_center().rounded_r(radius).cursor_pointer()
-    .child(hoverLayer({ id: `${id}-x-hover`, ui, isOn: isXHot, color: c.actionTint, radius }))
-    .child(icon({ name: "x", size: SEARCH_BOX.closeIcon, color: isXHot ? c.text : c.textSubtle }))
-    .accessibility_label(SEARCH_COPY.removeChip(text))
-    .tooltip(SEARCH_COPY.removeChip(text))
-    .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => handleChip({ data, index, isRemove: true, cx })), { ui, id: `${id}-x` });
-  return h_flex().id(id).flex_none().h(SEARCH_BOX.line).max_w_full().rounded(radius).bg(isNot ? c.selected : c.actionSubtle)
-    .font_family(ui.mono).text_size(tokens.type.xs)
-    .child(label)
-    .child(close);
-};
-
-// The search field (desk.css .side-search): icon, chips, the field, ⌘K while idle, the funnel. It
-// grows a line when chips wrap, and the funnel stays at the end of the first; its border lights on hover and takes the focus line (A16, 120ms).
-// Filled to its edge like a button, so it reads as tall as the + beside it.
-/** @param {{ ctx: Ctx, search: import("../model/search.js").SearchState, world: any }} params */
-const searchBox = ({ ctx, search, world }) => {
-  const { ui, data } = ctx;
-  const { tokens, c } = ui;
-  const id = "side-search";
-  const radius = tokens.radius.md;
-  const input = data.search.input;
-  const value = input ? String(input.value()) : search.query;
-  const hasTok = search.tokens.length > 0;
-  const isFocused = data.search.isFocused;
+  const id = "side-run";
+  const key = readPaletteKey();
   const isHover = isHovered({ ui, id });
-  const isBack = hasTok && value === "";
-  // The placeholder paints in the text color (06 change 57): an empty field draws in fg-muted.
-  const field = input
-    ? div().id("side-search-field").flex_1().min_w(SEARCH_BOX.inputMinW).h(SEARCH_BOX.line).flex().items_center()
-      .accessibility_label(SEARCH_COPY.fieldLabel)
-      .key_context(isBack ? SEARCH_BACK_CONTEXT : SEARCH_CONTEXT)
-      .on_action("desk-search-escape", (/** @type {any} */ _e, /** @type {any} */ cx) => handleSearchEscape({ data, cx }))
-      .on_action("desk-search-pop", (/** @type {any} */ _e, /** @type {any} */ cx) => handleSearchPop({ data, cx }))
-      .child(Input.new(input).flex_1().min_w(0).text_size(tokens.type.sm).text_color(value ? c.text : c.textMuted))
-    : div().flex_1().min_w(SEARCH_BOX.inputMinW).truncate().text_size(tokens.type.sm).text_color(value ? c.text : c.textMuted).child(value || SEARCH_COPY.placeholder);
-  const isKbd = !isFocused && !hasTok && !value;
-  // The funnel lights up while its menu is open or a filter is on.
-  const isLit = hasTok || isFilterMenu(readOpenMenu());
-  const line = tokens.size.ctlH - 2 * SEARCH_BOX.border;
-  const from = tokens.size.gutter + SEARCH_BOX.border;
-  const inLine = () => h_flex().flex_none().h(line).items_center();
-  const filter = div().id("side-filter-box").flex_none().rounded(tokens.radius.sm).when(isLit, (el) => el.bg(c.actionSubtle))
-    .on_mouse_down("left", (/** @type {any} */ e) => {
-      data.search.filterBox = boxOf(e);
-    })
-    .child(iconButton({ id: "side-filter", ui, iconName: "filter", size: "sm", idleColor: isLit ? c.action : null, tooltip: SEARCH_COPY.filterTip, onClick: (cx) => openFilterPicker({ ctx, cx }) })
-      .accessibility_label(SEARCH_COPY.filterLabel));
-  const box = div().id(id).relative().flex_none().w_full().min_h(tokens.size.ctlH).rounded(radius).bg(c.hover).border(1).border_color(isHover || isFocused ? getFieldLine({ ui, isHover, isFocused }) : c.hover).cursor_text()
-    .child(h_flex().relative().w_full().items_start()
-      .pl(getHeadPad({ size: tokens.size.icon, from })).pr(getEndPad({ size: tokens.size.ctlHSm, from }))
-      .child(inLine().mr(getLabelGap({ size: tokens.size.icon })).child(icon({ name: "search", size: tokens.size.icon, color: c.textMuted })))
-      .child(h_flex().flex_1().min_w(0).min_h(line).flex_wrap().items_center().gap_x(tokens.space.s2).gap_y(tokens.space.s1).when(hasTok, (el) => el.py(SEARCH_BOX.padY))
-        .children(search.tokens.map((rule, index) => chip({ ctx, rule, index, world })))
-        .child(field))
-      .when(isKbd, (el) => el.child(inLine().mr(tokens.space.s2).child(kbd({ ui, text: "⌘K", color: c.textMuted }))))
-      .child(inLine().child(filter)))
-    .on_click(() => input?.focus());
-  return trackHover(box, { ui, id });
+  return trackHover(h_flex().id(id).relative().flex_1().min_w(0).h(tokens.size.ctlH).pl(tokens.space.s3).pr(tokens.space.s4).gap(tokens.space.s3).items_center()
+    .rounded(tokens.radius.md).bg(isHover ? c.selected : c.hover).cursor_pointer().role("button").accessibility_label(COPY.run)
+    .child(image(HERDR_LOGO).flex_none().size(tokens.size.iconLg).rounded(tokens.radius.sm))
+    .child(div().flex_1().min_w(0).truncate().text_size(tokens.type.sm).text_color(c.textMuted).child(COPY.run))
+    .when(key !== null, (el) => el.child(div().flex_none().text_size(tokens.type.xs).text_color(c.textSubtle).child(key ?? "")))
+    .on_click(() => run("app.palette")), { ui, id });
 };
+
+// Show: Sections or Merged, and the Agents view. One icon, whatever is picked; its menu ends where the head does.
+/** @param {{ ui: Ui, data: SideData }} params */
+const showButton = ({ ui, data }) => div().id("side-show-box").flex_none()
+  .on_mouse_down("left", (/** @type {any} */ e) => {
+    data.viewBox = boxOf(e);
+  })
+  .child(iconButton({
+    id: "side-show", ui, iconName: "views", size: "sm", isPressed: isViewMenu(readOpenMenu()), tooltip: COPY.show, ariaLabel: COPY.show,
+    onClick: () => {
+      const { ctlHSm } = ui.tokens.size;
+      const toEnd = 2 * (ctlHSm + ui.tokens.space.s1) * zoomOf();
+      data.tree.pointerMenuAt = Date.now();
+      openRowMenu({ menuKey: LENS_MENU, spot: getMenuSpot({ box: data.viewBox && { ...data.viewBox, width: data.viewBox.width + toEnd }, pointer: null, isEnd: true }) });
+    },
+  }));
 
 // A hint's runs as words in a wrapping row (desk.css .tree-empty: <b> in fg 500, <code> mono xs).
 /** @param {{ ui: Ui, runs: import("../model/search.js").TextRun[], key: string }} params */
@@ -962,11 +770,10 @@ const activateRow = ({ ctx, r, cx }) => {
     // Search: "Start '…' as new work" (desk.js data-start-text).
     case "start":
       leaveTree({ ctx });
-      endSearch({ data: ctx.data });
+      clearSearch();
       openNewWork({ text: r.query });
       return;
     case "empty":
-    case "resultHead":
     case "resultGroup":
     case "quickBar":
       return;
@@ -1049,17 +856,16 @@ const rowBoxOf = ({ ctx, key }) => {
 /** @param {{ ctx: Ctx }} params */
 const treePadTop = ({ ctx }) => (ctx.rows[0]?.kind === "section" ? ctx.ui.tokens.space.s2 : 0);
 
-// A pane's scroll area's top padding: Merged's and a search's 12px; none under a section head.
+// A pane's scroll area's top padding: Merged's 12px; none under a section head.
 /** @param {{ pane: import("../model/sidebar.js").TreePane, ui: Ui }} params */
 const bodyPadTop = ({ pane, ui }) => (pane.head ? 0 : ui.tokens.space.s5);
 
 // A pane's scroll area's left padding: a section's groups start their chevron on the fold column, a
-// step in from the section's head, and a search's rows line up with them. Merged has no section
+// step in from the section's head. Merged has no section
 // heads, so its groups' chevrons take the heads' column.
 /** @param {{ pane: import("../model/sidebar.js").TreePane, ui: Ui }} params */
 const bodyPadLeft = ({ pane, ui }) => {
-  const isMergedTree = !pane.head && pane.rows[0]?.kind !== "resultHead";
-  return (isMergedTree ? SIDE_COLUMNS.head : SIDE_COLUMNS.fold) - TREE_GRID.mark - ui.tokens.size.iconSm / 2;
+  return (!pane.head ? SIDE_COLUMNS.head : SIDE_COLUMNS.fold) - TREE_GRID.mark - ui.tokens.size.iconSm / 2;
 };
 
 // Show a row: scroll its pane to it (desk.js scrollIntoView nearest). A pane's scroll area's
@@ -1184,9 +990,9 @@ export const handleFocus = ({ view, cx }) => {
   const data = dataOf(view);
   const tree = data.tree;
   if (!tree.handle) return;
-  // The search field has the keyboard, or a picked filter just asked for it (slice 2.7).
+  // The filters have the keyboard, or were just asked to take it (slice 2.7).
   const searchAt = Number(/** @type {{ at?: number } | null} */ (readStore("searchAsk"))?.at ?? 0);
-  if (data.search.isFocused || Date.now() - searchAt < ASK_FRESH_MS) return;
+  if (isSideFiltersOpen(data.filters) || Date.now() - searchAt < ASK_FRESH_MS) return;
   if (Date.now() - tree.pointerMenuAt < POINTER_MENU_MS) {
     tree.pointerMenuAt = 0;
     return;
@@ -1412,19 +1218,6 @@ const drawRow = ({ ctx, r }) => {
         .when(Boolean(r.tooltip), (el) => el.tooltip(r.tooltip ?? ""));
       return div().id(`${r.key}-at`).w_full().flex_none().pl(insetOf({ ui, guide: r.guide, depth: r.depth })).child(box);
     }
-    // Search (desk.css .res-h): "n agents match", and Save as view on the right in Sections (slice 2.10).
-    case "resultHead":
-      return h_flex().w_full().min_h(tokens.size.rowH).mb(tokens.space.s2).pl(ROW_PAD.lead).items_center().gap(tokens.space.s3)
-        .text_size(tokens.type.sm).text_color(c.textMuted).child(div().flex_1().min_w(0).truncate().child(r.text))
-        .when(r.hasSave, (el) => el.child(button({
-          id: "save-filter", ui, label: SEARCH_COPY.saveAsView, iconName: "views", size: "sm", tooltip: SEARCH_COPY.saveTip,
-          onClick: (cx) => {
-            cx.stop_propagation();
-            leaveTree({ ctx });
-            ctx.data.search.input?.set_value("");
-            saveSearchAsView();
-          },
-        })));
     case "quickBar":
       return quickBar({ ui, r });
     // Search's Agents and Terminals heads (desk.js treeSearch: a .grp-h.state-h that is no button).
@@ -1447,37 +1240,8 @@ const drawRow = ({ ctx, r }) => {
   }
 };
 
-// The Agents head's one view control: the view's name and a chevron, its menu under it (slice 2.8,
-// desk.js openMenu). It stays lit while that menu is open.
-/** @param {{ ctx: Ctx, name: string }} params */
-const viewPicker = ({ ctx, name }) => {
-  const { ui, data } = ctx;
-  const { tokens, c } = ui;
-  const id = "view-menu";
-  const radius = tokens.radius.sm;
-  const isOpen = isViewMenu(readOpenMenu());
-  const isHover = isHovered({ ui, id });
-  const color = isOpen || isHover ? c.text : c.textMuted;
-  return trackHover(div().id(id).relative().flex_initial().min_w(0).max_w(VIEW_PICK_W).h(tokens.size.ctlHSm).rounded(radius).cursor_pointer()
-    .role("button").accessibility_label(COPY.viewLabel(name)).tooltip(COPY.viewTip)
-    .child(hoverLayer({ id: `${id}-on`, ui, isOn: isOpen, color: c.selected, radius }))
-    .child(hoverLayer({ id: `${id}-hover`, ui, isOn: isHover && !isOpen, color: c.hover, radius }))
-    .child(h_flex().relative().h_full().min_w(0).items_center().gap(tokens.space.s2).pl(tokens.space.s4)
-      .pr(getEndPad({ size: tokens.size.iconSm, from: tokens.size.gutter }))
-      .child(div().min_w(0).truncate().text_size(tokens.type.sm).text_color(color).child(name))
-      .child(icon({ name: "down", size: tokens.size.iconSm, color })))
-    .on_mouse_down("left", (/** @type {any} */ e) => {
-      data.viewBox = boxOf(e);
-    })
-    .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => {
-      cx.stop_propagation();
-      data.tree.pointerMenuAt = Date.now();
-      openRowMenu({ menuKey: LENS_MENU, spot: getMenuSpot({ box: data.viewBox, pointer: null, isEnd: true }) });
-    }), { ui, id });
-};
-
-// A section head (desk.css .sec-h): chevron, the title, and on Agents the view control. While a new
-// view is named, or an agent is dragged, the name field or the New view pill takes the control's place.
+// A section head (desk.css .sec-h): chevron and the title; Show names the view. On Agents, the name field stands
+// beside it while a new view is named, and the New view pill while an agent is dragged.
 /** @param {{ ctx: Ctx, r: import("../model/sidebar.js").SectionRow }} params */
 const sectionHead = ({ ctx, r }) => {
   const { ui, fold } = ctx;
@@ -1500,8 +1264,7 @@ const sectionHead = ({ ctx, r }) => {
       ],
     })))
     .when(isNaming, (el) => el.child(viewNameField({ ctx })))
-    .when(isNewViewDrop, (el) => el.child(newViewPill({ ui, isLit })))
-    .when(r.hasViewMenu && !isNaming && !isNewViewDrop, (el) => el.child(viewPicker({ ctx, name: r.sub ?? "" })));
+    .when(isNewViewDrop, (el) => el.child(newViewPill({ ui, isLit })));
 };
 
 // A cell's measured height: kept, and a change of a pixel or more draws the tree again, so the
@@ -1603,7 +1366,7 @@ const CHECK_HELD = { isScene: true, id: "t46", over: "ag-t41", x: 60, y: 80 };
 /** @type {import("../model/rules.js").Rule} */
 const CHECK_CLOSED = { field: "status", op: "is", value: "closed" };
 
-// Under check, a search with a chip and text, so check builds the field's chips and the results too.
+// Under check, a search with a chip and text, so check builds the chips and the filtered tree too.
 /** @type {import("../model/search.js").SearchState} */
 const CHECK_SEARCH = { query: "clean", tokens: [{ field: "status", op: "not", value: "done" }] };
 
@@ -1626,19 +1389,22 @@ const readRows = ({ extras, search, views, lens = String(readStore("lens")) }) =
   machineNames: isDemo() ? null : shared(MACHINE_KEY), lens, search, views, order: readOrder(),
 });
 
-// What check draws: the tree and the search rows under it (their keys differ), so it builds both; no
+// What check draws: the tree, and under it the rows a filter adds when it finds no
 // result, the closed rows, the comp's custom view (slice 2.8), whose section rows have their own keys, and
-// a quick view of the first team for its Keep / Discard bar (slice 2.10). Six trees, made in init: check
+// a quick view of the first team for its Keep / Discard bar (slice 2.10). Five trees, made in init: check
 // stops a render after 50 ms.
 /** @param {SideData} data @returns {SidebarRow[]} */
 const readCheckRows = (data) => {
   const world = readWorld();
   const base = { extras: readExtras(data), search: null, views: readViewList() };
   const quick = getQuickView({ scope: "team", id: world.members[0]?.root ?? "", world, viewId: "check-quick", sectionId: "check-qs" });
+  // A filter keeps the sections: only the rows the tree has no such key for.
+  const tree = readRows(base);
+  const keys = new Set(tree.map((r) => r.key));
+  const fresh = (/** @type {SidebarRow[]} */ rows) => rows.filter((r) => !keys.has(r.key));
   return [
-    ...readRows(base),
-    ...readRows({ ...base, search: CHECK_SEARCH }),
-    ...readRows({ ...base, search: { query: "zz is:nope", tokens: [] } }),
+    ...tree,
+    ...fresh(readRows({ ...base, search: { query: "zz is:nope", tokens: [] } })),
     ...readRows({ ...base, search: { query: "", tokens: [CHECK_CLOSED] } }).filter((r) => r.kind === "closed" || r.key === "res-closed"),
     ...readRows({ ...base, lens: base.views[0]?.id ?? "" }).filter((r) => r.key.startsWith("sc-")),
     ...(quick ? readRows({ ...base, lens: quick.id, views: [quick] }).filter((r) => r.kind === "quickBar") : []),
@@ -1740,7 +1506,7 @@ class TreeBox extends View {
   }
 }
 
-// New, the sidebar's primary action: a solid + at the end of the search field's line, in the theme's
+// New, the sidebar's primary action: a solid + at the end of the head's line, in the theme's
 // primary button colors. It opens the New picker under it (a space, or work); ⌘⇧N opens New work itself.
 /** @param {{ ui: Ui, data: SideData }} params */
 const newButton = ({ ui, data }) => {
@@ -1748,10 +1514,10 @@ const newButton = ({ ui, data }) => {
   const id = "side-new";
   const radius = tokens.radius.md;
   const isHover = isHovered({ ui, id });
-  return trackHover(div().id(id).relative().flex_none().size(tokens.size.ctlH).flex().items_center().justify_center().rounded(radius).bg(c.actionSolid).cursor_pointer()
+  return trackHover(div().id(id).relative().flex_none().size(tokens.size.ctlHSm).flex().items_center().justify_center().rounded(radius).bg(c.actionSolid).cursor_pointer()
     .role("button").accessibility_label(NEW_PICKER_COPY.button).tooltip(NEW_PICKER_COPY.button)
     .child(hoverLayer({ id: `${id}-hover`, ui, isOn: isHover, color: c.onSolid, radius }).opacity(isHover ? PRIMARY_HOVER_OPACITY : 0))
-    .child(icon({ name: "plus", size: tokens.size.iconLg, color: c.onSolid }))
+    .child(icon({ name: "plus", size: tokens.size.icon, color: c.onSolid }))
     .on_mouse_down("left", (/** @type {any} */ e) => {
       data.newBox = boxOf(e);
     })
@@ -1775,11 +1541,13 @@ export const render = ({ view, ui }) => {
   syncViewName({ view, data });
   const side = String(readStore("side"));
   const search = checking() ? CHECK_SEARCH : readSearchState();
-  syncSearch({ view, data, search });
+  syncSideFilters({ view, sf: data.filters, search });
   const views = readViewList();
   const rows = data.checkRows ?? readRows({ extras, search, views });
   const tree = data.tree;
   tree.rows = rows;
+  data.filters.rows = rows;
+  data.filters.ports = extras.ports;
   // A scene's pointer (round 4, demo only): the row it names draws as hovered.
   const hoverDemo = isDemo() ? readStore("hoverDemo") : null;
   if (typeof hoverDemo === "string") ui.pointer.hovered = hoverDemo;
@@ -1812,7 +1580,7 @@ export const render = ({ view, ui }) => {
     const key = getTreeBoxKey({
       rows, fold, selIds: sel.ids, keyRow: ctx.keyRow, isKeyOn, hovered: ui.pointer.hovered ?? null, held, settle: drag.settle, ports: extras.ports,
       icons: /** @type {any} */ (readStore("settings"))?.icons ?? null, namingView: readStore("namingView"), viewNameId: data.viewName.id,
-      renameId: data.rename.id, hoverDemo, isViewMenuOpen: isViewMenu(readOpenMenu()), look: `${c.chrome}|${c.text}|${ui.motion.isReduced}`, sectionH: tree.split?.sizes ?? readStore("sectionH"),
+      renameId: data.rename.id, hoverDemo, look: `${c.chrome}|${c.text}|${ui.motion.isReduced}`, sectionH: tree.split?.sizes ?? readStore("sectionH"),
     });
     if (key !== box.key) {
       box.key = key;
@@ -1831,9 +1599,13 @@ export const render = ({ view, ui }) => {
       .on_size_change((/** @type {{ height: number }} */ size) => {
         tree.topH = size.height;
       })
-      .child(h_flex().w_full().items_start().gap(tokens.space.s3)
-        .child(div().flex_1().min_w(0).child(searchBox({ ctx, search, world })))
-        .child(newButton({ ui, data }))))
+      .child(h_flex().w_full().items_center().gap(tokens.space.s1)
+        .child(runField({ ui }))
+        .child(div().flex_none().w(tokens.space.s1))
+        .child(showButton({ ui, data }))
+        .child(sideFilterButton({ sf: data.filters, ui, search }))
+        .child(newButton({ ui, data })))
+      .children([sideChips({ sf: data.filters, ui, search })].filter(Boolean)))
     .child(treeEl)
     .when(sel.ids.length > 0, (el) => {
       const bar = selBar({ ui, ids: sel.ids, side, data });

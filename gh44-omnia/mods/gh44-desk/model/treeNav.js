@@ -63,7 +63,6 @@ export const getRowName = (r) => {
     case "rest":
       return r.text.toLowerCase();
     case "empty":
-    case "resultHead":
     case "resultGroup":
     case "quickBar":
       return "";

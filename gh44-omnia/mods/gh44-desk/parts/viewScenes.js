@@ -12,9 +12,9 @@ import { openViewEditor, closeViewEditor } from "../io/views.js";
 /** @typedef {import("./scenes.js").SceneTools} SceneTools */
 
 // Where the menus open, in window px of the scratch window (1280 × 820 at zoom 0.8889): under the
-// Agents header's view control, right edges lined up, and under
+// sidebar head's Show button, ending where the head does, and under
 // Omnia v2's ⋯ in This week.
-const LENS_SPOT = { right: 235, y: 167 };
+const LENS_SPOT = { right: 235, y: 66 };
 const SECTION_SPOT = { x: 205, y: 194 };
 
 /** @param {SceneTools} tools @param {{ lens?: string, member?: Record<string, Record<string, string>> }} [opts] */
@@ -50,7 +50,7 @@ const viewWeek = (tools) => base(tools);
 /** @param {SceneTools} tools */
 const viewUnsorted = (tools) => base(tools, { member: { week: { t71: "", t61: "" } } });
 
-// The view menu: By space, By status, By leader, This week ⌥4 checked with its pen on the right, New view…
+// The Show menu: Sections checked, Merged, By space, By status, By leader, This week ⌥4 checked with its pen on the right, New view…
 /** @param {SceneTools} tools */
 const lensMenu = (tools) => {
   base(tools);

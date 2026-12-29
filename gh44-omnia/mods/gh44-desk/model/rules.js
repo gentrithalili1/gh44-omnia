@@ -214,14 +214,6 @@ export const getUnknownToken = ({ query, world }) => {
   }
 };
 
-// A chip clicked: is ↔ is not (desk.js data-tok-flip). A new list; the old one is not changed.
-/** @param {{ tokens: Rule[], index: number }} params @returns {Rule[]} */
-export const flipToken = ({ tokens, index }) => tokens.map((t, i) => (i === index ? { ...t, op: t.op === "not" ? "is" : "not" } : t));
-
-// A rule from the picker joins the tokens unless the same field and value are there (desk.js addToken).
-/** @param {{ tokens: Rule[], rule: Rule }} params @returns {Rule[]} */
-export const addToken = ({ tokens, rule }) => (tokens.some((t) => isSameRule(t, rule)) ? tokens : [...tokens, rule]);
-
 // The stored tokens as clean rules: anything not shaped like a rule drops out. The removed "not
 // seen" status reads as done, so a view saved with it keeps working.
 const REMOVED_STATUS = "unseen";
@@ -238,17 +230,14 @@ export const readRules = (raw) => (Array.isArray(raw) ? raw : []).filter((r) => 
  * @typedef {{ kind: "glyph", state: string, role?: "lead" | "agent" } | { kind: "space", hue: string | null }} MenuPre
  */
 
-// Step one: the field (desk.js rulePicker). Each item opens step two for its field. hasClosed: the
-// search's funnel ends with Recently closed, which filters at once (`is:closed`).
-/** @param {{ head?: string, hasClosed?: boolean }} [params] */
-export const getRuleFieldItems = ({ head = "Filter by", hasClosed = false } = {}) => [
+// Step one: the field (desk.js rulePicker). Each item opens step two for its field.
+/** @param {{ head?: string }} [params] */
+export const getRuleFieldItems = ({ head = "Filter by" } = {}) => [
   { kind: "head", key: "h", label: head },
   { kind: "item", key: "status", label: "Status", icon: "inbox", kbd: "is:", isDisabled: false, isDanger: false, isChecked: null, action: { kind: "ruleField", field: "status" } },
   { kind: "item", key: "space", label: "Space", icon: "space", kbd: "space:", isDisabled: false, isDanger: false, isChecked: null, action: { kind: "ruleField", field: "space" } },
   { kind: "item", key: "lead", label: "Lead", icon: "tree", kbd: "lead:", isDisabled: false, isDanger: false, isChecked: null, action: { kind: "ruleField", field: "lead" } },
   { kind: "item", key: "machine", label: "Machine", icon: "laptop", kbd: "on:", isDisabled: false, isDanger: false, isChecked: null, action: { kind: "ruleField", field: "machine" } },
-  ...(hasClosed ? [{ kind: "item", key: "closed", label: RULE_COPY.closedTitle, icon: "restore", kbd: `is:${CLOSED_STATUS}`, isDisabled: false, isDanger: false,
-    isChecked: null, action: { kind: "addFilter", rule: { field: "status", op: "is", value: CLOSED_STATUS } } }] : []),
 ];
 
 // Step two: the field's values (desk.js valueItems), each with its token as the kbd hint.

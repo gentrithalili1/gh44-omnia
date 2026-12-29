@@ -369,11 +369,11 @@ export const columnsMenu = ({ id, ui, columns, column, index, focus, width, foot
  * @param {{ id: string, ui: Ui, sections: AccordionSection[], actions: { key: string, label: string, isWide?: boolean }[], items: AccordionItem[], index: number,
  *   note: string, emptyText: string, strip: PickStrip | null, search: any, searchPlaceholder: string, naming: { input: any, placeholder: string } | null, focus: any, scroll: any, width: number,
  *   onMove: (step: number, cx: any) => void, onPick: (item: AccordionItem, cx: any) => void, onEnter: (cx: any) => void, onTab: (cx: any) => void,
- *   onClose: (cx: any) => void, onMouseDownOut: (cx: any) => void }} params note: the last row's text when there is no button. isWide: a button on a line of its own, over the others.
+ *   onClose: (cx: any) => void, onMouseDownOut: (cx: any) => void, top?: any }} params note: the last row's text when there is no button. isWide: a button on a line of its own, over the others. top: drawn over the sections (the sidebar's Name contains).
  */
 export const accordionMenu = ({
   id, ui, sections, actions, items, index, note, emptyText, strip, search, searchPlaceholder, naming, focus, scroll, width,
-  onMove, onPick, onEnter, onTab, onClose, onMouseDownOut,
+  onMove, onPick, onEnter, onTab, onClose, onMouseDownOut, top = null,
 }) => {
   const { tokens, c } = ui;
   const { rowH } = tokens.size;
@@ -426,6 +426,7 @@ export const accordionMenu = ({
     .on_action("nw-menu-tab", on(onTab))
     .on_action("nw-menu-close", on(onClose))
     .on_mouse_down_out(on(onMouseDownOut))
+    .when(top !== null, (/** @type {any} */ el) => el.child(top))
     .children(sections.flatMap((section) => (section.isOpen ? [sectionHead(section), sectionBody(section)] : [sectionHead(section)])))
     .child(v_flex().flex_none().w_full().mt(tokens.space.s2).border_t(1).border_color(c.border)
       .when(wide.length > 0, (/** @type {any} */ el) => el.child(div().w_full().pt(tokens.space.s2).children(wide.map(actionButton))))

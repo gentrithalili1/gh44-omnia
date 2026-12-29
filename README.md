@@ -33,7 +33,7 @@ Claude Code keeps its stock look in the terminal. The optional Agent session mod
 
 ## Omnia Desk
 
-A second layout, `gh44-desk`, beside `gh44-omnia`: one window for a team of agents. The sidebar lists spaces, agents (By space, By status or a custom view) and terminals. Terms: an **agent** is any Claude session, a **lead agent** splits work and hands it out, and a **sub agent** does one piece under its lead (`omnia-child` starts one; older text and labels say "child"). Each team gets a tab: its lead on top and its sub agents in a row under it, each pane a window with its own head; a pane's ⤢ shows it full screen. Drag the line between two open sidebar sections to change their heights (double-click it for the automatic split). The `+` beside the search lists the repos folder: a repo opens as an empty space, or takes a task. The icons at the right of the tab row open a panel beside the panes, one tab at a time: GitHub, with a count of what needs you. It lists the pull requests of the active agent's repo, or of one you pick until you go to another agent. Drag its left edge to change its width; Settings › Panel tabs switches each tab off. New work (⌘⇧N) and Settings are dialogs. The spec is [03-directions.md](docs/redesign/03-directions.md) §4 and the prototype `docs/redesign/comps/direction-b.html`; [05-implementation-plan.md](docs/redesign/05-implementation-plan.md) is how it was built.
+A second layout, `gh44-desk`, beside `gh44-omnia`: one window for a team of agents. The sidebar lists spaces, agents (By space, By status or a custom view) and terminals. Terms: an **agent** is any Claude session, a **lead agent** splits work and hands it out, and a **sub agent** does one piece under its lead (`omnia-child` starts one; older text and labels say "child"). Each team gets a tab: its lead on top and its sub agents in a row under it, each pane a window with its own head; a pane's ⤢ shows it full screen. Drag the line between two open sidebar sections to change their heights (double-click it for the automatic split). The row above it holds Herdr's "Search or run", then Show (Sections or Merged, and the agents' view), Filter (by name, status, space, lead or machine, with a chip for each filter that is on) and `+`. The `+` lists the repos folder: a repo opens as an empty space, or takes a task. The icons at the right of the tab row open a panel beside the panes, one tab at a time: GitHub, with a count of what needs you. It lists the pull requests of the active agent's repo, or of one you pick until you go to another agent. Drag its left edge to change its width; Settings › Panel tabs switches each tab off. New work (⌘⇧N) and Settings are dialogs. The spec is [03-directions.md](docs/redesign/03-directions.md) §4 and the prototype `docs/redesign/comps/direction-b.html`; [05-implementation-plan.md](docs/redesign/05-implementation-plan.md) is how it was built.
 
 `./setup.sh` installs Desk with the rest (its mod, the `gh44-desk` layout, its key sections and `omnia-task`) and keeps the window on `gh44-omnia`. Switch to Desk and back:
 
@@ -73,7 +73,7 @@ Desk was built overnight on a locked screen: render scenes showed only the demo 
 Install and window:
 
 - [ ] `herdr-app check gh44-omnia/mods/gh44-desk` passes on an idle machine; under load it can say "interrupted" (198).
-- [ ] `./desk-try.sh --switch`: the sidebar lists the real spaces, teams, terminals with port chips, worktrees with `↓n`; the search's `is:closed` filter (funnel › Recently closed) lists closed agents and a closed row reopens (49).
+- [ ] `./desk-try.sh --switch`: the sidebar lists the real spaces, teams, terminals with port chips, worktrees with `↓n`; the filter's Status › Recently closed lists closed agents and a closed row reopens (49).
 - [ ] `docs/redesign/spikes/c12/pointer-check.sh` passes; on FAIL set `IS_TABROW_DROP` to `false` in `model/drop.js` (166).
 - [ ] Settings › Appearance › Theme flips the real window (85).
 - [ ] ⌘W a tab in the light theme: the toast shows "Closed the tab. …" with Undo (199). Hold a tab's × for 0.3 seconds: its agents end, with Undo.
@@ -87,10 +87,10 @@ Sidebar:
 - [ ] Right-click a row: Rename (the pane title changes), Pin, Stop a working sub agent and Undo, Close a lone agent and Undo, Restart a dev server (124).
 - [ ] ⇧F10 on a row, pick Open, type: the keys reach the stage agent (135).
 - [ ] Tab or a click on a group head puts the keyboard in the tree; ↑↓←→, Home, End, letters, ↵, Space, F2, ⇧F10 and esc work; ⌘-click two agents, Close, Undo (138).
-- [ ] ⌘K, type `is:needs ` (a chip) and `theme`, ⌫ twice, click a chip to flip it, the funnel's Status › Blocked, ↵ opens the first agent, esc clears (151).
+- [ ] ⌘K, type `is:needs ` (a pick) and `theme`, esc, click a chip and pick in its list, its × clears it, scroll the chips sideways, ↵ in Name contains opens the first agent (151).
 - [ ] Make a view with a rule in the editor, restart Herdr, see it come back and fill itself (160).
 - [ ] Drag a solo agent onto a lead and out again, file one into a view section, drop one on the tab row, reorder two tabs, Undo each (169).
-- [ ] Filter `is:needs`, Save as view, name it; Quick view of a team, Keep, ⌥4; drag a row onto the Agents header and name it (175).
+- [ ] Filter Status › Needs you, Save as view…, name it; Quick view of a team, Keep, ⌥4; drag a row onto the Agents header and name it (175).
 
 Canvas:
 

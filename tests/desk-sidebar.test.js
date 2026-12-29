@@ -28,7 +28,7 @@ const demoTree = ({ fold = getStoreDefault("fold"), tab = openTeam({ tabs: [], a
 // One short line per row, to compare with the comp's sidebar top to bottom.
 const line = (r) => {
   switch (r.kind) {
-    case "section": return `${r.title}${r.sub ? ` · ${r.sub}` : ""}${r.isOpen ? "" : " (folded)"}`;
+    case "section": return `${r.title}${r.isOpen ? "" : " (folded)"}`;
     case "machine": return `[${r.name}]`;
     case "space": return `space ${r.name} ${r.count}`;
     case "worktree": return `wt ${r.branch}`;
@@ -45,7 +45,7 @@ const line = (r) => {
 test("the Sections tree on the demo world matches the comp's sidebar, row for row", () => {
   assert.deepEqual(demoTree().map(line), [
     "Spaces (folded)",
-    "Agents · By space",
+    "Agents",
     "gh44-omnia 6 ■needs",
     "  Omnia redesign",
     "  └ 1 · audit",
@@ -180,7 +180,7 @@ test("folding a lead hides its team, a space group its rows, a section its body"
   const mods = demoTree({ fold: { ...getStoreDefault("fold"), [FOLD.agentSpace("mods")]: true } }).find((r) => r.key === "as-mods");
   assert.equal(mods.mark, "quiet");
   const sections = demoTree({ fold: { [FOLD.spaces]: true, [FOLD.agents]: true, [FOLD.terms]: true } });
-  assert.deepEqual(sections.map(line), ["Spaces (folded)", "Agents · By space (folded)", "Terminals (folded)"]);
+  assert.deepEqual(sections.map(line), ["Spaces (folded)", "Agents (folded)", "Terminals (folded)"]);
 });
 
 test("folded with every agent idle, a space group's square and a lead's icon are bare; open, they keep their idle ring", () => {
@@ -300,8 +300,8 @@ test("round 9: the Recently closed filter nests a closed team on tree lines, as 
   const world = getDeskWorld({ terminals: [], agents: [], spaces: [], now: NOW });
   const rows = getSidebarTree({ world, terminals: [], closed, git: {}, fold: {}, tab: null, lens: LENS.spaces,
     search: { query: "", tokens: [{ field: "status", op: "is", value: "closed" }] } });
-  assert.deepEqual(rows.slice(0, 2).map((r) => [r.kind, r.text ?? r.name]), [["resultHead", "4 agents match"], ["resultGroup", "Recently closed"]]);
-  assert.equal(rows[0].hasSave, false, "closed agents are not a view's");
+  const agentsAt = rows.findIndex((r) => r.key === "sec-agents");
+  assert.deepEqual([rows[agentsAt + 1].kind, rows[agentsAt + 1].name], ["resultGroup", "Recently closed"]);
   const at = (/** @type {string} */ key) => /** @type {any} */ (rows.find((r) => r.key === key));
   // The close's row sits flat under the head; its team hangs off it, a level per generation.
   assert.equal(at("cl-t9").guide.elbow, null);
@@ -363,7 +363,7 @@ const agentsSection = (rows) => rows.slice(rows.findIndex((r) => r.key === "sec-
 test("By status on the demo world: a lead and its team move together, in the group of its loudest agent (gh44-agents)", () => {
   const rows = agentsSection(demoTree({ lens: LENS.status }));
   assert.deepEqual(rows.map(line), [
-    "Agents · By status",
+    "Agents",
     // clean-view needs you, so Omnia redesign's whole team does.
     "Needs you 6",
     "  Omnia redesign",
@@ -448,7 +448,7 @@ test("status groups: a team sits in its loudest agent's group (needs you > block
 test("By leader on the demo world: each lead heads its whole team with its count and space chip, then No lead with the lone agents", () => {
   const rows = agentsSection(demoTree({ lens: LENS.lead }));
   assert.deepEqual(rows.map(line), [
-    "Agents · By leader",
+    "Agents",
     "Omnia redesign",
     "└ 1 · audit",
     "└ 2 · clean-view",
@@ -477,7 +477,7 @@ test("By leader on the demo world: each lead heads its whole team with its count
   assert.equal(lone.chip, "brain");
   assert.equal(lone.count, undefined);
   const folded = agentsSection(demoTree({ lens: LENS.lead, fold: { ...getStoreDefault("fold"), [FOLD.noLead]: true, [FOLD.lead("t41")]: true } })).map(line);
-  assert.deepEqual(folded, ["Agents · By leader", "Omnia redesign", "State tokens", "└ 1 · build-states", "└ 2 · herdr-theme", "No lead 4"]);
+  assert.deepEqual(folded, ["Agents", "Omnia redesign", "State tokens", "└ 1 · build-states", "└ 2 · herdr-theme", "No lead 4"]);
 });
 
 test("By leader: a lead with nobody under it yet says how to add one, on its tree line", () => {

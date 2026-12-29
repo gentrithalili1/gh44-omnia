@@ -1,9 +1,8 @@
 // Pure, so tests/ can load it.
-// Search in the sidebar (F38, F39; desk.js treeSearch, unknownToken): plain text finds agents (name,
-// note, space, label) and terminals (name, command, port); filter tokens narrow agents only, and
-// terminals then drop out; `is:closed` (Recently closed) adds the closed agents, each close with its
-// closed team. model/sidebar.js turns the result into rows, so the keyboard tree and
-// ⌥↑ ⌥↓ walk exactly what shows.
+// The sidebar's filters (F38, F39): Name contains finds agents by name and terminals by name, command
+// or port; rules narrow agents only; `is:closed` (Recently closed) adds the closed agents, each close
+// with its closed team. model/sidebar.js draws what is found in the view's own groups, so the
+// keyboard tree and ⌥↑ ⌥↓ walk exactly what shows. The chips and the dropdown: model/sideFilters.js.
 import { matches, readRules, getUnknownToken, CLOSED_STATUS } from "./rules.js";
 
 /** @typedef {import("./rules.js").Rule} Rule */
@@ -12,30 +11,17 @@ import { matches, readRules, getUnknownToken, CLOSED_STATUS } from "./rules.js";
 /** @type {SearchState} */
 export const NO_SEARCH = { query: "", tokens: [] };
 
-// Copy from comps/b/desk.js, verbatim.
 export const SEARCH_COPY = {
-  placeholder: "Search",
-  fieldLabel: "Search agents, spaces and terminals. Filters: is:, space:, lead:, on:",
-  filterLabel: "Filter agents",
-  filterTip: "Filter  is:needs  space:theme  lead:\"…\"  on:mini",
-  agents: "Agents",
-  terminals: "Terminals",
-  /** @param {number} n */
-  matchCount: (n) => (n === 1 ? "1 agent matches" : `${n} agents match`),
-  saveAsView: "Save as view",
-  saveTip: "A view with these rules: teams join and leave it as they match",
   noMatch: "No agent matches right now. Saved as a view, it fills in when one does.",
   noMatchMerged: "No agent matches right now.",
   noClosed: "No agent closed recently.",
   nothing: "Nothing matches ",
+  noAgent: "No agent matches ",
+  noTerminal: "No terminal matches.",
   /** @param {string} query */
   start: (query) => `Start “${query}” as new work`,
   takes: " takes ",
   finish: ". Finish with a space.",
-  /** @param {{ text: string, isNot: boolean }} params */
-  chipTip: ({ text, isNot }) => `${text}. Click to ${isNot ? "include" : "exclude"}`,
-  /** @param {string} token */
-  removeChip: (token) => `Remove filter ${token}`,
 };
 
 // The stored search (omnia.desk.search) as a clean value.
@@ -78,14 +64,12 @@ export const getTextWords = (runs) => {
 };
 
 /**
- * What the search shows (desk.js treeSearch).
- * isFiltered: tokens narrow agents; head: "n agents match" and whether Save as view is offered
- * (Sections only, slice 2.10); empty: the no-match line; unknown: what an unfinished token's key
- * takes; start: the "Start '…' as new work" text (plain text only); closed: the closed rows under
- * `is:closed`, a close kept whole with its team when any of its agents matches.
- * @typedef {{ isFiltered: boolean, agents: import("./world.js").DeskMember[], terminals: import("./sidebar.js").DeskTerminal[],
- *   closed: import("./sidebar.js").ClosedRow[],
- *   head: { text: string, hasSave: boolean } | null, empty: TextRun[] | null, unknown: TextRun[] | null, start: { text: string, query: string } | null }} SearchResults
+ * What the filters leave. terminals: those with the text, all of them without one; empty: the line
+ * when no agent is left; unknown: what an unfinished token's key takes; start: the "Start '…' as new
+ * work" text, when plain text finds nothing at all; closed: the closed rows under `is:closed`, a
+ * close kept whole with its team when any of its agents matches.
+ * @typedef {{ agents: import("./world.js").DeskMember[], terminals: import("./sidebar.js").DeskTerminal[], closed: import("./sidebar.js").ClosedRow[],
+ *   empty: TextRun[] | null, unknown: TextRun[] | null, start: { text: string, query: string } | null }} SearchResults
  */
 
 // An unknown token's hint as runs: "`is:` takes `needs` `blocked` …. Finish with a space."
@@ -111,35 +95,24 @@ export const getSearchResults = ({ world, terminals = [], ports = {}, closed = [
   const { query, tokens } = search;
   const ql = query.toLowerCase();
   const hit = (/** @type {unknown} */ s) => String(s ?? "").toLowerCase().includes(ql);
-  const spaceName = (/** @type {string | null} */ id) => (id ? world.spaces.find((s) => s.id === id)?.name ?? "" : "");
-  const agents = world.members.filter((m) => (tokens.length === 0 || matches({ member: m, rules: tokens, world }))
-    && (!query || hit(m.name) || hit(m.msg) || hit(spaceName(m.space)) || hit(m.label)));
-  const unknown = unknownRuns(getUnknownToken({ query, world }));
-  if (tokens.length > 0) {
-    const isClosed = hasClosedFilter(tokens);
-    // A closed agent as the rules see it: state closed, under the close it belongs to.
-    const isHit = (/** @type {import("./sidebar.js").ClosedRow} */ c) => matches({ member: { id: c.id, name: c.name, space: c.space, state: CLOSED_STATUS, root: c.top ?? c.id }, rules: tokens, world })
-      && (!query || hit(c.name) || hit(spaceName(c.space)));
-    const tops = new Set(isClosed ? closed.filter(isHit).map((c) => c.top ?? c.id) : []);
-    const shut = closed.filter((c) => tops.has(c.top ?? c.id));
-    const count = agents.length + shut.length;
-    // V2: what you filtered becomes a view in one click; views belong to Sections, so Merged
-    // filters without offering to save. Closed agents are not a view's.
-    const noMatch = isClosed ? SEARCH_COPY.noClosed : isMerged ? SEARCH_COPY.noMatchMerged : SEARCH_COPY.noMatch;
-    return {
-      isFiltered: true, agents, terminals: [], closed: shut,
-      head: { text: SEARCH_COPY.matchCount(count), hasSave: !isMerged && !isClosed },
-      empty: count === 0 ? [{ text: noMatch, kind: "plain" }] : null,
-      unknown, start: null,
-    };
-  }
-  // Filters narrow agents only; terminals show for plain text.
-  const terms = terminals.filter((t) => hit(t.name) || hit(t.cmd) || (ports[t.id] ?? []).some((p) => hit(p)));
-  const isNone = agents.length === 0 && terms.length === 0;
+  const agents = world.members.filter((m) => (tokens.length === 0 || matches({ member: m, rules: tokens, world })) && (!query || hit(m.name) || hit(m.label)));
+  const terms = query ? terminals.filter((t) => hit(t.name) || hit(t.cmd) || (ports[t.id] ?? []).some((p) => hit(p))) : terminals;
+  const isClosed = hasClosedFilter(tokens);
+  // A closed agent as the rules see it: state closed, under the close it belongs to.
+  const isHit = (/** @type {import("./sidebar.js").ClosedRow} */ c) => matches({ member: { id: c.id, name: c.name, space: c.space, state: CLOSED_STATUS, root: c.top ?? c.id }, rules: tokens, world })
+    && (!query || hit(c.name));
+  const tops = new Set(isClosed ? closed.filter(isHit).map((c) => c.top ?? c.id) : []);
+  const shut = closed.filter((c) => tops.has(c.top ?? c.id));
+  const isNone = agents.length === 0 && shut.length === 0;
+  const isNothing = isNone && tokens.length === 0 && terms.length === 0;
+  /** @returns {TextRun[]} */
+  const getEmpty = () => {
+    if (tokens.length === 0) return [{ text: isNothing ? SEARCH_COPY.nothing : SEARCH_COPY.noAgent, kind: "plain" }, { text: query, kind: "strong" }, { text: ".", kind: "plain" }];
+    return [{ text: isClosed ? SEARCH_COPY.noClosed : isMerged ? SEARCH_COPY.noMatchMerged : SEARCH_COPY.noMatch, kind: "plain" }];
+  };
   return {
-    isFiltered: false, agents, terminals: terms, closed: [], head: null,
-    empty: isNone ? [{ text: SEARCH_COPY.nothing, kind: "plain" }, { text: query, kind: "strong" }, { text: ".", kind: "plain" }] : null,
-    unknown: isNone ? unknown : null,
-    start: { text: SEARCH_COPY.start(query), query },
+    agents, terminals: terms, closed: shut, empty: isNone ? getEmpty() : null,
+    unknown: isNone ? unknownRuns(getUnknownToken({ query, world })) : null,
+    start: isNothing ? { text: SEARCH_COPY.start(query), query } : null,
   };
 };

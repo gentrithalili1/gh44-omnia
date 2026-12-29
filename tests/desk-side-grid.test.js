@@ -8,7 +8,7 @@ import { SIDE_COLUMNS, getHeadPad, getLabelGap, getEndPad } from "../gh44-omnia/
 import { getTokens, SIZE } from "../gh44-omnia/mods/gh44-desk/model/tokens.js";
 import { getDeskWorld } from "../gh44-omnia/mods/gh44-desk/model/world.js";
 import { getDemoInput, getDemoSidebar } from "../gh44-omnia/mods/gh44-desk/model/demo.js";
-import { getMenuSpot, getMenuPoint, readMenuSpot, isFilterMenu, isViewMenu } from "../gh44-omnia/mods/gh44-desk/model/menus.js";
+import { getMenuSpot, getMenuPoint, readMenuSpot, isViewMenu } from "../gh44-omnia/mods/gh44-desk/model/menus.js";
 
 const { size, space } = getTokens({ appearance: "dark" });
 const WEEK = {
@@ -47,10 +47,12 @@ test("columns: every view's top rows put their chevron on 30 and their icon on 4
   }
 });
 
-test("columns: a search's results sit on the same icon column", () => {
-  const found = rowsIn(LENS.spaces, { search: { query: "theme", tokens: [] } }).filter((r) => r.kind === "agent" || r.kind === "terminal");
-  assert.ok(found.length > 1);
-  for (const r of found) assert.equal(markMidOf(r), SIDE_COLUMNS.mark, r.key);
+test("columns: a filter keeps the view's own icon columns", () => {
+  const mids = (extra) => new Set(rowsIn(LENS.spaces, extra).filter((r) => r.kind === "agent" && r.nest === 0).map(markMidOf));
+  const all = mids({});
+  const found = mids({ search: { query: "", tokens: [{ field: "status", op: "is", value: "working" }] } });
+  assert.ok(found.size > 0);
+  for (const mid of found) assert.ok(all.has(mid), String(mid));
 });
 
 test("columns: teams under a group share one icon column; a lone agent's icon sits where a lead's chevron starts", () => {
@@ -81,12 +83,12 @@ test("columns: head icons of each size share 22, their labels 36, row ends 21 fr
   assert.ok(getEndPad({ size: size.ctlHSm, from: rowEnd }) >= -space.s3);
 });
 
-test("every view has the same Agents head and group heads: one view control, a mark on each, no second icon", () => {
+test("every view has the same Agents head and group heads: no view name (Show has it), a mark on each, no second icon", () => {
   for (const lens of VIEWS) {
     const rows = rowsIn(lens);
     const controls = rows.filter((r) => r.kind === "section" && r.hasViewMenu);
     assert.deepEqual(controls.map((r) => r.key), ["sec-agents"]);
-    assert.ok(controls[0].sub);
+    assert.equal("sub" in controls[0], false);
     for (const r of rows.filter((x) => x.kind === "stateGroup")) assert.equal(r.hasTile, true, r.key);
     for (const r of rows.filter((x) => x.kind === "stateGroup" || x.kind === "viewSection")) assert.equal("urgent" in r, false, r.key);
   }
@@ -112,7 +114,7 @@ test("a custom section's square shows its loudest state, open or folded; its rul
   assert.equal("rules" in open, false);
 });
 
-test("the funnel's and the view control's menus end where their button ends, so they stay in the sidebar", () => {
+test("the Show menu ends where it is told, so they stay in the sidebar", () => {
   const box = { left: 210, top: 72.2, width: 24.4, height: 24 };
   const spot = getMenuSpot({ box, pointer: null, isEnd: true });
   assert.deepEqual(spot, { right: 234, y: 100 });
@@ -127,10 +129,9 @@ test("the funnel's and the view control's menus end where their button ends, so 
   for (const bad of [null, undefined, {}, { x: 5 }, { y: 6 }]) assert.equal(readMenuSpot(bad), null);
 });
 
-test("the funnel stays lit through both steps of its menu, the view control through its own", () => {
-  for (const key of ["filter:pick", "filter:status"]) assert.deepEqual([isFilterMenu(key), isViewMenu(key)], [true, false]);
-  assert.deepEqual([isFilterMenu("lens:"), isViewMenu("lens:")], [false, true]);
-  for (const key of [null, "agent:t41", "section:week/s-theme"]) assert.deepEqual([isFilterMenu(key), isViewMenu(key)], [false, false]);
+test("the Show button stays lit while its own menu is open", () => {
+  assert.equal(isViewMenu("lens:"), true);
+  for (const key of [null, "agent:t41", "section:week/s-theme"]) assert.equal(isViewMenu(key), false);
 });
 
 // macOS draws a window button as a 12px disc this far into the spot traffic_lights gives (measured

@@ -138,13 +138,20 @@ test("lens: a custom view names itself and ⌥4 reaches it", () => {
 test("lens menu: By space, By status, By leader, the views with ⌥4 and a pen on the right, New view…", () => {
   const items = getLensMenu({ lens: "week", views: [demoWeek] });
   const labels = items.filter((e) => e.kind === "item").map((e) => e.kind === "item" ? `${e.label}|${e.kbd ?? ""}|${e.isChecked ? 1 : 0}` : "");
-  assert.deepEqual(labels, ["By space|⌥1|0", "By status|⌥2|0", "By leader|⌥3|0", "This week|⌥4|1", "New view…||0", "New view from a filter||0"]);
+  assert.deepEqual(labels, ["Sections||1", "Merged||0", "By space|⌥1|0", "By status|⌥2|0", "By leader|⌥3|0", "This week|⌥4|1", "New view…||0", "New view from a filter||0"]);
   for (const lens of ["week", "spaces"]) {
     const items = getLensMenu({ lens, views: [demoWeek] });
     assert.ok(!items.some((e) => e.kind === "item" && e.key === "editView"));
     const week = items.find((e) => e.kind === "item" && e.key === "view-week");
     assert.deepEqual(week?.kind === "item" && week.trail, { icon: "pencil", label: "Edit view", action: { kind: "editView", viewId: "week" } });
   }
+});
+
+test("show menu: Merged is a layout with no views", () => {
+  const items = getLensMenu({ lens: "week", views: [demoWeek], side: "merged" }).filter((e) => e.kind === "item");
+  assert.deepEqual(items.map((e) => [e.label, e.isChecked, e.action]), [
+    ["Sections", false, { kind: "setSide", side: "sections" }], ["Merged", true, { kind: "setSide", side: "merged" }],
+  ]);
 });
 
 test("row menu: no Move to section (round 7 item 4): a drag files a team into a section", () => {
@@ -437,7 +444,6 @@ test("quick view lifecycle: shown only while it is the lens, the bar above, Keep
   // The tree: the dashed bar first, then its team without a section head.
   const tree = getSidebarTree({ world: w, fold: { "sec:spaces": true }, lens: "q1", views: withQuickView({ views: saved, quick, lens: "q1" }) });
   const at = tree.findIndex((r) => r.key === "sec-agents");
-  assert.equal(tree[at].sub, "Omnia redesign");
   const { guide: _guide, ...bar } = tree[at + 1];
   assert.deepEqual(bar, { kind: "quickBar", key: "quick-bar", depth: 0, viewId: "q1", text: QUICK_COPY.bar });
   assert.equal(tree[at + 2].id, "t41");

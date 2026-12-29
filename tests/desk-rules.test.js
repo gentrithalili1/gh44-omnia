@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  ruleHit, matches, parseToken, tokenText, ruleText, valueLabel, takeTokens, getUnknownToken, flipToken, addToken, readRules,
+  ruleHit, matches, parseToken, tokenText, ruleText, valueLabel, takeTokens, getUnknownToken, readRules,
   getLeads, getMachines, getRuleFieldItems, getRuleValueItems, STATUS_VALUES,
 } from "../gh44-omnia/mods/gh44-desk/model/rules.js";
 import { getDeskWorld } from "../gh44-omnia/mods/gh44-desk/model/world.js";
@@ -86,12 +86,7 @@ test("getUnknownToken says what a key takes", () => {
   assert.equal(getUnknownToken({ query: "this:is", world }), null);
 });
 
-test("chips flip and join once", () => {
-  const tokens = [{ field: "status", op: "is", value: "needs" }, { field: "space", op: "is", value: "theme" }];
-  assert.deepEqual(flipToken({ tokens, index: 1 })[1], { field: "space", op: "not", value: "theme" });
-  assert.equal(tokens[1].op, "is");
-  assert.equal(addToken({ tokens, rule: { field: "status", op: "not", value: "needs" } }), tokens);
-  assert.equal(addToken({ tokens, rule: { field: "status", op: "is", value: "done" } }).length, 3);
+test("stored rules are read clean", () => {
   assert.deepEqual(readRules([{ field: "space", op: "is", value: "x" }, { field: "nope", op: "is", value: "x" }, null, { field: "status", op: "maybe", value: "x" }]),
     [{ field: "space", op: "is", value: "x" }]);
   // A view saved with the removed "not seen" status reads it as done; a name rule keeps the word.
@@ -108,11 +103,6 @@ test("the two-step picker: fields, then values with their tokens as hints", () =
   const fields = getRuleFieldItems();
   assert.deepEqual(fields.map((e) => e.kind === "item" ? `${e.label} ${e.kbd}` : e.label), ["Filter by", "Status is:", "Space space:", "Lead lead:", "Machine on:"]);
   assert.deepEqual(fields[1].action, { kind: "ruleField", field: "status" });
-  // The search's funnel ends with Recently closed, which filters at once; a view's picker has none.
-  const search = getRuleFieldItems({ hasClosed: true });
-  assert.deepEqual(search.at(-1).label, "Recently closed");
-  assert.equal(search.at(-1).kbd, "is:closed");
-  assert.deepEqual(search.at(-1).action, { kind: "addFilter", rule: { field: "status", op: "is", value: "closed" } });
   const status = getRuleValueItems({ field: "status", world });
   assert.equal(status[0].label, "Status is");
   assert.deepEqual(status.slice(1).map((e) => e.label), ["Needs you", "Blocked", "Working", "Idle", "Done"]);

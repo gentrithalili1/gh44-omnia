@@ -15,7 +15,7 @@ import { getNoteText } from "./permission.js";
 import { getMachineLabel } from "../lib/spaces/machineNames.js";
 import { getTerminalRows } from "../lib/running/running.js";
 import { getLabelRank } from "../lib/agents/ranks.js";
-import { getSearchResults, isSearching } from "./search.js";
+import { SEARCH_COPY, getSearchResults, isSearching } from "./search.js";
 import { getSectionOrder } from "./rules.js";
 import { getViewClaims, getRulesText, getView, getViewName, VIEW_COPY, QUICK_COPY } from "./views.js";
 import { sortBySaved, getSectionSlot } from "./spaceOrder.js";
@@ -114,7 +114,7 @@ export const SIDEBAR_COPY = {
  */
 
 /**
- * @typedef {{ kind: "section", key: string, depth: 0, title: string, sub: string | null, foldKey: string, isOpen: boolean, isFirst: boolean, hasViewMenu: boolean }} SectionRow
+ * @typedef {{ kind: "section", key: string, depth: 0, title: string, foldKey: string, isOpen: boolean, isFirst: boolean, hasViewMenu: boolean }} SectionRow
  * @typedef {{ kind: "machine", key: string, depth: 0, machine: string, name: string, icon: "laptop" | "server", sub: string | null, isOnline: boolean, foldKey: string, isOpen: boolean,
  *   menuKey: string }} MachineRow
  * @typedef {{ kind: "space", key: string, depth: number, space: string, name: string, hue: string, count: number, behind: number,
@@ -147,7 +147,6 @@ export const SIDEBAR_COPY = {
  * @typedef {{ kind: "closed", key: string, depth: number, nest: number, id: string, name: string, ago: string, tooltip: string, menuKey: string,
  *   isLead: boolean, count: number }} ClosedItemRow
  * @typedef {{ kind: "empty", key: string, depth: number, text: string, tooltip?: string, runs?: import("./search.js").TextRun[] }} EmptyRow
- * @typedef {{ kind: "resultHead", key: string, depth: 0, text: string, hasSave: boolean }} ResultHeadRow
  * @typedef {{ kind: "resultGroup", key: string, depth: 0, name: string, count: number | null }} ResultGroupRow
  * @typedef {{ kind: "start", key: string, depth: 0, text: string, query: string }} StartRow
  * @typedef {{ kind: "quickBar", key: string, depth: 0, viewId: string, text: string }} QuickBarRow
@@ -155,7 +154,7 @@ export const SIDEBAR_COPY = {
  * slot: the space whose list a drag orders it in (Merged: a team's top row, a terminal, a worktree), or the
  * custom view's section (a team's top row; model/spaceOrder.js).
  * @typedef {(SectionRow | MachineRow | SpaceRow | WorktreeRow | GroupRow | StateGroupRow | AgentRow | TerminalRow | ClosedItemRow | EmptyRow
- *   | ResultHeadRow | ResultGroupRow | StartRow | ViewSectionRow | RestRow | QuickBarRow) & { guide?: import("./treeGuides.js").TreeGuide, slot?: string }} SidebarRow
+ *   | ResultGroupRow | StartRow | ViewSectionRow | RestRow | QuickBarRow) & { guide?: import("./treeGuides.js").TreeGuide, slot?: string }} SidebarRow
  */
 
 // How long an agent has been in its state, at its row's end; null when Herdr does not know.
@@ -310,9 +309,9 @@ const agentRow = ({ world, m, depth, tab, fold, isChild = false, hasTwisty = fal
     mark: teamState ?? m.state, logo: m.logo,
     // Folded with the whole team idle, it shows no status: its crown alone.
     isBare: teamState === "idle",
-    isLead: world.members.some((x) => x.lead === m.id), isChild, hasTwisty, foldKey, isOpen: foldKey ? !fold[foldKey] : false,
+    isLead: Boolean(/** @type {FilteredMember} */ (m).isTeamLead) || world.members.some((x) => x.lead === m.id), isChild, hasTwisty, foldKey, isOpen: foldKey ? !fold[foldKey] : false,
     isCurrent: tab?.kind === "team" && tab.focus === m.id,
-    isOnDesk: tab?.kind === "team" && Boolean(tab.root) && m.root === tab.root,
+    isOnDesk: tab?.kind === "team" && Boolean(tab.root) && (/** @type {FilteredMember} */ (m).teamRoot ?? m.root) === tab.root,
     since: getRowTime({ since: m.since, now: world.now }),
     sinceTone: isAttn ? /** @type {"needs" | "blocked"} */ (m.state) : null,
     chip: hasChip && !m.lead && space ? getShortSpaceName(space.name) : null,
@@ -625,8 +624,8 @@ const terminalRow = ({ t, ports, tab, depth = 1 }) => ({
 
 // Agents (desk.js sectionAgents): Pinned, then By space (the spaces with agents, Other spaces) or
 // By status.
-/** @param {SectionsInput & { fold: Record<string, boolean> }} input @returns {SidebarRow[]} */
-const agentRows = ({ world, git = {}, fold, tab = null, lens = LENS.spaces, views = [], order = {} }) => {
+/** @param {SectionsInput & { fold: Record<string, boolean>, claims?: Record<string, string> }} input @returns {SidebarRow[]} */
+const agentRows = ({ world, git = {}, fold, tab = null, lens = LENS.spaces, views = [], order = {}, claims }) => {
   const view = getView({ views, id: lens });
   // Slice 2.10 (desk.js quickBar): a quick view says it is not saved, with Keep and Discard, above it all.
   /** @type {SidebarRow[]} */
@@ -638,7 +637,7 @@ const agentRows = ({ world, git = {}, fold, tab = null, lens = LENS.spaces, view
   if (lens === LENS.lead) rows.push(...leaderRows({ world, fold, tab }));
   // Slice 2.8: a custom view's sections in place of By space.
   if (view) {
-    rows.push(...getViewTree({ view, world, fold, tab, order }));
+    rows.push(...getViewTree({ view, world, fold, tab, order, claims }));
     return rows;
   }
   const rootsOf = (/** @type {string | null} */ id) => world.members.filter((m) => m.root === m.id && m.space === id);
@@ -707,7 +706,7 @@ const terminalRows = ({ world, git = {}, terminals = [], ports = {}, fold, tab =
   return rows;
 };
 
-// The Agents section's subtitle (desk.js lensName): a custom view names itself (slice 2.8).
+// The view's name, as the collapsed rail's tooltip shows it (desk.js lensName): a custom view names itself (slice 2.8).
 /** @param {string | undefined} lens @param {import("./views.js").DeskView[]} [views] */
 export const getLensName = (lens, views = []) => {
   if (lens === LENS.status) return SIDEBAR_COPY.byStatus;
@@ -737,11 +736,10 @@ const getSectionRows = ({ order, sec, depth, partsOf }) => {
 // view of one section (2.10) shows its teams without a head.
 /**
  * @param {{ view: import("./views.js").DeskView, world: import("./world.js").DeskWorld, fold: Record<string, boolean>, tab: ActiveTab,
- *   order?: import("./spaceOrder.js").SpaceOrder }} params
+ *   order?: import("./spaceOrder.js").SpaceOrder, claims?: Record<string, string> }} params claims: which section shows each team, when not the world's own (a filter).
  * @returns {SidebarRow[]}
  */
-export const getViewTree = ({ view, world, fold, tab, order: saved = {} }) => {
-  const claims = getViewClaims({ view, world });
+export const getViewTree = ({ view, world, fold, tab, order: saved = {}, claims = getViewClaims({ view, world }) }) => {
   const roots = world.members.filter((m) => m.root === m.id);
   /** @param {string} rootId */
   const teamOf = (rootId) => world.members.filter((m) => m.root === rootId);
@@ -814,25 +812,33 @@ export const getLensAt = ({ n, side, viewIds = [] }) => {
   return [...BUILT_IN_LENSES, ...viewIds][n - 1] ?? null;
 };
 
-// The whole Sections sidebar, top to bottom (desk.js treeSections). A folded section keeps its head.
-/** @param {SectionsInput} input @returns {SidebarRow[]} */
-export const getSectionsTree = (input) => {
-  const fold = input.fold ?? {};
-  const full = { ...input, fold };
-  /** @param {{ key: string, title: string, sub: string | null, foldKey: string, isFirst: boolean, hasViewMenu?: boolean }} p @returns {SectionRow} */
-  const section = ({ key, title, sub, foldKey, isFirst, hasViewMenu = false }) => ({
-    kind: "section", key, depth: 0, title, sub, foldKey, isOpen: !fold[foldKey], isFirst, hasViewMenu,
+// The three sections' heads, each over its rows. A folded section keeps its head. A filter gives its
+// own Agents and Terminals rows, and Agents' fold.
+/**
+ * @param {SectionsInput & { fold: Record<string, boolean> }} full
+ * @param {{ agentsKey?: string, getAgents?: () => SidebarRow[], getTerms?: () => SidebarRow[] }} [own]
+ * @returns {SidebarRow[]}
+ */
+const getSections = (full, { agentsKey = FOLD.agents, getAgents = () => agentRows(full), getTerms = () => terminalRows(full) } = {}) => {
+  const { fold } = full;
+  /** @param {{ key: string, title: string, foldKey: string, isFirst: boolean, hasViewMenu?: boolean }} p @returns {SectionRow} */
+  const section = ({ key, title, foldKey, isFirst, hasViewMenu = false }) => ({
+    kind: "section", key, depth: 0, title, foldKey, isOpen: !fold[foldKey], isFirst, hasViewMenu,
   });
   return [
-    section({ key: "sec-spaces", title: SIDEBAR_COPY.spaces, sub: null, foldKey: FOLD.spaces, isFirst: true }),
+    section({ key: "sec-spaces", title: SIDEBAR_COPY.spaces, foldKey: FOLD.spaces, isFirst: true }),
     ...(fold[FOLD.spaces] ? [] : spacesRows(full)),
-    section({ key: "sec-agents", title: SIDEBAR_COPY.agents, sub: getLensName(input.lens, input.views ?? []), foldKey: FOLD.agents, isFirst: false, hasViewMenu: true }),
-    ...(fold[FOLD.agents] ? [] : agentRows(full)),
+    section({ key: "sec-agents", title: SIDEBAR_COPY.agents, foldKey: agentsKey, isFirst: false, hasViewMenu: true }),
+    ...(fold[agentsKey] ? [] : getAgents()),
     // Distill (round 4): Terminals has one way to group, so its head names no lens.
-    section({ key: "sec-terms", title: SIDEBAR_COPY.terminals, sub: null, foldKey: FOLD.terms, isFirst: false }),
-    ...(fold[FOLD.terms] ? [] : terminalRows(full)),
+    section({ key: "sec-terms", title: SIDEBAR_COPY.terminals, foldKey: FOLD.terms, isFirst: false }),
+    ...(fold[FOLD.terms] ? [] : getTerms()),
   ];
 };
+
+// The whole Sections sidebar, top to bottom (desk.js treeSections).
+/** @param {SectionsInput} input @returns {SidebarRow[]} */
+export const getSectionsTree = (input) => getSections({ ...input, fold: input.fold ?? {} });
 
 // The Merged sidebar (round 3 item 3, desk.js treeMerged): Pinned on top, then every space of the
 // window as a group holding its teams, its terminals and its worktrees, in the order a drag left
@@ -894,39 +900,126 @@ export const getMergedTree = (input) => {
   return rows;
 };
 
-// Search in place of the tree (slice 2.7, desk.js treeSearch), in both layouts. Plain text: an
-// Agents group (flat rows, the lead in the tooltip, a space chip on leads), a Terminals group, then
-// "Start '…' as new work"; nothing found says so first, with what an unfinished token takes. Filter
-// tokens: "n agents match" (Save as view in Sections, slice 2.10), the agents, the no-match line;
-// `is:closed` adds Recently closed under its own group, a close with its team nested and restorable.
-/** @param {SectionsInput & { side?: string, search: import("./search.js").SearchState }} input @returns {SidebarRow[]} */
-const getSearchTree = ({ side = SIDE.sections, search, ...input }) => {
+// ── Filters: the same tree with what matches ──
+
+// While a filter is on, every group it leaves is open; one folded then keeps that under its own key,
+// so the tree's own folds are as you left them once the filter goes (io/search.js drops these).
+const FILTER_FOLD = "flt:";
+/** @param {string} key */
+const toFilterFold = (key) => `${FILTER_FOLD}${key}`;
+/** @param {Record<string, boolean>} fold */
+const getFilterFolds = (fold) => Object.fromEntries(Object.entries(fold).filter(([k]) => k.startsWith(FILTER_FOLD)).map(([k, v]) => [k.slice(FILTER_FOLD.length), v]));
+/** @param {Record<string, boolean>} fold */
+export const withoutFilterFolds = (fold) => (Object.keys(fold).some((k) => k.startsWith(FILTER_FOLD))
+  ? Object.fromEntries(Object.entries(fold).filter(([k]) => !k.startsWith(FILTER_FOLD))) : fold);
+
+// isTeamLead, teamRoot: its crown and its team in the whole world.
+/** @typedef {import("./world.js").DeskMember & { isTeamLead?: boolean, teamRoot?: string }} FilteredMember */
+
+// The world with the found agents only: each hangs under its nearest lead that was found too, else it
+// stands alone. withLeads: By leader's groups
+// are the leads, so a found sub agent brings its lead.
+/** @param {{ world: import("./world.js").DeskWorld, found: import("./world.js").DeskMember[], withLeads: boolean }} params @returns {import("./world.js").DeskWorld & { members: FilteredMember[] }} */
+const getFoundWorld = ({ world, found, withLeads }) => {
+  const ids = new Set(found.flatMap((m) => (withLeads ? [m.id, m.root] : [m.id])));
+  const byId = new Map(world.members.map((m) => [m.id, m]));
+  /** @param {import("./world.js").DeskMember} m @returns {string | null} */
+  const leadOf = (m) => {
+    const seen = new Set([m.id]);
+    for (let id = m.lead; id && !seen.has(id); id = byId.get(id)?.lead ?? null) {
+      if (ids.has(id)) return id;
+      seen.add(id);
+    }
+    return null;
+  };
+  const leads = new Map([...ids].flatMap((id) => {
+    const m = byId.get(id);
+    return m ? [[id, leadOf(m)]] : [];
+  }));
+  /** @param {string} id @returns {string} */
+  const topOf = (id) => {
+    let top = id;
+    const seen = new Set();
+    for (let lead = leads.get(id); lead && !seen.has(lead); lead = leads.get(lead)) {
+      top = lead;
+      seen.add(lead);
+    }
+    return top;
+  };
+  /** @type {FilteredMember[]} */
+  const members = world.members.filter((m) => ids.has(m.id))
+    .map((m) => ({ ...m, lead: leads.get(m.id) ?? null, root: topOf(m.id), teamRoot: m.root, isTeamLead: world.members.some((x) => x.lead === m.id) }));
+  return { ...world, members };
+};
+
+// The view with the sections that show one of the found teams, or hold one that does.
+/** @param {{ view: import("./views.js").DeskView, claims: Record<string, string> }} params */
+const withUsedSections = ({ view, claims }) => {
+  const used = new Set(Object.values(claims));
+  const byId = new Map(view.sections.map((s) => [s.id, s]));
+  for (const id of [...used]) {
+    for (let up = byId.get(id)?.parentId ?? null; up && !used.has(up); up = byId.get(up)?.parentId ?? null) used.add(up);
+  }
+  return { ...view, sections: view.sections.filter((s) => used.has(s.id)) };
+};
+
+/**
+ * The tree while a filter is on (model/search.js): the same sections, view and nesting with only the
+ * agents that match, so nothing moves. In Sections, Spaces stays as it is and Terminals follows the
+ * typed text only; Merged keeps the spaces with something found, and shows terminals for plain text
+ * alone. Then Recently closed (`is:closed`), and what to say when no agent is left.
+ * @param {SectionsInput & { side?: string, search: import("./search.js").SearchState }} input @returns {SidebarRow[]}
+ */
+const getFilteredTree = ({ side = SIDE.sections, search, ...input }) => {
   const fold = input.fold ?? {};
-  const { world, terminals = [], ports = {}, closed = [], tab = null } = input;
-  const res = getSearchResults({ world, terminals, ports, closed, search, isMerged: isMerged(side) });
-  const agents = res.agents.map((m) => agentRow({ world, m, depth: 0, tab, fold, isFlat: true, keyPrefix: "sr" }));
+  const { world, terminals = [], ports = {}, closed = [], git = {}, views = [] } = input;
+  const isTree = isMerged(side);
+  const lens = isTree ? LENS.spaces : input.lens ?? LENS.spaces;
+  const res = getSearchResults({ world, terminals, ports, closed, search, isMerged: isTree });
+  const found = getFoundWorld({ world, found: res.agents, withLeads: lens === LENS.lead });
+  const view = getView({ views, id: lens });
+  /** @returns {{ views: import("./views.js").DeskView[], claims?: Record<string, string> }} */
+  const getOwnView = () => {
+    if (!view) return { views };
+    const all = getViewClaims({ view, world });
+    const claims = Object.fromEntries(/** @type {FilteredMember[]} */ (found.members).flatMap((m) => {
+      const section = all[m.teamRoot ?? m.id];
+      return m.root === m.id && section ? [[m.id, section]] : [];
+    }));
+    // A quick view is one section, drawn without a head: it stays whole.
+    return { claims, views: views.map((v) => (v.id === view.id && !v.temp ? withUsedSections({ view: v, claims }) : v)) };
+  };
+  // No slot: a drag among some of the rows can't set the order of all of them.
+  /** @param {SidebarRow[]} rows @returns {SidebarRow[]} */
+  const withFolds = (rows) => rows.map(({ slot, ...r }) => /** @type {SidebarRow} */ ("foldKey" in r && r.foldKey ? { ...r, foldKey: toFilterFold(r.foldKey) } : r));
+  const own = { ...input, world: found, lens, fold: getFilterFolds(fold) };
   /** @param {string} key @param {import("./search.js").TextRun[] | null} runs @returns {SidebarRow[]} */
   const hint = (key, runs) => (runs ? [{ kind: "empty", key, depth: 0, text: runs.map((r) => r.text).join(""), runs }] : []);
-  if (res.isFiltered) {
-    return [
-      { kind: "resultHead", key: "res-head", depth: 0, text: res.head?.text ?? "", hasSave: Boolean(res.head?.hasSave) },
-      ...agents,
-      ...(res.closed.length > 0
-        ? /** @type {SidebarRow[]} */ ([{ kind: "resultGroup", key: "res-closed", depth: 0, name: SIDEBAR_COPY.closed, count: null }, ...res.closed.map(closedRow)])
-        : []),
-      ...hint("res-empty", res.empty),
-      ...hint("res-unknown", res.unknown),
-    ];
-  }
   /** @type {SidebarRow[]} */
-  const rows = [...hint("res-empty", res.empty), ...hint("res-unknown", res.unknown)];
-  if (agents.length > 0) rows.push({ kind: "resultGroup", key: "res-agents", depth: 0, name: SIDEBAR_COPY.agents, count: agents.length }, ...agents);
-  if (res.terminals.length > 0) {
-    rows.push({ kind: "resultGroup", key: "res-terms", depth: 0, name: SIDEBAR_COPY.terminals, count: null },
-      ...res.terminals.map((t) => ({ ...terminalRow({ t, ports, tab }), depth: 0, key: `sr-term-${t.id}` })));
+  const after = [
+    ...(res.closed.length > 0
+      ? /** @type {SidebarRow[]} */ ([{ kind: "resultGroup", key: "res-closed", depth: 0, name: SIDEBAR_COPY.closed, count: null }, ...res.closed.map(closedRow)])
+      : []),
+    ...hint("res-empty", res.empty), ...hint("res-unknown", res.unknown),
+    ...(res.start ? [/** @type {SidebarRow} */ ({ kind: "start", key: "res-start", depth: 0, text: res.start.text, query: res.start.query })] : []),
+  ];
+  if (isTree) {
+    const terms = search.tokens.length > 0 ? [] : res.terminals;
+    const used = new Set([...found.members, ...terms].map((x) => x.space));
+    const kept = new Set(getSpaceTree({ world, git }).flatMap(({ id, kids }) => {
+      const mine = kids.filter((k) => used.has(k));
+      return used.has(id) || mine.length > 0 ? [id, ...mine] : [];
+    }));
+    const isAny = found.members.length > 0 || terms.length > 0;
+    return [...(isAny ? withFolds(getMergedTree({ ...own, terminals: terms, world: { ...found, spaces: world.spaces.filter((s) => kept.has(s.id)) } })) : []), ...after];
   }
-  if (res.start) rows.push({ kind: "start", key: "res-start", depth: 0, text: res.start.text, query: res.start.query });
-  return rows;
+  return getSections({ ...input, fold }, {
+    agentsKey: toFilterFold(FOLD.agents),
+    getAgents: () => [...(found.members.length > 0 ? withFolds(agentRows({ ...own, ...getOwnView() })) : []), ...after],
+    getTerms: () => (search.query && res.terminals.length === 0
+      ? [{ kind: "empty", key: "empty-terms", depth: 0, text: SEARCH_COPY.noTerminal }]
+      : terminalRows({ ...input, fold, terminals: res.terminals })),
+  });
 };
 
 // Round 4 item 7: a group's count shows only while the group is folded, and never 0: open, its
@@ -934,12 +1027,11 @@ const getSearchTree = ({ side = SIDE.sections, search, ...input }) => {
 /** @param {{ count: number | null, isOpen: boolean }} params @returns {number | null} */
 export const getShownCount = ({ count, isOpen }) => (count === null || count === 0 || isOpen ? null : count);
 
-// The tree for the chosen layout: a search while one is typed or filtered, else Merged, or
-// Sections with its lens. ⌥↑ ⌥↓ (io/nav.js) read the same tree, so they step through what shows.
+// The tree for the chosen layout: Merged, or Sections with its lens, narrowed while a filter is on. ⌥↑ ⌥↓ (io/nav.js) read the same tree, so they step through what shows.
 /** @param {SectionsInput & { side?: string }} input @returns {SidebarRow[]} */
 export const getSidebarTree = ({ side = SIDE.sections, search = null, ...rest }) => {
   const input = withCheckoutSpaces(withSharedFolders(rest));
-  if (search && isSearching(search)) return withTreeGuides(getSearchTree({ ...input, side, search }));
+  if (search && isSearching(search)) return withTreeGuides(getFilteredTree({ ...input, side, search }));
   return withTreeGuides(isMerged(side) ? getMergedTree(input) : getSectionsTree(input));
 };
 
@@ -1099,22 +1191,22 @@ export const withSideWish = ({ layout: node, isCollapsed, sidebarPx = null }) =>
 // tree draws: the rows (tree lines, nesting, states, counts, search runs, the closed list and ports
 // live in them), the folds, the selection, the keyboard's row, the hovered id, a held drag and its
 // place, the settle mark after a drop, the crown setting, the fields being named or renamed, a
-// scene's hover, the view control's open menu, the look and the sections' heights set by hand. Hover, keys and drags change it from the tree's own handlers, so the
+// scene's hover, the look and the sections' heights set by hand. Hover, keys and drags change it from the tree's own handlers, so the
 // tree redraws whichever view a handler's notify reaches. Pure.
 /**
  * @param {{ rows: unknown[], fold: unknown, selIds: string[], keyRow: string | null, isKeyOn: boolean, hovered: string | null,
  *   held: { id: string, x: number, y: number, width: number, at?: { key?: string, drop?: { isOk?: boolean } } | null } | null,
  *   settle: unknown, ports: unknown, icons: unknown, namingView: unknown, viewNameId: string | null, renameId: string | null,
- *   hoverDemo: unknown, isViewMenuOpen: boolean, look: string, sectionH?: unknown }} params
+ *   hoverDemo: unknown, look: string, sectionH?: unknown }} params
  * @returns {string}
  */
-export const getTreeBoxKey = ({ rows, fold, selIds, keyRow, isKeyOn, hovered, held, settle, ports, icons, namingView, viewNameId, renameId, hoverDemo, isViewMenuOpen, look, sectionH = null }) => JSON.stringify([
+export const getTreeBoxKey = ({ rows, fold, selIds, keyRow, isKeyOn, hovered, held, settle, ports, icons, namingView, viewNameId, renameId, hoverDemo, look, sectionH = null }) => JSON.stringify([
   rows, fold, selIds, keyRow, isKeyOn, hovered,
   held ? [held.id, held.x, held.y, held.width, held.at?.key ?? null, held.at?.drop?.isOk ?? null] : null,
-  settle, ports, icons, namingView, viewNameId, renameId, hoverDemo, isViewMenuOpen, look, sectionH,
+  settle, ports, icons, namingView, viewNameId, renameId, hoverDemo, look, sectionH,
 ]);
 
-// The one pane of Merged and a search (getTreePanes).
+// The one pane of Merged (getTreePanes).
 export const TREE_PANE = "tree";
 
 // Every pane's key: the sections' (getSectionsTree) and Merged's, so their scroll handles can be
@@ -1124,7 +1216,7 @@ export const PANE_KEYS = ["sec-spaces", "sec-agents", "sec-terms", TREE_PANE];
 // Round 6 item 5: the tree in panes, as gh44-omnia's sidebar lists (one layout block each). In
 // Sections a pane per section: its head stays put and an open section's rows scroll inside it;
 // the last open section takes the free height, so every folded section after it docks at the
-// bottom, right above the footer, and those before it stay on top. Merged and a search are one
+// bottom, right above the footer, and those before it stay on top. Merged is one
 // pane without a head. A pane's rows are its scroll area's children, in order. Pure.
 /**
  * @typedef {{ key: string, head: SectionRow | null, rows: SidebarRow[], isOpen: boolean, isLastOpen: boolean }} TreePane

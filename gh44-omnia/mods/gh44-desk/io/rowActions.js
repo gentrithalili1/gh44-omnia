@@ -13,7 +13,7 @@ import {
 import { getDeskTerminals, parseCheckoutSpaceId, FOLD, SIDE } from "../model/sidebar.js";
 import { parseSelectionMenuValue } from "../model/treeNav.js";
 import { LOCAL_MACHINE } from "../model/world.js";
-import { getRuleFieldItems, getRuleValueItems, readRules } from "../model/rules.js";
+import { readRules } from "../model/rules.js";
 import { getMember } from "../model/world.js";
 import { openMainSpace } from "./mainSpaces.js";
 import { MAIN_CHECKOUT, toWorktreeValue } from "../lib/agents/newAgent.js";
@@ -27,7 +27,6 @@ import { showToast } from "./toasts.js";
 import { setLabels, interrupt, keys, send } from "./hc.js";
 import { readClosed, reopenClosed } from "./closed.js";
 import * as tabsIo from "./tabs.js";
-import { addFilter } from "./search.js";
 import {
   readViewList, readView, withClaims, setLens, openViewEditor, addSectionFromMenu, startFilterView, addRuleWithUndo, removeRulesWithUndo, setRest,
   moveTeamsWithUndo, openQuickView,
@@ -75,9 +74,8 @@ const readPickedTerms = (ids) => getDeskTerminals(readInput()).filter((t) => ids
 
 /**
  * A menu's items, read fresh from the world: `agent:<id>`, `term:<id>`, `selection:<id>,<id>` (several selected rows), `space:<id>`, `wtrow:<space>`
- * (a worktree row open as a space), `wtfolder:<json>` (one that is not), `machine:<machine>`, `closed:<id>`, `status:<group>`, or the
- * search funnel's picker: `filter:pick` (the field), `filter:<field>` (its values; slice 2.7), or a
- * terminal pane's: `pane:<pane> <terminal>` (round 8).
+ * (a worktree row open as a space), `wtfolder:<json>` (one that is not), `machine:<machine>`, `closed:<id>`, `status:<group>`, the
+ * sidebar's Show menu (`lens:`), or a terminal pane's: `pane:<pane> <terminal>` (round 8).
  * ports: the terminal's port chips (the sidebar polls them), for `term:` menus; facts: the space's
  * repo and worktree (the sidebar polls io/git.js), for `space:` and `wtrow:` menus; closed: the Recently closed
  * row (the sidebar polls io/closed.js), for `closed:` menus.
@@ -132,11 +130,9 @@ export const readMenuItems = ({ menuKey, ports = [], facts = null, closed = null
       return closed && closed.id === value ? getClosedMenu({ row: closed }) : [];
     case "status":
       return getGroupMenu({ menuKey, members: world.members });
-    case "filter":
-      return /** @type {MenuEntry[]} */ (value === "pick" ? getRuleFieldItems({ hasClosed: true }) : getRuleValueItems({ field: value, world }));
     // Slice 2.8: the view menu, a section's or Unsorted's menu, the selection bar's Move, a section's rule picker.
     case "lens":
-      return getLensMenu({ lens: String(readStore("lens")), views: readViewList() });
+      return getLensMenu({ lens: String(readStore("lens")), views: readViewList(), side: String(readStore("side")) });
     case "section":
     case "unsorted": {
       const menuView = withClaims(readView(kind === "section" ? value.split("/")[0] : value));
@@ -458,12 +454,14 @@ const runRowAction = async ({ action, cx }) => {
     case "hideClosed":
       hideClosed(String(action.key));
       return;
-    // Slice 2.7: the search funnel's picker, step two at the same spot, then the chip.
+    // A section's rule picker, step two at the same spot.
     case "ruleField":
-      openRowMenu({
-        menuKey: typeof action.menuKey === "string" ? action.menuKey : `filter:${String(action.field)}`,
-        spot: readMenuSpot(action.spot),
-      });
+      openRowMenu({ menuKey: String(action.menuKey), spot: readMenuSpot(action.spot) });
+      return;
+    // Sections or Merged: the Show menu stays, with the views of the new layout.
+    case "setSide":
+      writeStore({ name: "side", value: action.side === SIDE.merged ? SIDE.merged : SIDE.sections });
+      openRowMenu({ menuKey: "lens:", spot: readMenuSpot(action.spot) });
       return;
     // Slice 2.8: custom views (io/views.js).
     case "setLens":
@@ -485,7 +483,6 @@ const runRowAction = async ({ action, cx }) => {
       return;
     case "filterView":
       startFilterView();
-      openRowMenu({ menuKey: "filter:pick", spot: readMenuSpot(action.spot) });
       return;
     case "sectionRulePick":
       openRowMenu({ menuKey: `secrule:${String(action.viewId)}/${String(action.sectionId)}`, spot: readMenuSpot(action.spot) });
@@ -508,11 +505,6 @@ const runRowAction = async ({ action, cx }) => {
     case "quickView":
       openQuickView({ scope: action.scope === "space" ? "space" : "team", id: String(action.id) });
       return;
-    case "addFilter": {
-      const [rule] = readRules([action.rule]);
-      if (rule) addFilter(rule);
-      return;
-    }
     default:
       throw new Error(`gh44-desk: no row action "${action.kind}"`);
   }

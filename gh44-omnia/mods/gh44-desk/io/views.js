@@ -439,7 +439,7 @@ export const stepTeamSection = async ({ id, dir }) => {
   }
 };
 
-// New view from a filter (desk.js openFilter): the search takes the keyboard; the picker opens by the caller.
+// New view from a filter (desk.js openFilter): the Filters dropdown opens; its Save as view… makes the view.
 export const startFilterView = () => focusSearch();
 
 // ── Undo (io/undo.js kind "view") ──

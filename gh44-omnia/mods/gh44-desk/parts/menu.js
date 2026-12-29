@@ -126,11 +126,10 @@ const handlePick = ({ view, entry, cx }) => {
     case "openUrl":
       cx.open_url(String(action.url));
       return;
-    // Slice 2.7: the filter picker's second step opens where this one was.
+    // A section's rule picker, its second step, and the Show menu after a new layout open where this one was.
     case "ruleField":
-    // Slice 2.8: a section's rule picker and the filter picker of New view from a filter open here too.
     case "sectionRulePick":
-    case "filterView":
+    case "setSide":
       queueRowAction({ ...action, spot: menu.spot });
       return;
     default:

@@ -86,6 +86,7 @@ test("another gh login drops the last one's teams, PRs and news at once, in memo
   assert.doesNotMatch(saved, /me-team|for me/);
 
   // The file of the account before: only what every account sees alike is read.
+  delete globalThis.gh44DeskShared;
   const { startGithubLoads, getNeedsEntry, getRepoMeta, getTeams: teamsOf } = await import("../gh44-omnia/mods/gh44-desk/io/githubLoad.js?restart");
   const list = { prs: [], total: 0, hasMore: false, at: Date.now(), cost: 1 };
   writeFileSync(join(dir, "o__shop.json"), saved);

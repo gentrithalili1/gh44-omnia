@@ -79,6 +79,7 @@ test("a failed read says so and is read again soon; the good list stays through 
 });
 
 test("after a restart the last lists are there while GitHub does not answer", async () => {
+  delete globalThis.gh44DeskShared;
   const fresh = await import("../gh44-omnia/mods/gh44-desk/io/githubLoad.js?restart");
   state.exec = async () => TIMEOUT;
   fresh.startGithubLoads({ cx, onLook: () => {}, readWanted: () => ({ isOn: true, isOpen: true, active: null, repo: { repo: "o/shop", name: "shop", main: null, machine: null, at: null, spaces: [] }, search: { filters: github.readGithub().filters, text: "" }, others: [] }) });
@@ -95,6 +96,7 @@ test("a person's own repo has no teams; another failure is one", async () => {
 
 test("a failed read of the skills is tried again soon; the user's own show beside any repo, and after a restart", async () => {
   state.files.delete("/app/data/gh44-desk/github/skills.json");
+  delete globalThis.gh44DeskShared;
   const fresh = await import("../gh44-omnia/mods/gh44-desk/io/githubLoad.js?skills");
   const shop = { repo: "o/shop", name: "shop", main: "/code/shop", machine: null, at: null, spaces: [] };
   const other = { ...shop, repo: "o/other", name: "other", main: "/code/other" };
@@ -128,6 +130,7 @@ test("a failed read of the skills is tried again soon; the user's own show besid
   await settle();
   assert.deepEqual(names(shop), ["own", "shop-only"], "a failed refresh keeps them");
 
+  delete globalThis.gh44DeskShared;
   const after = await import("../gh44-omnia/mods/gh44-desk/io/githubLoad.js?skillsAfterRestart");
   after.startGithubLoads({ cx, onLook: () => {}, readWanted: () => ({ isOn: true, isOpen: false, active: null, repo: null, search: { filters: github.readGithub().filters, text: "" }, others: [] }) });
   await settle();
@@ -135,6 +138,7 @@ test("a failed read of the skills is tried again soon; the user's own show besid
 });
 
 test("an older copy still running beside a newer one stops loading", async () => {
+  delete globalThis.gh44DeskShared;
   const load = await import("../gh44-omnia/mods/gh44-desk/io/githubLoad.js?twoCopies");
   const looks = [];
   const open = (name) => {
@@ -151,6 +155,7 @@ test("an older copy still running beside a newer one stops loading", async () =>
 });
 
 test("pictures: the folder is listed once, a batch is one download, a missing one is asked for again, later each time", async () => {
+  delete globalThis.gh44DeskShared;
   const { getAvatar, getMissingPeople, loadAvatars } = await import("../gh44-omnia/mods/gh44-desk/io/githubAvatars.js?own");
   const programs = [];
   state.exec = async (cmd, args) => {
@@ -181,6 +186,7 @@ test("pictures: the folder is listed once, a batch is one download, a missing on
 });
 
 test("only the listed PRs' authors, their news' people and an open list's people are asked for, not everyone assignable", async () => {
+  delete globalThis.gh44DeskShared;
   const load = await import("../gh44-omnia/mods/gh44-desk/io/githubLoad.js?pictures");
   state.files.clear();
   const act = (login, at) => ({ __typename: "IssueComment", createdAt: at, author: { login, __typename: "User" } });

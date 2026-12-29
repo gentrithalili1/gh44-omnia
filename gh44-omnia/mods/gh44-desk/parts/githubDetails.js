@@ -1,13 +1,14 @@
 // A PR's details dialog, opened with io/githubDetailsDialog.js
 // openGithubDetails ({ part: "githubDetails", pr }): its number, repo, title and type, the agent on it,
 // every status row, the skill its type runs, and the footer's Open on GitHub and main action. It draws
-// live data (io/github.js readGithubDetails); a PR that left the list keeps its last rows. The rows
+// live data (io/github.js readGithubDetails) and until then what its row knew; a PR that left the list
+// keeps its last rows. With neither: a skeleton, the error with Try again, or that it is gone. The rows
 // scroll when the window is small. esc and × close it, tab walks its controls.
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { props, closeOverlay, checking } from "herdr";
 import { getMainButton } from "../model/githubPicker.js";
-import { openGithubUrl, readGithubDetails, requestGithubSkills, runGithubAction } from "../io/github.js";
+import { ensureGithubWatch, openGithubUrl, readGithubDetails, readGithubDetailsStatus, refreshGithub, requestGithubSkills, runGithubAction } from "../io/github.js";
 import { forgetGithubDetails, askGithubListFocus } from "../io/githubDetailsDialog.js";
 import { button, iconButton } from "../ui/kit.js";
 import { icon } from "../ui/icons.js";
@@ -19,13 +20,14 @@ import { createSkillPicker, skillPicker } from "./githubSkillPicker.js";
 /** @typedef {import("../io/githubDetailsDialog.js").PrRef} PrRef */
 /** @typedef {NonNullable<ReturnType<typeof readGithubDetails>>} GithubDetails */
 /** @typedef {import("../model/githubDetails.js").GithubDetail} GithubDetail */
-/** @typedef {"github" | "main" | "skill" | "close"} DetailsStop */
+/** @typedef {"github" | "main" | "skill" | "close" | "retry"} DetailsStop */
 /** @typedef {{ overlay: string | null, pr: PrRef, last: GithubDetails | null, root: any, handles: Record<DetailsStop, any>,
  *   picker: import("./githubSkillPicker.js").SkillPickerState, stages: Record<string, "from" | "to"> }} DetailsState */
 
 const COPY = {
   agent: "Agent", status: "Status", action: "Action for this type", actionNote: "Used for every PR of this type",
-  gone: "Not in the list any more. These are its last details.", open: "Open on GitHub", close: "Close",
+  gone: "Not in the list any more. These are its last details.", goneBlank: "Not in the list any more. Its page on GitHub has the rest.",
+  failed: "Couldn't load it", retry: "Try again", loading: "Loading the details", open: "Open on GitHub", close: "Close",
 };
 const DIALOG_CONTEXT = "DeskGhDetails";
 const KEYS = [
@@ -38,6 +40,9 @@ const STAGE_KEY = "panel";
 const PANEL_W = 560;
 const SHADOW_PAD = 40;
 const LABEL_W = 96;
+const BAR_H = 8;
+// The skeleton's values, px wide.
+const BLANK_ROWS = [120, 180, 96, 220, 140, 72];
 /** @type {PrRef} */
 const NO_PR = { id: "", number: 0, title: "", url: "" };
 
@@ -50,12 +55,13 @@ export const init = ({ view, cx }) => {
   const p = props() ?? {};
   /** @type {DetailsState} */
   const dlg = {
-    overlay: typeof p.overlay === "string" ? p.overlay : null, pr: { ...NO_PR, ...p.pr }, last: null, root: cx.focus_handle(),
-    handles: { github: cx.focus_handle(), main: cx.focus_handle(), skill: cx.focus_handle(), close: cx.focus_handle() },
+    overlay: typeof p.overlay === "string" ? p.overlay : null, pr: { ...NO_PR, ...p.pr }, last: p.details ?? null, root: cx.focus_handle(),
+    handles: { github: cx.focus_handle(), main: cx.focus_handle(), skill: cx.focus_handle(), close: cx.focus_handle(), retry: cx.focus_handle() },
     picker: createSkillPicker({ cx }), stages: {},
   };
   view.githubDetailsUi = dlg;
   cx.bind_keys(KEYS);
+  ensureGithubWatch({ cx });
   requestGithubSkills();
   dlg.handles.main.focus();
   enter({ stages: dlg.stages, key: STAGE_KEY, cx, motion: view.motion });
@@ -152,15 +158,36 @@ const section = ({ ui, title, details }) => v_flex().flex_none().w_full()
   .child(div().pb(ui.tokens.space.s1).text_size(ui.tokens.type.sm).font_weight(600).text_color(ui.c.text).child(title))
   .children(details.map((detail) => detailRow({ ui, detail })));
 
-/** @param {{ ui: Ui, details: GithubDetails, isGone: boolean }} params */
-const body = ({ ui, details, isGone }) => {
+/** @param {{ ui: Ui, details: GithubDetails, isGone: boolean, failure: any }} params */
+const body = ({ ui, details, isGone, failure }) => {
   const { tokens, c } = ui;
   const hasAgent = details.row.agent !== null;
   return v_flex().id("ghd-body").w_full().flex_shrink(1).min_h(0).overflow_y_scroll().gap(tokens.space.s5).px(tokens.space.s6).py(tokens.space.s5)
     .when(isGone, (/** @type {any} */ el) => el.child(div().flex_none().text_size(tokens.type.sm).text_color(c.needsText).child(COPY.gone)))
+    .when(failure !== null, (/** @type {any} */ el) => el.child(failure))
     .when(hasAgent, (/** @type {any} */ el) => el.child(section({ ui, title: COPY.agent, details: details.agent })))
     // The PR's worktree is there without an agent too.
     .child(section({ ui, title: COPY.status, details: hasAgent ? details.status : [...details.status, ...details.agent] }));
+};
+
+// What went wrong, in gh's words, and Try again.
+/** @param {{ ui: Ui, dlg: DetailsState | null, message: string }} params */
+const failureLine = ({ ui, dlg, message }) => {
+  const { tokens, c } = ui;
+  return h_flex().flex_none().w_full().items_center().gap(tokens.space.s4).text_size(tokens.type.sm).text_color(c.blockedText)
+    .child(div().flex_1().min_w(0).child(message ? `${COPY.failed}: ${message}` : COPY.failed))
+    .child(withKeys(button({ id: "ghd-retry", ui, label: COPY.retry, variant: "ghost", isFocused: Boolean(dlg?.handles.retry.is_focused()), onClick: refreshGithub }), { handle: dlg?.handles.retry, onPress: refreshGithub }));
+};
+
+// Nothing known of the PR but its title: the shape of the rows to come, or why there are none.
+/** @param {{ ui: Ui, status: string, failure: any }} params */
+const blankBody = ({ ui, status, failure }) => {
+  const { tokens, c } = ui;
+  const bar = (/** @type {number} */ width) => div().flex_none().w(width).h(BAR_H).rounded(BAR_H / 2).bg(c.selected);
+  const el = v_flex().id("ghd-blank").flex_none().w_full().px(tokens.space.s6).py(tokens.space.s5);
+  if (failure) return el.child(failure);
+  if (status === "gone") return el.child(div().text_size(tokens.type.sm).text_color(c.textMuted).child(COPY.goneBlank));
+  return el.accessibility_label(COPY.loading).children(BLANK_ROWS.map((width) => h_flex().w_full().h(tokens.size.rowH).items_center().child(div().flex_none().w(LABEL_W).child(bar(LABEL_W / 2))).child(bar(width))));
 };
 
 /** @param {{ ui: Ui, dlg: DetailsState | null, details: GithubDetails }} params */
@@ -173,20 +200,35 @@ const typeAction = ({ ui, dlg, details }) => {
     .child(skillPicker({ id: "ghd-skill", ui, picker: dlg?.picker ?? null, handle: dlg?.handles.skill, typeId: details.row.typeId, choice: details.choice, options: details.options }));
 };
 
+// The list may come from an older build whose PRs lack a field: then the row's own data stays.
+/** @param {string} id */
+const readLive = (id) => {
+  try {
+    return readGithubDetails(id);
+  } catch (error) {
+    console.log(`gh44-desk: details of ${id} not read: ${error}`);
+    return null;
+  }
+};
+
 /** @param {{ view: any, ui: Ui }} params */
 export const render = ({ view, ui }) => {
   const { tokens, c } = ui;
   const dlg = stateOf(view);
-  const live = dlg ? readGithubDetails(dlg.pr.id) : null;
+  const live = dlg ? readLive(dlg.pr.id) : null;
+  const { status, message } = dlg && !live ? readGithubDetailsStatus(dlg.pr.id) : { status: live ? "ready" : "loading", message: "" };
+  const failure = status === "error" ? failureLine({ ui, dlg, message }) : null;
   if (dlg && live) dlg.last = live;
   const details = live ?? dlg?.last ?? null;
   const pr = details?.row ?? dlg?.pr ?? NO_PR;
-  const main = live ? getMainButton(live.row.action) : null;
+  // Not in reach right now: the button waits, it does not go.
+  const action = details && status !== "gone" ? getMainButton(details.row.action) : null;
+  const main = action && { ...action, isDisabled: action.isDisabled || !live };
   const openPage = (/** @type {any} */ cx) => openGithubUrl({ url: pr.url, cx });
   // Alone in the footer, Open on GitHub is the main button.
   const githubStop = main ? "github" : "main";
   /** @type {DetailsStop[]} */
-  const stops = main ? ["main", "close", "skill", "github"] : ["main", "close", "skill"];
+  const stops = ["main", "close", ...(failure ? /** @type {const} */ (["retry"]) : []), ...(details ? /** @type {const} */ (["skill"]) : []), ...(main ? /** @type {const} */ (["github"]) : [])];
   const isFocused = (/** @type {DetailsStop} */ stop) => Boolean(dlg?.handles[stop].is_focused());
   const run = (/** @type {any} */ cx) => {
     if (!main?.isDisabled) handleRun({ dlg, cx });
@@ -198,15 +240,16 @@ export const render = ({ view, ui }) => {
     }))
     .when(main !== null, (/** @type {any} */ el) => el.child(withKeys(button({
       id: "ghd-main", ui, label: main?.label ?? "", iconName: main?.iconName ?? null, variant: "primary", isDisabled: main?.isDisabled, isFocused: isFocused("main"),
-      tooltip: live?.row.action.tip ?? null, onClick: run,
+      tooltip: details?.row.action.tip ?? null, onClick: run,
     }), { handle: dlg?.handles.main, onPress: run })));
   const panel = v_flex().id("ghd-panel").relative().w_full().max_h_full().bg(c.surface).border(1).border_color(c.border).rounded(tokens.radius.lg).shadow_2xl().overflow_hidden()
     .role("dialog").accessibility_label(pr.title)
     .child(head({ ui, dlg, details, pr }))
     .when(details !== null, (/** @type {any} */ el) => {
       const shown = /** @type {GithubDetails} */ (details);
-      return el.child(body({ ui, details: shown, isGone: live === null })).child(typeAction({ ui, dlg, details: shown }));
+      return el.child(body({ ui, details: shown, isGone: status === "gone", failure })).child(typeAction({ ui, dlg, details: shown }));
     })
+    .when(details === null, (/** @type {any} */ el) => el.child(blankBody({ ui, status, failure })))
     .child(footer);
   const isIn = dlg ? isEntered({ stages: dlg.stages, key: STAGE_KEY }) : true;
   return div().id("ghd-root").size_full().py(SHADOW_PAD).flex().items_center().justify_center().key_context(DIALOG_CONTEXT)

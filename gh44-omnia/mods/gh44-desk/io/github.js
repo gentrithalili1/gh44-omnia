@@ -4,7 +4,8 @@
 // Start it once, in the always-shown tab row: startGithubWatch({ cx }).
 // Read (in render; cheap, kept for the run):
 //   readGithub()                the panel: GithubView below
-//   readGithubDetails(id)       one PR's dialog: { row, repo, typeLabel, status, agent, choice, options } | null (id: a row's id)
+//   readGithubDetails(id)       one PR's dialog: { row, repo, typeLabel, status, agent, choice, options } | null (id: a row's id); readGithubDetailsStatus(id) says why not
+//   ensureGithubWatch({ cx })   the dialog's: the lists load even when no copy of this build keeps them
 //   readGithubMenu(id)          a row's ▾ menu, while it is open: { sections: [{ id: "run" | "links" | "more", title, items: [{ id, label, icon, tip, isDisabled }] }] } | null
 //   readGithubTypes()           Settings: each PR type with its choice and the picker's options
 //   readGithubSkillsStatus()    the skills of those options: "loading" | "ready" | "error"; retryGithubSkills() reads them again
@@ -22,7 +23,7 @@
 //   markGithubSeen(id)          its news is seen; the three ways to open a PR call it (these two and openGithubDetails)
 import { shared, spaces } from "herdr";
 import { MAX_SETS_PER_TAB, SAVED_FILTERS_STORE, removeFilterSet, renameFilterSet, saveFilterSet } from "../lib/omnia/saved-filters.js";
-import { GITHUB_URL } from "../lib/omnia/github.js";
+import { GITHUB_URL, getPullRequestRepo } from "../lib/omnia/github.js";
 import { toRecord } from "../lib/omnia/guards.js";
 import {
   GITHUB_SCOPES, canSaveSet, clearFilter, clearFilters, countAllPicked, getGithubChips, getGithubFilterDefs, getGithubSets, getMarkedWords, getRepoFilters, getShownPrs, isGithubQuery,
@@ -42,7 +43,7 @@ import { isPanelTabOn } from "../model/panelTabs.js";
 import { getShellTerm, getStageMember } from "../model/tabs.js";
 import { getMember } from "../model/world.js";
 import {
-  arePlacesKnown, forgetFresh, getGithubLogin, getLastPrs, getListEntry, getNeedsEntry, getOptionsStatus, getPlace, getKnownSkills, getRepoMeta, getSkills, getSkillsStatus, getTeams, getWorktreeOf, isUserRefreshing, lookNow, markTyped, readFolderOf, readFolderOfSpace, readFolderRepos, requestSkills, retryOptions, retrySkills, startGithubLoads,
+  arePlacesKnown, forgetFresh, getGithubLogin, getLastPrs, getKnownPr, getListEntry, getNeedsEntry, getOptionsStatus, getPlace, getKnownSkills, getRepoMeta, getSkills, getSkillsStatus, getTeams, getWorktreeOf, isGithubLooked, isUserRefreshing, lookNow, markTyped, readFolderOf, readFolderOfSpace, readFolderRepos, requestSkills, retryOptions, retrySkills, startGithubLoads,
 } from "./githubLoad.js";
 import { readSettings } from "./settings.js";
 import { getAvatar, setShownPeople } from "./githubAvatars.js";
@@ -113,6 +114,8 @@ const readRepos = () => keepForRun("githubRepos", () => {
   const stored = getShownRepo({ stored: readStore(repoStore()), agent: active.agent, agentRepo, isFollowing: readSettings().githubFollow });
   return { repos, active, agentRepo, stored, shown: toShownRepo({ repos, repo: stored?.repo ?? (isDemo() ? repos[0].repo : null) }) };
 });
+
+const readShownName = () => readRepos().shown?.repo ?? null;
 
 const isOn = () => isPanelTabOn({ settings: readStore("settings"), tab: TAB });
 
@@ -235,13 +238,29 @@ export const readGithub = () => keepForRun("github", () => {
   };
 });
 
-// A PR's row by its id, folded, filtered out or not.
+// The repo a PR is in, shown or not: another one may show by now under an open dialog.
+/** @param {string} id a PR's: its url */
+const findRepoOf = (id) => {
+  const { shown, repos } = readRepos();
+  const name = getPullRequestRepo(id)?.toLowerCase();
+  return [...(shown ? [shown] : []), ...repos].find((r) => r.repo.toLowerCase() === name) ?? null;
+};
+
+// A PR's row by its id: folded, filtered out, or while another search or repo loads. null once a whole
+// list of its repo came without it, or when no list has it.
 /** @param {string} id */
 const findRow = (id) => {
-  const { shown } = readRepos();
-  if (!shown) return null;
-  const pr = [...readList(shown).prs, ...(readNeedsPrs(shown) ?? [])].find((p) => p.id === id);
-  return pr ? { row: toRows({ prs: [pr], repo: shown })[0], repo: shown } : null;
+  const repo = findRepoOf(id);
+  if (!repo) return null;
+  const toFound = (/** @type {GithubPr} */ pr) => ({ row: toRows({ prs: [pr], repo })[0], repo });
+  const list = repo.repo === readShownName() ? readList(repo) : null;
+  const pr = [...(list?.prs ?? []), ...(readNeedsPrs(repo) ?? [])].find((p) => p.id === id);
+  if (pr) return toFound(pr);
+  const filters = readFilters(repo.repo);
+  const isWhole = list?.status === "ready" && !list.hasMore && filters.scope === "all" && !isNarrowed({ filters, text: readText(repo.repo) });
+  if (isWhole) return null;
+  const known = isDemo() ? getDemoPrs({ repo: repo.repo, now: DEMO_NOW }).find((p) => p.id === id) : getKnownPr({ repo: repo.repo, id });
+  return known ? toFound(known) : null;
 };
 
 /** @param {{ typeId: GithubTypeId, repo: GithubRepo | null }} params */
@@ -263,14 +282,32 @@ export const readGithubDetails = (id) => {
   };
 };
 
+// Why readGithubDetails has nothing: its list still loads, failed to, or came without the PR.
+/** @param {string} id @returns {{ status: "ready" | "loading" | "error" | "gone", message: string }} */
+export const readGithubDetailsStatus = (id) => {
+  if (findRow(id)) return { status: "ready", message: "" };
+  if (isDemo() || !isOn()) return { status: "gone", message: "" };
+  const { shown, repos } = readRepos();
+  const repo = findRepoOf(id);
+  if (!repo) return { status: arePlacesKnown() && (shown || repos.length > 0) ? "gone" : "loading", message: "" };
+  if (repo.repo !== shown?.repo) return { status: "loading", message: "" };
+  const { status, message } = readList(repo);
+  if (status === "error" || status === "notConnected") return { status: "error", message };
+  return { status: status === "loading" ? "loading" : "gone", message: "" };
+};
+
+// The dialog loads the lists itself when no copy does: the tab row may run a build from before they were shared.
+/** @param {{ cx: any }} params */
+export const ensureGithubWatch = ({ cx }) => {
+  if (!isDemo() && !isGithubLooked()) startGithubWatch({ cx });
+};
+
 export const readGithubTypes = () => {
   const { shown } = readRepos();
   return GITHUB_TYPES.map((type) => ({ id: type.id, label: type.label, icon: type.icon, tone: type.tone, ...readChoice({ typeId: type.id, repo: shown }) }));
 };
 
 // ── Acts ──
-
-const readShownName = () => readRepos().shown?.repo ?? null;
 
 /** @param {{ repo: string, id: string } | null} value */
 const writeOrderSet = (value) => writeStore({ name: "githubOrderSet", value });

@@ -70,6 +70,7 @@ test("every open repo's list loads ahead, one at a time, with its own filters; a
 
 test("after a restart the last list shows before GitHub answers", async () => {
   // Module state goes with the process: another copy of the modules is a new start.
+  delete globalThis.gh44DeskShared;
   const fresh = await import("../gh44-omnia/mods/gh44-desk/io/githubLoad.js?restart");
   const path = "/app/data/gh44-desk/github/o__shop.json";
   const saved = JSON.parse(state.files.get(path));
@@ -104,6 +105,7 @@ test("lists loaded ahead slow down with their cost", () => {
 });
 
 test("many open repos load once each, not again and again as they push each other out", async () => {
+  delete globalThis.gh44DeskShared;
   const fresh = await import("../gh44-omnia/mods/gh44-desk/io/githubLoad.js?many");
   const { filters } = github.readGithub();
   const others = Array.from({ length: 20 }, (_, i) => ({ repo: `o/many${i}`, filters }));

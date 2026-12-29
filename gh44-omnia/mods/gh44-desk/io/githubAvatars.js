@@ -2,6 +2,7 @@
 // each. The tab row's copy (io/githubLoad.js) loads them a few at a time. gh44-omnia's loader runs about
 // seven programs per picture; here one curl fetches a batch and each picture is one move. Thin.
 import { appHome, exec } from "herdr";
+import { keepShared } from "./buildShared.js";
 import { GITHUB_URL } from "../lib/omnia/github.js";
 
 /** @typedef {{ login: string, url: string | null }} Person */
@@ -23,12 +24,12 @@ const RETRY_FIRST_MS = 60_000;
 const RETRY_MAX_MS = 6 * 3_600_000;
 const PIXELS = 40;
 
-// By login in lower case. path null: tried at `at`, and it did not come `failures` times.
-/** @type {Map<string, { path: string | null, at: number, failures: number }>} */
-const avatars = new Map();
-// The files there before, by their name without the ending; null: not listed yet.
-/** @type {Map<string, string> | null} */
-let files = null;
+// For every build of Desk (io/buildShared.js). avatars: by login in lower case; path null: tried at `at`, and it did not
+// come `failures` times. files: the ones there before, by their name without the ending; null: not listed yet.
+const mem = keepShared("githubAvatars1", () => /** @type {{ avatars: Map<string, { path: string | null, at: number, failures: number }>, files: Map<string, string> | null, shownPeople: string[] }} */ ({
+  avatars: new Map(), files: null, shownPeople: [],
+}));
+const { avatars } = mem;
 
 // The picture's image() path; null while it loads or when there is none.
 /** @param {string} login */
@@ -81,14 +82,14 @@ const download = async (people) => {
 // The first of them: those on disk, and a batch of the others.
 /** @param {Person[]} people getMissingPeople's. */
 export const loadAvatars = async (people) => {
-  files ??= await listFiles();
+  mem.files ??= await listFiles();
   /** @param {{ login: string, path: string | null }} params */
   const note = ({ login, path }) => {
     const key = login.toLowerCase();
     avatars.set(key, { path, at: Date.now(), failures: path ? 0 : (avatars.get(key)?.failures ?? 0) + 1 });
   };
   const missing = people.filter(({ login }) => {
-    const path = files?.get(getFileName(login));
+    const path = mem.files?.get(getFileName(login));
     if (path) note({ login, path });
     return !path;
   }).slice(0, BATCH);
@@ -106,8 +107,6 @@ export const loadAvatars = async (people) => {
 
 // More are never on screen at once: a search brings the others up.
 const SHOWN_MAX = 40;
-/** @type {string[]} */
-let shownPeople = [];
 /** @param {string[]} logins */
-export const setShownPeople = (logins) => { shownPeople = logins.slice(0, SHOWN_MAX); };
-export const getShownPeople = () => shownPeople;
+export const setShownPeople = (logins) => { mem.shownPeople = logins.slice(0, SHOWN_MAX); };
+export const getShownPeople = () => mem.shownPeople;

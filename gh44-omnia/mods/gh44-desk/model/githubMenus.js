@@ -14,7 +14,6 @@ import { NO_ASSIGNEE, countPicked } from "./githubFilters.js";
 // A filter with more options than this gets a search field.
 const SEARCH_FROM = 7;
 // A row's menu starts with what is used most; it is searched only once it is really long.
-const ROW_SEARCH_FROM = 12;
 // A skill's description can be a page; a tip shows its start.
 const TIP_MAX = 140;
 const SCOPE_PREFIX = "scope:";
@@ -39,16 +38,12 @@ export const getScopeValue = ({ scope, activeSet }) => (activeSet ? `${SET_PREFI
 export const readScopeValue = (value) => (value.startsWith(SET_PREFIX) ? { kind: "set", id: value.slice(SET_PREFIX.length) } : { kind: "scope", id: value.slice(SCOPE_PREFIX.length) });
 
 /** @typedef {{ id: string, title: string | null, items: { id: string, label: string, icon: string, tip: string | null, isDisabled: boolean }[] }} RowMenuSection */
+// A row's ▾ menu as groups, a line between two sections.
 /** @param {RowMenuSection[]} sections */
-export const hasRowSearch = (sections) => sections.reduce((sum, s) => sum + s.items.length, 0) > ROW_SEARCH_FROM;
-// A row's ▾ menu as groups, those items with the typed text; a line stands between two sections.
-/** @param {{ sections: RowMenuSection[], query: string }} params */
-export const getRowMenuGroups = ({ sections, query }) => {
-  const typed = query.trim().toLowerCase();
-  return sections.map((s) => ({
-    title: s.title ?? "", options: s.items.filter((i) => i.label.toLowerCase().includes(typed)).map(({ id, tip, ...item }) => ({ value: id, tip: tip && tip.length > TIP_MAX ? `${tip.slice(0, TIP_MAX).trimEnd()}…` : tip, ...item })),
-  })).filter((g) => g.options.length > 0).map((g, i) => ({ ...g, hasLine: i > 0 }));
-};
+export const getRowMenuGroups = (sections) => sections.map((s, i) => ({
+  title: s.title ?? "", hasLine: i > 0,
+  options: s.items.map(({ id, tip, ...item }) => ({ value: id, tip: tip && tip.length > TIP_MAX ? `${tip.slice(0, TIP_MAX).trimEnd()}…` : tip, ...item })),
+}));
 // The next option the keyboard can be on, round the ends; from where it is when all are off.
 /** @param {{ options: { isDisabled?: boolean }[], index: number, step: number }} params */
 export const stepOption = ({ options, index, step }) => {

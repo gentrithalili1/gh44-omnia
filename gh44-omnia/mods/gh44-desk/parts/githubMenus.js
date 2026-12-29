@@ -2,7 +2,7 @@
 // accordion and a chip's own options. All are New work's select menu (parts/newWorkSelect.js) in a
 // Popup under what opened them; one is open at a time and holds the keyboard until it closes.
 import { Popup } from "gpui-base";
-import { FILTER_ACTIONS, getChosenValue, getFilterMenu, getFilterOptions, getFirstIndex, getRepoGroups, getScopeGroups, getPickStrip, getRowMenuGroups, getScopeValue, hasOptionSearch, hasRowSearch, readScopeValue, stepFoot, stepOption } from "../model/githubMenus.js";
+import { FILTER_ACTIONS, getChosenValue, getFilterMenu, getFilterOptions, getFirstIndex, getRepoGroups, getScopeGroups, getPickStrip, getRowMenuGroups, getScopeValue, hasOptionSearch, readScopeValue, stepFoot, stepOption } from "../model/githubMenus.js";
 import { clearGithubFilter, clearGithubFilters, pickGithubFilter, pickGithubRepo, pickGithubScope, readGithub, readGithubMenu, removeGithubSet, requestGithubAvatars, renameGithubSet, retryGithubOptions, runGithubMenuItem, saveGithubSet, updateGithubSet, useGithubSet } from "../io/github.js";
 import { chipStop, rowsStop } from "../model/githubFocus.js";
 import { focusStop } from "./githubFocus.js";
@@ -41,7 +41,7 @@ const readList = ({ gh, view, menu }) => {
     case "scope": return { groups: getScopeGroups(view), value: getScopeValue(view), hasSearch: false };
     case "row": {
       const { sections } = readGithubMenu(menu.row?.id ?? "") ?? { sections: [] };
-      return { groups: getRowMenuGroups({ sections, query: gh.menuSearch.value() }), value: null, hasSearch: hasRowSearch(sections) };
+      return { groups: getRowMenuGroups(sections), value: null, hasSearch: false };
     }
     default: {
       const def = findDef({ view, field: menu.field });
@@ -142,7 +142,7 @@ export const keepMenuFocus = ({ view, gh }) => {
 export const focusMenuList = ({ gh, menu }) => {
   const def = menu.kind === "chip" || menu.kind === "filters" ? findDef({ view: readGithub(), field: menu.field }) : null;
   menu.foot = null;
-  if ((def && hasOptionSearch(def)) || (menu.kind === "row" && readList({ gh, view: readGithub(), menu }).hasSearch)) gh.menuSearch.focus();
+  if (def && hasOptionSearch(def)) gh.menuSearch.focus();
   else gh.menuHandle.focus();
 };
 
@@ -377,7 +377,7 @@ const listMenu = ({ gh, ui, view, menu }) => {
   const count = options.length;
   return selectMenu({
     id: `gh-menu-${menu.kind}`, ui, groups: count > 0 ? groups : [], value, index: menu.index, hasIconColumn: menu.kind === "repo" || menu.kind === "row",
-    search: hasSearch ? gh.menuSearch : null, searchPlaceholder: menu.kind === "row" ? "Search skills and actions" : `Search ${findDef({ view, field: menu.field })?.title.toLowerCase() ?? ""}`,
+    search: hasSearch ? gh.menuSearch : null, searchPlaceholder: `Search ${findDef({ view, field: menu.field })?.title.toLowerCase() ?? ""}`,
     emptyText: NO_MATCH, focus: gh.menuHandle, scroll: gh.menuScroll, width: MENU_W[menu.kind],
     strip: menu.kind === "chip" ? readStrip({ gh, view, menu }) : null,
     rename: menu.renaming ? { ...menu.renaming, input: gh.name } : null,

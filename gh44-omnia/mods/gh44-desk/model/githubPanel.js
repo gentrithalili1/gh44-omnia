@@ -2,7 +2,7 @@
 // What parts/github*.js draw and step through, over io/github.js's GithubView: the list's children
 // in order, the keyboard's stops, a title cut at its marked words, and what shows in place of a list.
 
-import { getAge } from "./githubList.js";
+import { getAge, getAgentStatus } from "./githubList.js";
 
 /** @typedef {import("./githubList.js").GithubGroup} GithubGroup */
 /** @typedef {import("./githubList.js").GithubRow} GithubRow */
@@ -59,53 +59,73 @@ export const getTitlePieces = ({ title, words }) => {
   return title.split(new RegExp(`(${patterns.join("|")})`, "gi")).map((text, i) => ({ text, isMarked: i % 2 === 1 })).filter((p) => p.text !== "");
 };
 
-// Which piece of a reason line gives way when it is too narrow: the longest, never the last (the age).
-/** @param {{ text: string }[]} parts */
-export const getShrinkingPart = (parts) => {
-  const able = parts.length > 1 ? parts.slice(0, -1) : parts;
-  return able.reduce((best, p, i) => (p.text.length > able[best].text.length ? i : best), 0);
-};
-
 /** @type {Record<import("./githubNews.js").GithubNewsKind, string>} */
 const NEWS_WORDS = {
   asked: "asked you", askedAgain: "asked again", commented: "commented", replied: "replied", approved: "approved", changesRequested: "wants changes",
 };
 /** @param {LinePart[]} parts */
 const toLineText = (parts) => parts.map((p, i) => `${i === 0 ? "" : p.isJoined ? " " : " · "}${p.text}`).join("");
-const isMine = (/** @type {string} */ typeId) => typeId.startsWith("my");
 
-// What gives way first on a line that is too narrow; what says nothing never does.
-export const GIVE = { first: 3, next: 2, last: 1 };
-/** @typedef {import("./githubList.js").GithubPart & { give?: number, isJoined?: boolean }} LinePart isJoined: goes on from the part before, with no dot between. */
+// A name up to this long stays whole beside a team's, which gives way for it.
+const NAME_WHOLE = 14;
+/** @typedef {import("./githubList.js").GithubPart & { canGive?: boolean, isJoined?: boolean, state?: string }} LinePart isJoined: goes on from the part before, with no dot between. canGive: cut with … when the line is too narrow. state: an agent's, drawn as its mark. */
+/** @typedef {{ person: { name: string, avatar: string | null }, head: LinePart[], tail: LinePart[], hasFacts: boolean, text: string, isNew: boolean }} RowLine */
 
-// A row's second line. With news it says that, with its own time, beside the state of the PR (the toned
-// parts of its reason: conflicts, checks failing); on a PR an agent has, only until it is seen.
-// What happened and when always stay whole: the person's name gives way first, then the state (the
-// row's icon still tells it), then a team's name. text: the whole line, for the tip and VoiceOver.
-/** @param {{ row: GithubRow, now: number }} params @returns {{ parts: LinePart[], text: string, isAgent: boolean, isNew: boolean }} */
+// A row's second line, after the picture of the person it names. head always shows; tail drops from its
+// end when there is no room. Who opened the PR and its number, then its age, with its size and labels
+// after it (hasFacts). An agent on it takes their place, and so does news, with its own time; on a PR
+// an agent has, news only until it is seen. text: why the PR is where it is, for the icon's tip and VoiceOver.
+/** @param {{ row: GithubRow, now: number }} params @returns {RowLine} */
 export const getRowLine = ({ row, now }) => {
-  const { news, reason, typeId, action } = row;
-  const isAgent = action.kind === "agent" && row.agent !== null;
-  if (!news || (isAgent && !news.isNew)) {
-    const shrinking = getShrinkingPart(reason);
-    return { parts: reason.map((p, i) => (i === shrinking ? { ...p, give: GIVE.first } : p)), text: toLineText(reason), isAgent, isNew: false };
+  const { news, reason, typeId, action, agent } = row;
+  const number = { text: `#${row.number}`, tone: null };
+  const author = { name: row.author, avatar: row.avatar };
+  const name = { text: row.author, tone: null, canGive: true };
+  const isAgent = action.kind === "agent" && agent !== null;
+  if (isAgent && !news?.isNew) {
+    return { person: author, head: [name, { ...getAgentStatus({ agent, now }), state: agent.state }], tail: [number], hasFacts: false, text: toLineText(reason), isNew: false };
+  }
+  if (!news) {
+    return { person: author, head: [name, number], tail: row.age ? [{ text: row.age, tone: null }] : [], hasFacts: true, text: toLineText(reason), isNew: false };
   }
   // The news is the state: said once, in its color.
   const isState = (typeId === "myApproved" && news.kind === "approved") || (typeId === "myChangesRequested" && news.kind === "changesRequested");
   const toned = isAgent ? [] : reason.filter((p) => p.tone !== null);
   const states = [...(isState ? [] : toned), ...(typeId === "myApproved" && row.pr.ci === "pending" ? [{ text: "checks running", tone: null }] : [])];
   const tone = isState ? toned[0]?.tone ?? null : null;
-  /** @type {LinePart[]} */
-  const said = [
-    { text: news.by, tone, give: GIVE.first },
-    { text: news.team ? "asked" : NEWS_WORDS[news.kind], tone, isJoined: true },
-    ...(news.team ? [{ text: news.team, tone, give: GIVE.last, isJoined: true }] : []),
-  ];
-  const giving = states.map((p) => ({ ...p, give: GIVE.next }));
-  const parts = isMine(typeId) && !isState ? [...giving, ...said] : [...said, ...giving];
   const age = getAge({ iso: news.at, now });
-  const line = [...parts, ...(age ? [{ text: age, tone: null }] : [])];
-  return { parts: line, text: toLineText(line), isAgent: false, isNew: news.isNew };
+  /** @type {LinePart[]} */
+  const head = [
+    { text: news.by, tone, canGive: !news.team || news.by.length > NAME_WHOLE },
+    { text: news.team ? "asked" : NEWS_WORDS[news.kind], tone, isJoined: true },
+    ...(news.team ? [{ text: news.team, tone, canGive: true, isJoined: true }] : []),
+  ];
+  const when = age ? [{ text: age, tone: null }] : [];
+  return {
+    person: { name: news.by, avatar: news.avatar }, hasFacts: false, text: toLineText([...head, ...when, ...states]),
+    // A team's name gives way before the time goes.
+    head: news.team ? [...head, ...when] : head, tail: [...(news.team ? [] : when), number, ...states], isNew: news.isNew,
+  };
+};
+
+// About what a label takes: its letters, and its dot, padding and the gap after it.
+const LABEL_W = { letter: 7, rest: 30 };
+// Labels in rows no wider than width: a box that wraps by itself is measured one row high, and the rest spills out.
+/** @template {{ name: string }} T @param {{ labels: T[], width: number }} params @returns {T[][]} */
+export const getLabelRows = ({ labels, width }) => {
+  /** @type {T[][]} */
+  const rows = [];
+  let left = 0;
+  for (const label of labels) {
+    const own = label.name.length * LABEL_W.letter + LABEL_W.rest;
+    if (rows.length === 0 || own > left) {
+      rows.push([]);
+      left = width;
+    }
+    rows[rows.length - 1].push(label);
+    left -= own;
+  }
+  return rows;
 };
 
 /** @typedef {{ title: string, text: string, command: string | null, action: "retry" | "clear" | null }} GithubMessage */

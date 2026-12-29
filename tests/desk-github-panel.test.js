@@ -2,8 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { followPlace, getGithubMessage, getGithubNotes, getGithubStops, getMoreText, getPlace, getRowLine, getShrinkingPart, getTitlePieces, stepGithubStop } from "../gh44-omnia/mods/gh44-desk/model/githubPanel.js";
-import { getFilterMenu, getFilterOptions, getFirstIndex, getRepoGroups, getPickStrip, getScopeGroups, getScopeValue, getShownChips, readScopeValue, stepFoot, getRowMenuGroups, hasRowSearch, stepOption } from "../gh44-omnia/mods/gh44-desk/model/githubMenus.js";
+import { followPlace, getGithubMessage, getGithubNotes, getGithubStops, getLabelRows, getMoreText, getPlace, getRowLine, getTitlePieces, stepGithubStop } from "../gh44-omnia/mods/gh44-desk/model/githubPanel.js";
+import { getFilterMenu, getFilterOptions, getFirstIndex, getRepoGroups, getPickStrip, getScopeGroups, getScopeValue, getShownChips, readScopeValue, stepFoot, getRowMenuGroups, stepOption } from "../gh44-omnia/mods/gh44-desk/model/githubMenus.js";
 import { getStopAt, getStopHolders, getStopName } from "../gh44-omnia/mods/gh44-desk/model/githubFocus.js";
 import { DESK_GITHUB_DEFAULTS, NO_ASSIGNEE } from "../gh44-omnia/mods/gh44-desk/model/githubFilters.js";
 
@@ -49,39 +49,50 @@ test("typed words are marked in a title, any case, special characters too", () =
   assert.equal(cut("Plain", []), "Plain");
 });
 
-test("the longest piece of a reason gives way, never the age", () => {
-  const at = (/** @type {string[]} */ texts) => getShrinkingPart(texts.map((text) => ({ text })));
-  assert.equal(at(["priya-s", "again", "checks failing", "1h"]), 2);
-  assert.equal(at(["Draft", "a very long age"]), 0);
-  assert.equal(at(["Draft"]), 0);
-});
-
-test("a row says its news with its own time, beside the PR's state; an agent's row only while it is new", () => {
+test("a row's second line: who and #number, then age, size and labels; an agent or news takes their place", () => {
   const now = Date.parse("2026-01-10T12:00:00Z");
   const red = { text: "Conflicts", tone: "blockedText" };
   const age = { text: "4d", tone: null };
   /** @param {Record<string, any>} rest @param {Record<string, any> | null} news */
-  const line = (rest, news) => getRowLine({ now, row: /** @type {any} */ ({ typeId: "myConflicts", reason: [red, age], agent: null, action: { kind: "run" }, pr: { ci: "passing" }, news: news && { by: "ines-m", at: "2026-01-10T11:50:00Z", team: null, isNew: true, ...news }, ...rest }) });
-  const said = (/** @type {ReturnType<typeof getRowLine>} */ l) => l.text;
-  /** What gives way, first to last. @param {ReturnType<typeof getRowLine>} l */
-  const giving = (l) => l.parts.filter((p) => p.give).sort((a, b) => Number(b.give) - Number(a.give)).map((p) => p.text);
-  assert.equal(said(line({}, null)), "Conflicts · 4d");
+  const line = (rest, news) => getRowLine({ now, row: /** @type {any} */ ({
+    number: 7, author: "mara-k", avatar: "mara.png", typeId: "myConflicts", reason: [red, age], agent: null, action: { kind: "run" }, age: "4d", pr: { ci: "passing" },
+    news: news && { by: "ines-m", avatar: "ines.png", at: "2026-01-10T11:50:00Z", team: null, isNew: true, ...news }, ...rest,
+  }) });
+  const texts = (/** @type {{ text: string }[]} */ parts) => parts.map((p) => p.text);
+  /** What may be cut. @param {ReturnType<typeof getRowLine>} l */
+  const giving = (l) => texts(l.head.filter((p) => p.canGive));
+
+  const plain = line({}, null);
+  assert.deepEqual([texts(plain.head), texts(plain.tail), plain.hasFacts], [["mara-k", "#7"], ["4d"], true]);
+  assert.equal(plain.text, "Conflicts · 4d", "the icon's tip says why it is here");
+
   const mine = line({}, { kind: "commented" });
-  assert.equal(said(mine), "Conflicts · ines-m commented · 10m");
-  assert.deepEqual(giving(mine), ["ines-m", "Conflicts"], "never what happened or when");
-  assert.deepEqual(giving(line({}, null)), ["Conflicts"]);
-  assert.equal(mine.isNew, true);
-  const others = { typeId: "othersPullRequest", reason: [{ text: "ines-m", tone: null }, { text: "checks failing", tone: "blockedText" }, age] };
-  assert.equal(said(line(others, { kind: "askedAgain" })), "ines-m asked again · checks failing · 10m");
-  assert.equal(said(line(others, { kind: "asked", team: "web" })), "ines-m asked web · checks failing · 10m");
-  assert.deepEqual(giving(line(others, { kind: "asked", team: "web" })), ["ines-m", "checks failing", "web"]);
+  assert.deepEqual(mine.person, { name: "ines-m", avatar: "ines.png" }, "the picture is of who is named");
+  assert.deepEqual([texts(mine.head), texts(mine.tail), mine.hasFacts, mine.isNew], [["ines-m", "commented"], ["10m", "#7", "Conflicts"], false, true]);
+  assert.equal(mine.text, "ines-m commented · 10m · Conflicts");
+  assert.deepEqual(giving(mine), ["ines-m"], "never what happened");
+  const asked = line({}, { kind: "asked", team: "web" });
+  assert.deepEqual([texts(asked.head), texts(asked.tail)], [["ines-m", "asked", "web", "10m"], ["#7", "Conflicts"]], "the team is cut before the time goes");
+  assert.deepEqual(giving(asked), ["web"], "the name stays whole");
+  assert.deepEqual(giving(line({}, { kind: "asked", team: "web", by: "a-very-long-login" })), ["a-very-long-login", "web"]);
+
   const refused = line({ typeId: "myChangesRequested", reason: [{ text: "Changes requested", tone: "blockedText" }, age] }, { kind: "changesRequested" });
-  assert.equal(said(refused), "ines-m wants changes · 10m");
-  assert.deepEqual(refused.parts.slice(0, 2).map((p) => p.tone), ["blockedText", "blockedText"], "in the state's color");
-  assert.equal(said(line({ typeId: "myApproved", reason: [{ text: "Approved", tone: "done" }, { text: "checks running", tone: null }, age], pr: { ci: "pending" } }, { kind: "approved" })), "ines-m approved · checks running · 10m");
-  const onIt = { agent: { state: "working" }, action: { kind: "agent" }, reason: [{ text: "fixer", tone: null }, { text: "working 5m", tone: "working" }] };
-  assert.equal(said(line(onIt, { kind: "commented", isNew: false })), "fixer · working 5m");
-  assert.equal(said(line(onIt, { kind: "commented" })), "ines-m commented · 10m");
+  assert.equal(refused.text, "ines-m wants changes · 10m", "the news is the state: said once");
+  assert.deepEqual(refused.head.slice(0, 2).map((p) => p.tone), ["blockedText", "blockedText"], "in the state's color");
+  assert.equal(line({ typeId: "myApproved", reason: [{ text: "Approved", tone: "done" }, age], pr: { ci: "pending" } }, { kind: "approved" }).text, "ines-m approved · 10m · checks running");
+
+  const onIt = { agent: { state: "working", since: now - 300_000 }, action: { kind: "agent" }, reason: [{ text: "fixer", tone: null }, { text: "working 5m", tone: "working" }] };
+  const seen = line(onIt, { kind: "commented", isNew: false });
+  assert.deepEqual([texts(seen.head), texts(seen.tail), seen.person.name], [["mara-k", "working 5m"], ["#7"], "mara-k"]);
+  assert.equal(seen.text, "fixer · working 5m");
+  assert.equal(line(onIt, { kind: "commented" }).text, "ines-m commented · 10m");
+});
+
+test("labels stand in rows that fit; one too wide for any gets its own", () => {
+  const rows = (/** @type {string[]} */ names) => getLabelRows({ labels: names.map((name) => ({ name })), width: 200 }).map((r) => r.map((l) => l.name));
+  assert.deepEqual(rows([]), []);
+  assert.deepEqual(rows(["bug", "cart", "ready-for-review", "ui"]), [["bug", "cart"], ["ready-for-review", "ui"]]);
+  assert.deepEqual(rows(["bug", "a-label-that-is-far-too-long-for-it", "ui"]), [["bug"], ["a-label-that-is-far-too-long-for-it"], ["ui"]]);
 });
 
 test("each state says what to do; a list or a load says nothing", () => {
@@ -185,18 +196,15 @@ test("a chip with nothing picked stays in its place while its menu is open", () 
   assert.deepEqual(getShownChips({ chips, defs: DEFS, open: "assignees" }).map((c) => `${c.title} ${c.text}`), ["Author bo", "Assignee Any", "Sort Oldest"]);
 });
 
-test("a row's menu: a line between its sections, also once a search leaves some out; off items are stepped over", () => {
+test("a row's menu: a line between its sections; off items are stepped over", () => {
   const item = (/** @type {string} */ id, isDisabled = false) => ({ id, label: `gh44-${id}`, icon: "play", tip: null, isDisabled });
   const sections = [{ id: "case", title: null, items: [item("debug", true), item("review")] }, { id: "skills", title: "Other skills", items: [item("ship")] }, { id: "links", title: null, items: [item("open")] }];
-  const groups = getRowMenuGroups({ sections, query: "" });
+  const groups = getRowMenuGroups(sections);
   assert.deepEqual(groups.map((g) => [g.title, g.hasLine, g.options.map((o) => o.value)]), [["", false, ["debug", "review"]], ["Other skills", true, ["ship"]], ["", true, ["open"]]]);
-  assert.deepEqual(getRowMenuGroups({ sections, query: "SHI" }).map((g) => g.hasLine), [false], "no line over the first");
   const options = groups.flatMap((g) => g.options);
   assert.equal(stepOption({ options, index: -1, step: 1 }), 1);
   assert.equal(stepOption({ options, index: 1, step: -1 }), 3, "past the one that is off, round the end");
   assert.equal(stepOption({ options: [{ isDisabled: true }], index: 0, step: 1 }), 0);
-  assert.equal(hasRowSearch(sections), false);
-  assert.equal(hasRowSearch([{ id: "a", title: null, items: Array.from({ length: 13 }, (_, i) => item(String(i))) }]), true);
 });
 
 test("a lit PR that leaves its group leaves the highlight in its place", () => {

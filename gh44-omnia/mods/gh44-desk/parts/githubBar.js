@@ -38,7 +38,7 @@ const SCOPE_MAX_W = 142;
 // On a panel narrower than this Filters drops its word and the scope gives way.
 const NARROW_W = 340;
 /** @param {GithubState | null} gh */
-const isNarrowPanel = (gh) => gh !== null && gh.width > 0 && gh.width < NARROW_W;
+export const isNarrowPanel = (gh) => gh !== null && gh.width > 0 && gh.width < NARROW_W;
 // "Pull requests" whole.
 const NARROW_SCOPE_W = 124;
 

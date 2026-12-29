@@ -10,7 +10,7 @@ export const shared = (k) => h.shared[k]; export const setShared = (k, v) => { h
 export const spaces = () => h.spaces; export const panes = () => h.panes; export const terminals = () => h.terminals; export const agents = () => h.agents;
 export const checking = () => false; export const appHome = () => "/tmp"; export const settings = () => ({}); export const layout = () => null;
 export const exec = (cmd, args, options) => { h.calls.push([cmd, args]); return h.exec(cmd, args, options); };
-export const run = (name, params) => { h.runs.push([name, params]); };
+export const run = (name, params) => { if (name === "gh44-desk.githubWork") h.work(); else h.runs.push([name, params]); };
 export const readTextFile = async () => null; export const writeTextFile = async () => {}; export const theme = () => ({}); export const props = () => ({});
 export const home = () => "/tmp"; export const keys = () => []; export const layoutOptions = () => ({}); export const nextCommand = () => null; export const updates = () => null; export const focused = () => null;
 export const notify = (n) => { h.notes.push(n); }; export const openOverlay = () => {}; export const closeOverlay = () => {}; export const pickFiles = async () => null; export const pickFolder = async () => null; export const hc = async (args) => { h.calls.push(["hc", args]); if (args[0] === "label") h.terminals = h.terminals.map((t) => (t.address === args[1] ? { ...t, labels: { ...t.labels, ...Object.fromEntries(args.slice(2).map((l) => l.split(/=(.*)/s))) } } : t)); return { code: 0, stdout: "", stderr: "" }; };`;
@@ -23,6 +23,8 @@ const settle = async (n = 60) => { for (let i = 0; i < n; i++) await Promise.res
 let ticks = [];
 const cx = { spawn: (f) => void f(cx), sleep: () => new Promise((r) => ticks.push(r)), open_url: () => {} };
 const tick = async () => { const due = ticks; ticks = []; due.forEach((r) => r()); await settle(); };
+// The tab row runs what a click asks for.
+state.work = () => github.runGithubWork({ cx });
 
 test("demo mode: the sample list, its count, filters, search, folds and a start that runs nothing", async () => {
   writeStore({ name: "demo", value: true });
@@ -283,9 +285,8 @@ test("live: a tab that never opens says so and can start again; one left without
   github.runGithubAction({ id, cx });
   await settle(200);
   assert.equal(github.readGithubDetails(id).row.step, "Starting…");
-  late = 31_000;
-  await tick();
-  await settle(200);
+  const pass = async () => { for (let i = 0; i < 4; i++) { late += 9_000; await tick(); await settle(200); } };
+  await pass();
   assert.match(JSON.stringify(state.toasts()), /its tab did not open/);
   assert.equal(github.readGithubDetails(id).row.action.kind, "run");
 
@@ -295,9 +296,7 @@ test("live: a tab that never opens says so and can start again; one left without
   github.runGithubAction({ id, cx });
   await settle(200);
   assert.equal(state.runs.length, 2, "a new tab");
-  late += 31_000;
-  await tick();
-  await settle(200);
+  await pass();
   Object.assign(state, { terminals: [], panes: [], spaces: home, runs: state.runs.slice(0, 1) });
 
   // Now it opened after all, with no label on it.

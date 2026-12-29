@@ -43,12 +43,12 @@ import { isPanelTabOn } from "../model/panelTabs.js";
 import { getShellTerm, getStageMember } from "../model/tabs.js";
 import { getMember } from "../model/world.js";
 import {
-  arePlacesKnown, forgetFresh, getGithubLogin, getLastPrs, getKnownPr, getListEntry, getNeedsEntry, getOptionsStatus, getPlace, getKnownSkills, getRepoMeta, getSkills, getSkillsStatus, getTeams, getWorktreeOf, isGithubLooked, isUserRefreshing, lookNow, markTyped, readFolderOf, readFolderOfSpace, readFolderRepos, requestSkills, retryOptions, retrySkills, startGithubLoads,
+  arePlacesKnown, forgetFresh, runGithubLoads, getGithubLogin, getLastPrs, getKnownPr, getListEntry, getNeedsEntry, getOptionsStatus, getPlace, getKnownSkills, getRepoMeta, getSkills, getSkillsStatus, getTeams, getWorktreeOf, isGithubLooked, isUserRefreshing, lookNow, markTyped, readFolderOf, readFolderOfSpace, readFolderRepos, requestSkills, retryOptions, retrySkills, startGithubLoads,
 } from "./githubLoad.js";
 import { readSettings } from "./settings.js";
 import { getAvatar, setShownPeople } from "./githubAvatars.js";
 import { openGithubDetails } from "./githubDetailsDialog.js";
-import { getStart, isStarting, startPrAgent } from "./githubRun.js";
+import { dropLostStarts, getStart, isStarting, runQueuedPrStarts, startPrAgent } from "./githubRun.js";
 import { openPrNewWork } from "./githubNewWork.js";
 import { readOpenPanelTab } from "./panel.js";
 import { readStore, writeStore } from "./shared.js";
@@ -488,10 +488,10 @@ export const openGithubUrl = ({ url, cx }) => {
 };
 
 const readReviewSkills = () => getReviewSkills(shared(OMNIA_SETTINGS_STORE));
-/** @param {{ row: GithubRow, skill: string, cx: any }} params */
-const startSkill = ({ row, skill, cx }) => {
+/** @param {{ row: GithubRow, skill: string }} params */
+const startSkill = ({ row, skill }) => {
   const { repos, active } = readRepos();
-  startPrAgent({ pr: row.pr, skill, isReview: isReviewRun({ typeId: row.typeId, skill, reviewSkills: readReviewSkills() }), repos, activeSpace: active.space, cx });
+  startPrAgent({ pr: row.pr, skill, isReview: isReviewRun({ typeId: row.typeId, skill, reviewSkills: readReviewSkills() }), repos, activeSpace: active.space });
 };
 /** @param {import("../model/githubList.js").GithubAgent | null} agent */
 const goToAgent = (agent) => {
@@ -513,7 +513,7 @@ export const runGithubAction = ({ id, cx }) => {
       openGithubUrl({ url: action.url, cx });
       return;
     case "run":
-      if (action.skill) startSkill({ row: found.row, skill: action.skill, cx });
+      if (action.skill) startSkill({ row: found.row, skill: action.skill });
       return;
     case "starting":
       return;
@@ -555,7 +555,7 @@ export const runGithubMenuItem = ({ id, item, cx }) => {
   if (skill) {
     if (isStarting(pr.url)) return;
     markGithubSeen(id);
-    startSkill({ row, skill, cx });
+    startSkill({ row, skill });
     return;
   }
   /** @param {string} text */
@@ -621,6 +621,7 @@ export const startGithubWatch = ({ cx }) => startGithubLoads({
     return { isOn: isOn(), isOpen: readOpenPanelTab()?.id === TAB, active: active.at, repo: shown, search: { filters: readFilters(repo), text: readText(repo) }, others };
   },
   onLook: () => {
+    dropLostStarts();
     const { stored, shown } = readRepos();
     if (stored) writeStore({ name: repoStore(), value: stored });
     if (shown) endOrderSet(shown.repo);
@@ -629,3 +630,12 @@ export const startGithubWatch = ({ cx }) => startGithubLoads({
     writeCount(readNeedsCount());
   },
 });
+
+// The tab row's command: does what clicks here and in the dialogs asked for, as its own tasks.
+/** @param {{ cx: any }} params */
+export const runGithubWork = ({ cx }) => {
+  // A dialog that kept the loads may have closed.
+  if (!isDemo() && !isGithubLooked()) startGithubWatch({ cx });
+  runQueuedPrStarts({ cx });
+  runGithubLoads({ cx });
+};

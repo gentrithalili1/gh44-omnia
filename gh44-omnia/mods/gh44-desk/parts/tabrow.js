@@ -21,7 +21,7 @@ import { putOnStage } from "../io/stage.js";
 import { setLensAt } from "../io/lens.js";
 import { startQuietTracker } from "../io/quiet.js";
 import { startTaskWatch } from "../io/task.js";
-import { startGithubWatch } from "../io/github.js";
+import { runGithubWork, startGithubWatch } from "../io/github.js";
 import { readSpaceTabs, showTab, showTabAt, closeTabWithUndo, openShellTab, openNewTab } from "../io/tabs.js";
 import { getDeskTerminals } from "../model/sidebar.js";
 import { syncCanvas } from "../io/canvas.js";
@@ -261,6 +261,9 @@ export const handleCommand = ({ name, value, cx }) => {
       return;
     case "startWork":
       runQueuedStarts({ cx });
+      return;
+    case "githubWork":
+      runGithubWork({ cx });
       return;
     // Slice 2.5: what the sidebar's menus picked (io/rowActions.js).
     case "rowAct":

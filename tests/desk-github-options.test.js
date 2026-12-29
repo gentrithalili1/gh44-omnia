@@ -11,7 +11,7 @@ export const shared = (k) => h.shared[k]; export const setShared = (k, v) => { h
 export const spaces = () => h.spaces; export const panes = () => []; export const terminals = () => []; export const agents = () => [];
 export const checking = () => false; export const appHome = () => "/app"; export const settings = () => ({}); export const layout = () => null;
 export const exec = (cmd, args, options) => { h.calls.push([cmd, args]); return h.exec(cmd, args, options); };
-export const run = () => {}; export const readTextFile = async (p) => h.files.get(p) ?? null;
+export const run = () => h.work?.(); export const readTextFile = async (p) => h.files.get(p) ?? null;
 export const writeTextFile = async (p, text, before) => { if ((h.files.get(p) ?? null) !== before) throw new Error("stale"); h.files.set(p, text); };
 export const theme = () => ({}); export const props = () => ({}); export const home = () => "/h"; export const keys = () => []; export const layoutOptions = () => ({});
 export const nextCommand = () => null; export const updates = () => null; export const focused = () => null; export const notify = () => {}; export const openOverlay = () => {};
@@ -51,6 +51,7 @@ test("a failed read says so and is read again soon; the good list stays through 
   writeStore({ name: "githubRepo", value: { repo: "o/shop", agent: "space:shop", isPick: true } });
   await settle();
   assert.equal(read().teams[0], "loading");
+  state.work = () => github.runGithubWork({ cx });
   github.startGithubWatch({ cx });
   await settle();
   await tick();
@@ -100,6 +101,7 @@ test("a failed read of the skills is tried again soon; the user's own show besid
   const fresh = await import("../gh44-omnia/mods/gh44-desk/io/githubLoad.js?skills");
   const shop = { repo: "o/shop", name: "shop", main: "/code/shop", machine: null, at: null, spaces: [] };
   const other = { ...shop, repo: "o/other", name: "other", main: "/code/other" };
+  state.work = () => fresh.runGithubLoads({ cx });
   let failing = ["", "/code/shop", "/code/other"];
   let reads = 0;
   state.exec = async (cmd, args) => {

@@ -13,7 +13,7 @@ import { NAME_LABEL, getDemoStartTerminal, getStartNonce } from "../model/newWor
 import { getMember } from "../model/world.js";
 import { openTeam } from "../model/tabs.js";
 import { keepShared } from "./buildShared.js";
-import { bumpGithub, getGithubCx } from "./githubLoad.js";
+import { askGithubWork, bumpGithub } from "./githubLoad.js";
 import { preparePrFolder, prepareReviewFolder } from "./githubWorktree.js";
 import { setLabels } from "./hc.js";
 import { readStore, writeStore } from "./shared.js";
@@ -27,20 +27,24 @@ const TAB_EVERY_MS = 100;
 const TAB_MS = 30_000;
 const FIND_EVERY_MS = 400;
 const FIND_MS = 120_000;
+const BEAT_MS = 1_000;
+const BEAT_LOST_MS = 10_000;
+// All of a start, git's work for a large repo included.
+const START_MS = 900_000;
 // Omnia's own label on every Claude (bin/omnia-rules), set before Claude can: Desk lists the tab as an agent at once.
 const AGENT_LABELS = { "revive.agent": "claude" };
 // As io/newWork.js numbers the agents it adds to the demo world.
 const DEMO_ADDRESS_PREFIX = "t9";
 
-// PRs whose agent is on its way, by url, with the context that runs the start: a second click starts
-// nothing. A start ends with its copy, so one of an earlier owner counts no more. agent: from when its
-// tab is open until Claude reports by itself.
-/** @typedef {{ runner: any, step: import("../model/githubRepos.js").StartStep, agent: import("../model/githubList.js").GithubAgent | null }} Start */
-const { starts } = keepShared("githubRun1", () => ({ starts: /** @type {Map<string, Start>} */ (new Map()) }));
+// PRs whose agent is on its way, by url: a second click starts nothing. A click only puts the start here;
+// the tab row takes it (askGithubWork) and says it still runs every BEAT_MS, so one that nobody took, or
+// that ended with its view, soon counts no more. agent: from when its tab is open until Claude reports.
+/** @typedef {{ request: PrStart, isTaken: boolean, at: number, beatAt: number, step: import("../model/githubRepos.js").StartStep, agent: import("../model/githubList.js").GithubAgent | null }} Start */
+const { starts } = keepShared("githubRun2", () => ({ starts: /** @type {Map<string, Start>} */ (new Map()) }));
 /** @param {string} url @returns {Start | null} */
 export const getStart = (url) => {
   const start = starts.get(url);
-  return start && start.runner === getGithubCx(start.runner) ? start : null;
+  return start && Date.now() - start.beatAt < BEAT_LOST_MS ? start : null;
 };
 /** @param {string} url */
 export const isStarting = (url) => getStart(url) !== null;
@@ -73,13 +77,13 @@ const isUnlinkedAgent = (address) => {
   return Boolean(terminal?.program?.agent) && !terminal.labels?.[PR_LABEL];
 };
 
-/** @typedef {{ pr: GithubPr, skill: string, isReview: boolean, name: string, repos: import("../model/githubRepos.js").GithubRepo[], activeSpace: string | null, cx: any }} PrStart */
+/** @typedef {{ pr: GithubPr, skill: string, isReview: boolean, name: string, repos: import("../model/githubRepos.js").GithubRepo[], activeSpace: string | null }} PrStart */
 
 /** @param {{ pr: GithubPr, skill: string, place: import("./githubWorktree.js").PrFolder }} params */
 const sayStarted = ({ pr, skill, place }) => showToast({ text: getStartedText({ ...place, skill, number: pr.number, branch: pr.branch }) });
 
 // Opens the tab and gives its terminal.
-/** @param {PrStart & { place: import("./githubWorktree.js").PrFolder }} params */
+/** @param {PrStart & { cx: any, place: import("./githubWorktree.js").PrFolder }} params */
 const openTab = async ({ pr, skill, name, place, cx }) => {
   const { space, folder, machine, undo } = place;
   const known = new Set(/** @type {any[]} */ (spaces() ?? []).flatMap((s) => (s.tabs ?? []).map((/** @type {any} */ t) => t.id)));
@@ -100,7 +104,7 @@ const openTab = async ({ pr, skill, name, place, cx }) => {
   throw new Error("its tab did not open");
 };
 
-/** @param {PrStart & { start: Start }} params */
+/** @param {PrStart & { cx: any, start: Start }} params */
 const startLive = async (params) => {
   const { pr, skill, isReview, name, repos, start, cx } = params;
   const repo = findRepo({ repos, repo: getPullRequestRepo(pr.url) });
@@ -111,12 +115,17 @@ const startLive = async (params) => {
     bumpGithub();
   };
   const place = await (isReview ? prepareReviewFolder({ pr, skill, repo, cx }) : preparePrFolder({ pr, repo, cx, onStep }));
+  // It took too long and was given up, or another one runs: this one opens nothing.
+  if (starts.get(pr.url) !== start) {
+    await place.undo();
+    return;
+  }
   onStep("starting");
   // Desk may have reloaded between a tab and its label: that tab is this start's.
   const left = findTab({ name, isOurs: (_id, t) => t.cwd === place.folder && isUnlinkedAgent(t.address) });
   if (left) sayStarted({ pr, skill, place });
   const { address, space } = left ?? await openTab({ ...params, place });
-  if (place.update) updateBehind({ pr, update: place.update, runner: start.runner });
+  if (place.update) updateBehind({ pr, update: place.update, cx });
 
   const labels = { ...AGENT_LABELS, [PR_LABEL]: pr.url, [NAME_LABEL]: name };
   await setLabels({ terminal: address, labels });
@@ -133,8 +142,8 @@ const startLive = async (params) => {
 };
 
 // The latest code, behind the running review: what went wrong is only said.
-/** @param {{ pr: GithubPr, update: () => Promise<import("./githubWorktree.js").LatestProblems>, runner: any }} params */
-const updateBehind = ({ pr, update, runner }) => runner.spawn(async () => {
+/** @param {{ pr: GithubPr, update: () => Promise<import("./githubWorktree.js").LatestProblems>, cx: any }} params */
+const updateBehind = ({ pr, update, cx }) => cx.spawn(async () => {
   const text = getReviewProblemText({ number: pr.number, ...await update().catch((error) => ({ fetchProblem: toMessage(error), filesProblem: null })) });
   if (text) showToast({ text });
 });
@@ -154,30 +163,69 @@ const startDemo = ({ pr, skill, name, activeSpace }) => {
   showToast({ text: `Demo: runs /${skill} on #${pr.number} in a background tab` });
 };
 
-// One start per PR at a time; a failure shows as a toast.
+// One start per PR at a time. Only asked for here: the dialog it may come from closes now.
 /** @param {Omit<PrStart, "name">} params */
 export const startPrAgent = (params) => {
-  const { pr, skill, cx } = params;
+  const { pr, skill, isReview } = params;
   if (isStarting(pr.url)) return;
-  const name = `#${pr.number} ${getChoiceLabel(skill)}`;
+  const request = { ...params, name: `#${pr.number} ${getChoiceLabel(skill)}` };
   if (isDemo()) {
-    startDemo({ ...params, name });
+    startDemo(request);
     return;
   }
-  // The owner's context: the details dialog that asked for the start closes now.
-  const runner = getGithubCx(cx);
-  /** @type {Start} */
-  const start = { runner, step: params.isReview ? "starting" : "fetching", agent: null };
-  starts.set(pr.url, start);
+  const now = Date.now();
+  starts.set(pr.url, { request, isTaken: false, at: now, beatAt: now, step: isReview ? "starting" : "fetching", agent: null });
   bumpGithub();
-  runner.spawn(async (/** @type {any} */ cx) => {
-    try {
-      await startLive({ ...params, name, start, cx });
-    } catch (error) {
-      showToast({ text: `Could not run /${skill} on #${pr.number}: ${toMessage(error)}` });
-    } finally {
-      if (starts.get(pr.url) === start) starts.delete(pr.url);
-      bumpGithub();
+  askGithubWork();
+};
+
+/** @param {{ request: PrStart, reason: string }} params */
+const sayFailed = ({ request: { pr, skill }, reason }) => showToast({ text: `Could not run /${skill} on #${pr.number}: ${reason}` });
+
+/** @param {string} url @param {Start} start */
+const endStart = (url, start) => {
+  if (starts.get(url) !== start) return;
+  starts.delete(url);
+  bumpGithub();
+};
+
+/** @param {{ url: string, start: Start, cx: any }} params */
+const beat = async ({ url, start, cx }) => {
+  while (starts.get(url) === start) {
+    start.beatAt = Date.now();
+    if (start.beatAt - start.at > START_MS) {
+      endStart(url, start);
+      if (!start.agent) sayFailed({ request: start.request, reason: "it took too long. Start it again" });
+      return;
     }
-  });
+    await cx.sleep(BEAT_MS);
+  }
+};
+
+// The tab row's: runs each start asked for as its own task. A failure shows as a toast.
+/** @param {{ cx: any }} params */
+export const runQueuedPrStarts = ({ cx }) => {
+  for (const [url, start] of [...starts]) {
+    if (start.isTaken || !getStart(url)) continue;
+    start.isTaken = true;
+    cx.spawn((/** @type {any} */ cx) => beat({ url, start, cx }));
+    cx.spawn(async (/** @type {any} */ cx) => {
+      try {
+        await startLive({ ...start.request, start, cx });
+      } catch (error) {
+        if (starts.get(url) === start) sayFailed({ request: start.request, reason: toMessage(error) });
+      } finally {
+        endStart(url, start);
+      }
+    });
+  }
+};
+
+// Starts that ended with the view that ran them, or that nobody took: their rows can start again.
+export const dropLostStarts = () => {
+  for (const [url, start] of [...starts]) {
+    if (getStart(url)) continue;
+    endStart(url, start);
+    if (!start.agent) sayFailed({ request: start.request, reason: "it was cut off. Start it again" });
+  }
 };

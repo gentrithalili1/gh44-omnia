@@ -27,6 +27,7 @@ export const COMMANDS = {
   demo: { owner: "tabrow", area: "tabrow", about: "Demo world on, off or toggled (demo, demo:on, demo:off)" },
   scene: { owner: "tabrow", area: "tabrow", about: "Set up a render-check scene (scene:<name>)" },
   stage: { owner: "tabrow", area: "tabrow", about: "Put an agent on the stage and open its team's tab (stage:<address>)" },
+  githubWork: { owner: "tabrow", area: "tabrow", about: "Run the starts and loads a click in the GitHub panel or a dialog asked for (io/github.js)" },
   startWork: { owner: "tabrow", area: "newWork", about: "Run the starts the New work dialog queued (omnia.desk.nwStart)" },
   shell: { owner: "tabrow", area: "tabrow", about: "Open a plain terminal as a shell tab, the terminal menu's Open (shell:<address>)" },
   rowAct: { owner: "tabrow", area: "menu", about: "Run the row actions the menus queued (omnia.desk.rowActs)" },

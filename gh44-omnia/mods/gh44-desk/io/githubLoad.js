@@ -4,7 +4,7 @@
 // what is missing or old, while the GitHub switch is on: the PRs that may need you, the shown list, and
 // then, one after another, the lists of every other open repo, so a first switch shows its list at
 // once. The last lists are also on disk (model/githubStored.js), for a restart. Nothing runs in demo mode or under `herdr-app check`. Thin.
-import { exec, spaces, panes, terminals, checking, appHome, readTextFile, writeTextFile } from "herdr";
+import { exec, run, spaces, panes, terminals, checking, appHome, readTextFile, writeTextFile } from "herdr";
 import { loadRepoName, toPullRequestPage } from "../lib/omnia/github.js";
 import { toMessage } from "../lib/omnia/guards.js";
 import { where } from "../lib/spaces/spaceGit.js";
@@ -43,6 +43,8 @@ const TYPING_MS = 700;
 const NO_REPO_RETRY_MS = 60_000;
 const SKILLS_REFRESH_MS = 300_000;
 const GH_TIMEOUT_MS = 60_000;
+// A load cut off with its view counts as running no longer than this.
+const LOAD_LOST_MS = 180_000;
 const SKILLS_TIMEOUT_MS = 10_000;
 // Lists of a search or of filters no longer on that are kept.
 const CACHE_LIMIT = 30;
@@ -55,29 +57,45 @@ const STORED_DIR = "data/gh44-desk/github";
 
 /**
  * What was loaded, by whom and what runs, for every build of Desk (io/buildShared.js).
- * inflight: what loads now; askedFor: of those, the ones a refresh the person asked for waits on.
+ * inflight: what loads now, since when (isLoadingKey); askedFor: of those, the ones a refresh the person asked for waits on.
  * optionLists: the filters' lists, by getOptionsKey, and the skills, by getSkillsKey. items null: never read; failures: failed reads since the last good one.
  * savedKeys: the key of each repo's list with its saved filters and no typed text, the one its file keeps.
  * storedRead: repos whose file was read; storedTexts: what each file holds; unsaved: the ones with something newer to write.
+ * refreshAsked, skillsAsked: asked for by a click, until the tab row does it (runGithubLoads).
  * isStoring: off with the GitHub switch, and then the files go. beatAt: the owner's last tick.
- * @typedef {{ cache: Map<string, GithubEntry>, inflight: Set<string>, askedFor: Set<string>, places: Record<string, import("../model/githubRepos.js").RepoPlace & { at: number }>,
+ * @typedef {{ cache: Map<string, GithubEntry>, inflight: Map<string, number>, askedFor: Set<string>, places: Record<string, import("../model/githubRepos.js").RepoPlace & { at: number }>,
  *   optionLists: Map<string, { items: any[] | null, at: number, failures: number }>, savedKeys: Map<string, string>, storedRead: Set<string>, storedTexts: Map<string, string | null>, unsaved: Set<string>,
  *   login: string | null, lastList: { repo: string, entry: GithubEntry } | null, typedAt: number, isStoredDirReady: boolean, isStoring: boolean, isStoredCleared: boolean, cleanedAt: number,
- *   isSkillsFileRead: boolean, isSkillsUnsaved: boolean, skillsText: string | null, owner: any, look: ((cx: any) => void) | null, beatAt: number }} GithubMemory
+ *   isSkillsFileRead: boolean, isSkillsUnsaved: boolean, skillsText: string | null, owner: any, look: ((cx: any) => void) | null, beatAt: number,
+ *   refreshAsked: string | null, skillsAsked: { repo: GithubRepo | null } | null }} GithubMemory
  */
-// Another number once GithubPr or GithubEntry changes its shape: the new build then loads its own.
-const mem = keepShared("githubLoad1", () => /** @type {GithubMemory} */ ({
-  cache: new Map(), inflight: new Set(), askedFor: new Set(), places: {}, optionLists: new Map(), savedKeys: new Map(), storedRead: new Set(), storedTexts: new Map(), unsaved: new Set(),
+// Another number once GithubPr, GithubEntry or a field changes its shape: the new build then loads its own.
+const mem = keepShared("githubLoad2", () => /** @type {GithubMemory} */ ({
+  cache: new Map(), inflight: new Map(), askedFor: new Set(), places: {}, optionLists: new Map(), savedKeys: new Map(), storedRead: new Set(), storedTexts: new Map(), unsaved: new Set(),
   login: null, lastList: null, typedAt: 0, isStoredDirReady: false, isStoring: false, isStoredCleared: false, cleanedAt: 0,
-  isSkillsFileRead: false, isSkillsUnsaved: false, skillsText: null, owner: null, look: null, beatAt: 0,
+  isSkillsFileRead: false, isSkillsUnsaved: false, skillsText: null, owner: null, look: null, beatAt: 0, refreshAsked: null, skillsAsked: null,
 }));
 const { cache, inflight, askedFor, places, optionLists, savedKeys, storedRead, storedTexts, unsaved } = mem;
 
 export const bumpGithub = () => writeStore({ name: "githubRev", value: Number(readStore("githubRev") ?? 0) + 1 });
 
-// The mem.owner's context, so work a closing dialog starts outlives it; the caller's own before the mem.owner runs.
-/** @param {any} cx */
-export const getGithubCx = (cx) => mem.owner ?? cx;
+// Herdr ends a task with the view whose call started it, whatever cx it was started on. So a click starts
+// nothing itself: it says what it wants in shared memory, and this command has the tab row do it.
+export const askGithubWork = () => { run("gh44-desk.githubWork"); };
+
+/** @param {string} key */
+const isLoadingKey = (key) => Date.now() - (inflight.get(key) ?? 0) < LOAD_LOST_MS;
+// Marks a load as running; gives what ends it, which leaves a later load of the same alone.
+/** @param {string} key */
+const beginLoad = (key) => {
+  const at = Date.now();
+  inflight.set(key, at);
+  return () => {
+    if (inflight.get(key) !== at) return;
+    inflight.delete(key);
+    askedFor.delete(key);
+  };
+};
 
 /** @param {string} repo */
 const getNeedsKey = (repo) => `needs|${repo}`;
@@ -192,7 +210,7 @@ const getWanted = ({ repo, filters, text }) => {
 /** @param {{ repo: string } & GithubSearch} params @returns {{ entry: GithubEntry | null, isTextInQuery: boolean, isLoading: boolean }} */
 export const getListEntry = (params) => {
   const { key, isTextInQuery } = getWanted(params);
-  return { entry: cache.get(key) ?? null, isTextInQuery, isLoading: inflight.has(key) || inflight.has(getNeedsKey(params.repo)) };
+  return { entry: cache.get(key) ?? null, isTextInQuery, isLoading: isLoadingKey(key) || isLoadingKey(getNeedsKey(params.repo)) };
 };
 
 // A PR from the newest list of its repo that has it, whatever its search: one on screen a moment ago stays known.
@@ -212,7 +230,7 @@ export const getLastPrs = (repo) => (mem.lastList?.repo === repo ? mem.lastList.
 
 // Whether a refresh the person asked for still runs in the repo; one Desk starts by itself never counts.
 /** @param {string} repo */
-export const isUserRefreshing = (repo) => [...askedFor].some((key) => key === getNeedsKey(repo) || key.startsWith(getListKey(repo, "")));
+export const isUserRefreshing = (repo) => mem.refreshAsked === repo || [...askedFor].some((key) => isLoadingKey(key) && (key === getNeedsKey(repo) || key.startsWith(getListKey(repo, ""))));
 
 // ── Loading ──
 
@@ -275,8 +293,8 @@ const isFresh = ({ entry, maxAge }) => {
 // Loads a query unless it is fresh or already loading; true: it started. A failed refresh keeps the last PRs.
 /** @param {{ cx: any, repo: string, key: string, query: string, hasComments: boolean, maxAge: number }} params */
 const ensurePrs = ({ cx, repo, key, query, hasComments, maxAge }) => {
-  if (inflight.has(key) || isFresh({ entry: cache.get(key), maxAge })) return false;
-  inflight.add(key);
+  if (isLoadingKey(key) || isFresh({ entry: cache.get(key), maxAge })) return false;
+  const end = beginLoad(key);
   bumpGithub();
   cx.spawn(async () => {
     try {
@@ -287,11 +305,10 @@ const ensurePrs = ({ cx, repo, key, query, hasComments, maxAge }) => {
         : { prs: old?.prs ?? null, total: old?.total ?? 0, hasMore: old?.hasMore ?? false, error: result.error, failures: (old?.failures ?? 0) + 1, at: Date.now(), cost: old?.cost ?? 0 });
       if (result.status === "success" && (hasComments || key === savedKeys.get(repo))) save({ cx, repo });
     } finally {
-      inflight.delete(key);
-      askedFor.delete(key);
+      end();
       bumpGithub();
       // The next one without waiting for the tick; a failed one waits its time.
-      lookNow();
+      look(cx);
     }
   });
   return true;
@@ -300,15 +317,15 @@ const ensurePrs = ({ cx, repo, key, query, hasComments, maxAge }) => {
 // Runs a one-off piece of work once at a time; its result is drawn when it lands. isQuiet: nothing to draw.
 /** @param {{ cx: any, key: string, load: () => Promise<void>, isQuiet?: boolean }} params */
 const ensureOnce = ({ cx, key, load, isQuiet = false }) => {
-  if (inflight.has(key)) return;
-  inflight.add(key);
+  if (isLoadingKey(key)) return;
+  const end = beginLoad(key);
   cx.spawn(async () => {
     try {
       await load();
     } catch (error) {
       console.log(`gh44-desk: github ${key} failed: ${error}`);
     } finally {
-      inflight.delete(key);
+      end();
       if (!isQuiet) bumpGithub();
     }
   });
@@ -346,7 +363,7 @@ const ensureStored = ({ cx, repo }) => {
         }
       } finally {
         storedRead.add(repo);
-        lookNow();
+        look(cx);
       }
     },
   });
@@ -420,7 +437,7 @@ const ensureStoredCleaned = ({ cx, isOn }) => {
     ensureOnce({ cx, key: "clean", isQuiet: true, load: () => removeStored({ isAll: false }) });
     return;
   }
-  if (mem.isStoredCleared || [...inflight].some((key) => key === "clean" || key.startsWith("save|"))) return;
+  if (mem.isStoredCleared || [...inflight.keys()].some((key) => isLoadingKey(key) && (key === "clean" || key.startsWith("save|")))) return;
   mem.isStoredCleared = true;
   ensureOnce({ cx, key: "clean", isQuiet: true, load: () => removeStored({ isAll: true }) });
 };
@@ -447,7 +464,7 @@ const ensurePlaces = ({ cx, active }) => {
           place = { repo: common ? known ?? (await loadRepoName({ folder, machine: machine ?? undefined }) || null) : null, common, isLinked: git.isLinked };
         } finally {
           places[key] = { ...place, at: Date.now() };
-          lookNow();
+          look(cx);
         }
       },
     });
@@ -469,7 +486,7 @@ const ensureStoredSkills = (cx) => {
         }
       } finally {
         mem.isSkillsFileRead = true;
-        lookNow();
+        look(cx);
       }
     },
   });
@@ -600,35 +617,54 @@ export const forgetFresh = ({ repo }) => {
   forgetSkills();
   // Words just typed are asked about now too.
   mem.typedAt = 0;
-  lookNow();
-  for (const key of inflight) if (key === getNeedsKey(repo) || key.startsWith(getListKey(repo, ""))) askedFor.add(key);
+  mem.refreshAsked = repo;
   bumpGithub();
+  lookNow();
 };
 
 export const markTyped = () => { mem.typedAt = Date.now(); };
 
-export const lookNow = () => {
-  if (!mem.owner || !mem.look || isDemo()) return;
+// For a click: the tab row looks now instead of at its next tick.
+export const lookNow = () => { if (!isDemo()) askGithubWork(); };
+// The look itself, in a task or command of the view that keeps the loads.
+/** @param {any} cx */
+const look = (cx) => {
+  if (!mem.look || isDemo()) return;
   try {
-    mem.look(mem.owner);
+    mem.look(cx);
   } catch (error) {
-    // Its build is gone; the next one's mem.owner looks as it starts.
+    // Its build is gone; the next owner looks as it starts.
     console.log(`gh44-desk: github look skipped: ${error}`);
   }
+};
+// A look, and what clicks asked for.
+/** @param {{ cx: any }} params the tab row's */
+export const runGithubLoads = ({ cx }) => {
+  if (isDemo()) return;
+  const { refreshAsked: repo, skillsAsked } = mem;
+  mem.skillsAsked = null;
+  if (skillsAsked) ensureSkills({ cx, repo: skillsAsked.repo });
+  look(cx);
+  mem.refreshAsked = null;
+  if (repo) for (const key of inflight.keys()) if (key === getNeedsKey(repo) || key.startsWith(getListKey(repo, ""))) askedFor.add(key);
 };
 // Whether some copy keeps the lists loading.
 export const isGithubLooked = () => Date.now() - mem.beatAt < BEAT_LOST_MS;
 
 // The skills for Settings, whose dialog may open with the panel closed.
 /** @param {{ repo: GithubRepo | null }} params */
-export const requestSkills = ({ repo }) => { if (mem.owner && !isDemo()) ensureSkills({ cx: mem.owner, repo }); };
+export const requestSkills = ({ repo }) => {
+  if (isDemo()) return;
+  mem.skillsAsked = { repo };
+  askGithubWork();
+};
 
-// ── The mem.owner ──
+// ── The owner ──
 
 // The lists nobody looks at yet, one load at a time and after what is on screen.
 /** @param {{ cx: any, repos: { repo: string, filters: import("../model/githubFilters.js").GithubFilters }[] }} params */
 const loadAhead = ({ cx, repos }) => {
-  if ([...inflight].some((key) => key.startsWith("needs|") || key.startsWith("list|"))) return;
+  if ([...inflight.keys()].some((key) => isLoadingKey(key) && (key.startsWith("needs|") || key.startsWith("list|")))) return;
   const jobs = repos.map(({ repo, filters }) => ({ repo, ...getWanted({ repo, filters, text: "" }) }));
   const maxAge = getOthersMaxAge(jobs.reduce((sum, { repo, key }) => sum + (getNeedsEntry(repo)?.cost ?? 0) + (cache.get(key)?.cost ?? 0), 0));
   for (const { repo, key, query } of jobs) {
@@ -680,7 +716,7 @@ export const startGithubLoads = ({ cx, readWanted, onLook }) => {
     ensureAvatars({ cx, repo: name, entry });
     loadAhead({ cx, repos: others });
   };
-  // The last mem.owner's loads ended with its copy, and may not have said so.
+  // The last owner's loads ended with its copy, and may not have said so.
   inflight.clear();
   askedFor.clear();
   mem.owner = cx;
@@ -689,7 +725,7 @@ export const startGithubLoads = ({ cx, readWanted, onLook }) => {
     while (mem.owner === cx) {
       mem.beatAt = Date.now();
       try {
-        if (!isDemo()) mem.look?.(inner);
+        runGithubLoads({ cx: inner });
         onLook();
       } catch (error) {
         console.log(`gh44-desk: github look skipped: ${error}`);

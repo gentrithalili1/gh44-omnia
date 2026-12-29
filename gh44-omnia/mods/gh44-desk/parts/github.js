@@ -9,8 +9,9 @@ import { checking, settings } from "herdr";
 import { hasQueryValue } from "../model/githubQueryText.js";
 import { SEARCH_STOP, getChipField, getFocusOrder, getStopAt, getStopName, stepFocus } from "../model/githubFocus.js";
 import { getShownChips } from "../model/githubMenus.js";
+import { getSectionStep } from "../model/githubSectionDrag.js";
 import { followPlace, getGithubStops, getPlace, stepGithubStop } from "../model/githubPanel.js";
-import { openGithubUrl, readGithub, refreshGithub, runGithubAction, setGithubText, toggleGithubGroup } from "../io/github.js";
+import { moveGithubSection, openGithubUrl, readGithub, refreshGithub, runGithubAction, setGithubText, toggleGithubGroup } from "../io/github.js";
 import { openGithubDetails } from "../io/githubDetailsDialog.js";
 import { hoverLayer, iconButton, isHovered, islandHead, ringLayer, trackHover } from "../ui/kit.js";
 import { icon } from "../ui/icons.js";
@@ -22,6 +23,8 @@ import { makeSearchBox } from "./githubSearchText.js";
 import { asStop, focusStop, getFocusedStop, hasRing, makeFocusHandles } from "./githubFocus.js";
 import { askPictures, focusMenuList, keepMenuFocus, closeGithubMenu, handleMenuSearch, isGithubMenuOpen, makeGithubMenu, stepMenuFoot, toggleGithubMenu, withGithubMenu } from "./githubMenus.js";
 import { countGithubNotes, githubList } from "./githubRows.js";
+import { cancelSectionDrag, emptySectionDrag } from "./githubSectionDrag.js";
+import { pulseSkeleton } from "./githubSkeleton.js";
 import { readGithubScene } from "./githubScenes.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
@@ -30,11 +33,12 @@ import { readGithubScene } from "./githubScenes.js";
 // handle: the panel's keyboard after a click in it; handles: its Tab stops' (model/githubFocus.js), order: those
 // on screen, tabAt: the place in it that has the keyboard; at: the stop it is on (model/githubPanel.js); isKeyboard: a key moved
 // it last, so its ring shows. place: where the PR of at stood (followPlace). openedId: the PR whose details this panel opened. chipsDrawn: the chips as last drawn. usedSet: the saved set the list came
-// from, still known once a filter changed. hoverRow, hoverAct: the row and the button under the pointer, by row id.
+// from, still known once a filter changed. isPulsing: the skeleton's next beat is on its way. hoverRow, hoverAct: the row and the button under the pointer, by row id.
 /**
  * @typedef {{ usedSet: { repo: string, id: string } | null, focusAskAt: number, handle: any, handles: Record<string, any>, order: string[], tabAt: number, menuHandle: any, search: any, menuSearch: any, name: any, scroll: any, menuScroll: any, chipScroll: any, chipsDrawn: string, searchBox: import("./githubSearchText.js").SearchBox, isSearchFocused: boolean,
  *   isKeyboard: boolean, at: string | null, place: import("../model/githubPanel.js").GithubPlace | null, openedId: string | null, hasAskedPictures: boolean, hoverRow: string | null, hoverAct: string | null, width: number, menu: import("./githubMenus.js").GithubMenu | null,
- *   closedMenu: string | null, closedAt: number, isSyncing: boolean, syncedText: string, isFollowing: boolean, scene: number }} GithubState
+ *   closedMenu: string | null, closedAt: number, isSyncing: boolean, syncedText: string, isFollowing: boolean, scene: number,
+ *   sectionDrag: import("./githubSectionDrag.js").SectionDrag, isSkeletonDim: boolean, isPulsing: boolean }} GithubState
  */
 
 const CONTEXT = "DeskGithub";
@@ -61,7 +65,7 @@ export const init = ({ view, cx }) => {
   const gh = {
     handle: cx.focus_handle(), handles: makeFocusHandles(cx), order: [], tabAt: 0, menuHandle: cx.focus_handle(), search: InputState.new({ value: readGithub().text }), menuSearch: InputState.new({ value: "" }), name: InputState.new({ value: "" }),
     scroll: ScrollHandle.new(), menuScroll: ScrollHandle.new(), chipScroll: ScrollHandle.new(), chipsDrawn: "", searchBox: makeSearchBox(), isSearchFocused: false, isKeyboard: false, at: null, place: null, openedId: null, hasAskedPictures: false, hoverRow: null, hoverAct: null, width: 0,
-    usedSet: null, focusAskAt: 0, menu: null, closedMenu: null, closedAt: 0, isSyncing: false, syncedText: readGithub().text, isFollowing: false, scene: 0,
+    usedSet: null, focusAskAt: 0, menu: null, closedMenu: null, closedAt: 0, isSyncing: false, syncedText: readGithub().text, isFollowing: false, scene: 0, sectionDrag: emptySectionDrag(), isSkeletonDim: false, isPulsing: false,
   };
   view.github = gh;
   cx.bind_keys(KEYS);
@@ -231,6 +235,10 @@ const clearSearch = (gh) => {
 /** @param {{ gh: GithubState | null, cx: any }} params */
 const handleEscape = ({ gh, cx }) => {
   if (!gh) return;
+  if (cancelSectionDrag(gh)) {
+    cx.notify();
+    return;
+  }
   if (gh.search.value() !== "") clearSearch(gh);
   else gh.handle.focus();
   cx.notify();
@@ -256,9 +264,28 @@ const handleStop = ({ gh, stop, isDetails, cx }) => {
   else runGithubAction({ id: stop.row.id, cx });
 };
 
+// ⌥↑ ⌥↓ on a section's head: it moves one place, and keeps the keyboard.
+/** @param {{ gh: GithubState, e: any }} params @returns {boolean} the key was the head's */
+const handleMoveKey = ({ gh, e }) => {
+  const m = e.modifiers;
+  const step = e.key === "up" ? -1 : e.key === "down" ? 1 : null;
+  if (step === null || !m?.alt || m.control || m.platform || m.shift || gh.menu) return false;
+  const { groups } = readView();
+  const stops = getGithubStops(groups);
+  const stop = getStopAt({ stops, name: getFocusedStop(gh), at: gh.at });
+  if (stop?.kind !== "group") return false;
+  const move = getSectionStep({ stops, id: stop.group.id, step });
+  if (move) {
+    moveGithubSection({ id: stop.group.id, ...move });
+    goTo({ gh, stop: getGithubStops(readView().groups).find((s) => s.key === stop.key) ?? stop });
+  }
+  return true;
+};
+
 // The old Omnia's list keys. True: the key was the panel's.
 /** @param {{ gh: GithubState, e: any, cx: any }} params */
 const handleKey = ({ gh, e, cx }) => {
+  if (handleMoveKey({ gh, e })) return true;
   // Only with the keyboard on the panel or a stop of it: a text field or a menu in it has its own keys, and
   // isSearchFocused comes from events a window in the background never gets. A chord is the window's.
   if ((!gh.handle.is_focused() && getFocusedStop(gh) === null) || gh.menu || e.modifiers?.control || e.modifiers?.platform || e.modifiers?.alt) return false;
@@ -321,7 +348,7 @@ const repoButton = ({ id, ui, isOn }) => {
     .when(isOn, (/** @type {any} */ b) => b.bg(c.hover));
 };
 
-// Refresh, an icon button whose icon turns while gh answers.
+// Refresh, an icon button whose icon turns while gh answers a refresh the user asked for.
 /** @param {{ gh: GithubState | null, ui: Ui, isBusy: boolean }} params */
 const refreshButton = ({ gh, ui, isBusy }) => {
   const { tokens, c, motion } = ui;
@@ -348,7 +375,7 @@ const head = ({ gh, ui, view, name }) => {
     div().flex_1().min_w(0).flex().when(view.repos.length > 0, (/** @type {any} */ el) => el.ml(-ui.tokens.space.s4)).child(repoPicker({ gh, ui, view, name })),
     div().flex_none().flex().flex_row().items_center().gap(ui.tokens.space.s1).children([
       ...(repo ? [
-        refreshButton({ gh, ui, isBusy: view.status === "loading" || view.isRefreshing }),
+        refreshButton({ gh, ui, isBusy: view.isUserRefresh }),
         asStop(iconButton({
           id: "gh-open", ui, iconName: "external", size: "sm", tooltip: OPEN_LABEL, ariaLabel: OPEN_LABEL, isFocused: hasRing({ gh, name: "open" }), onClick: (cx) => openGithubUrl({ url: repo.pullsUrl, cx }),
         }), { gh, name: "open", onPress: (cx) => openGithubUrl({ url: repo.pullsUrl, cx }) }),
@@ -379,6 +406,7 @@ export const render = ({ view: copy, ui, tab }) => {
         copy.asyncCx.timer.after(0, () => holder.focus());
       }
       gh.hoverRow = scene.hovered === undefined ? null : view.groups.flatMap((g) => g.rows)[scene.hovered]?.id ?? null;
+      gh.sectionDrag = { ...emptySectionDrag(), ...scene.dragged, isScene: scene.dragged !== undefined };
       gh.isKeyboard = gh.at !== null;
       if (!gh.menu && (gh.isKeyboard || scene.hasKeyboard)) copy.asyncCx.timer.after(0, () => gh.handle.focus());
     }
@@ -386,6 +414,7 @@ export const render = ({ view: copy, ui, tab }) => {
     syncText({ view: copy, gh, text: view.text });
     followSearch({ view: copy, gh });
     takeFocusBack({ view: copy, gh });
+    pulseSkeleton({ view: copy, gh, ui, isLoading: view.status === "loading" });
     // The line's edges fade by its layout, known only once these chips are drawn.
     const chipsDrawn = view.chips.map((c) => `${c.title}${c.text}`).join("|");
     if (chipsDrawn !== gh.chipsDrawn) {

@@ -3,7 +3,7 @@
 #
 # Claude Code's Stop and Notification hook for a sub agent (omnia-child passes it with
 # --settings): when the sub agent's turn ends or it waits on a permission prompt, it types a
-# one-line alert into its lead agent with hc send, so the lead hears of it without polling:
+# one-line alert into its lead agent with omnia-send, so the lead hears of it without polling:
 #   [omnia] child <name> (t7) done: <last line of its reply>
 # The word "child" stays in that line: Omnia parses it. It also labels the sub agent
 # omnia.report=<state>, which Omnia Desk reads.
@@ -50,10 +50,11 @@ alert="[omnia] child ${name:-$self} ($self) $state${result:+: $result}"
 # whose turn ended blocked shows red without parsing the lead's transcript. Quick, and never fatal.
 hc label "$self" "omnia.report=$state" > /dev/null 2>&1 || true
 
-# hc send waits for the lead's unsent draft (up to a minute): never hold up the child's turn.
+# omnia-send may wait (for the lead's unsent draft when it types): never hold up the child's turn.
+send="$(dirname "$(readlink -f "$0")")/omnia-send"
 if [ -n "${OMNIA_ALERT_SYNC:-}" ]; then
-  hc send "$parent" "$alert" > /dev/null 2>&1
+  "$send" "$parent" "$alert" > /dev/null 2>&1
 else
-  nohup hc send "$parent" "$alert" > /dev/null 2>&1 &
+  nohup "$send" "$parent" "$alert" > /dev/null 2>&1 &
 fi
 exit 0

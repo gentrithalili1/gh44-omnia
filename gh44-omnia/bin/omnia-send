@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# omnia-send <address> <text>
+#
+# Sends a message to an agent without touching its prompt box: it goes to the agent's mailbox
+# (hub/agent-mail/<address>), where the gh44-agent-mail Claude Code mod hands it to Claude. An
+# unsent draft stays as it is, and the message does not wait for it. Where the mod does not run,
+# it types with hc send, which waits for the draft (draft_wait in ~/.config/herdr-core/config.toml).
+set -euo pipefail
+export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+
+case "${1:-}" in -h | --help) sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p;}' "$0"; exit 0 ;; esac
+[ $# -eq 2 ] || { echo "omnia-send: needs an address and a text" >&2; exit 1; }
+to=$1 text=$2
+# The mod writes its alive file every second.
+ALIVE_SECONDS=10
+TAKE_SECONDS=${OMNIA_SEND_TAKE_SECONDS:-10}
+
+box="${HERDR_APP_HOME:-$HOME/.config/herdr-app}/hub/agent-mail/$to"
+is_alive() {
+  local at
+  [[ $to =~ ^[A-Za-z0-9_-]+$ ]] || return 1
+  at=$(cat "$box/alive" 2> /dev/null) || return 1
+  [[ $at =~ ^[0-9]+$ ]] && [ $(($(date +%s) - at / 1000)) -le "$ALIVE_SECONDS" ]
+}
+
+if is_alive; then
+  umask 077
+  message=$text
+  # The same tag hc send adds: who sent it.
+  if [ -n "${HC_TERMINAL_ID:-}" ]; then
+    name=$(hc get "$HC_TERMINAL_ID" --json 2> /dev/null | jq -r '.name // ""' 2> /dev/null || true)
+    message="<hc from=\"$HC_TERMINAL_ID${name:+ ${name//\"/}}\">$text</hc>"
+  fi
+  file="$box/$(date +%s)-$$.msg"
+  printf '%s' "$message" > "$file.new"
+  mv "$file.new" "$file"
+  for _ in $(seq $((TAKE_SECONDS * 5))); do
+    [ -e "$file" ] || exit 0
+    sleep 0.2
+  done
+  # Not taken: the mod stopped. Take it back; when that fails, the mod just took it.
+  mv "$file" "$file.back" 2> /dev/null || exit 0
+  rm -f "$file.back"
+fi
+exec hc send "$to" "$text"

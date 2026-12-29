@@ -86,6 +86,9 @@ test("a row's second line: who and #number, then age, size and labels; an agent 
   assert.deepEqual([texts(seen.head), texts(seen.tail), seen.person.name], [["mara-k", "working 5m"], ["#7"], "mara-k"]);
   assert.equal(seen.text, "fixer · working 5m");
   assert.equal(line(onIt, { kind: "commented" }).text, "ines-m commented · 10m");
+
+  const starting = line({ step: "Making a worktree…", action: { kind: "starting" } }, { kind: "commented" });
+  assert.deepEqual([texts(starting.head), texts(starting.tail), starting.person.name, starting.isNew], [["mara-k", "Making a worktree…"], ["#7"], "mara-k", false], "a start's step comes before news");
 });
 
 test("labels stand in rows that fit; one too wide for any gets its own", () => {

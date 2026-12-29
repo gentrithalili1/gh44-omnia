@@ -31,6 +31,8 @@ const LABELS = { delayMs: 150, width: 280, edge: 24 };
 // Built for the row under the pointer only: the pointer is on the row before it is on the button.
 // The shell's own tooltip cannot be placed and covers the button: this one hangs under it.
 const TIP_DELAY_MS = 500;
+// The row's second line says which step it is at.
+const STARTING_LABEL = "Starting…";
 const MORE_LABEL = "More actions";
 const MORE_TIP = `${MORE_LABEL}  m`;
 const SEPARATOR = "·";
@@ -159,7 +161,7 @@ const actionButton = ({ gh, ui, view, row, isRowLit }) => {
     run.el.min_w(0).px(kind === "run" ? tokens.space.s3 : tokens.space.s4).gap(tokens.space.s3).children([
       ...(kind === "run" ? [actionIcon] : []),
       // A skill's name gives way; the others are short.
-      kind === "run" ? div().min_w(0).truncate().child(label) : div().flex_none().child(label),
+      kind === "run" ? div().min_w(0).truncate().child(label) : div().flex_none().child(isStarting ? STARTING_LABEL : label),
       ...(kind === "open" ? [actionIcon] : []),
     ]);
   }

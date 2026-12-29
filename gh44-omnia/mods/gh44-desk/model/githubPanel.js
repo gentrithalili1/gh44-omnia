@@ -73,7 +73,7 @@ const NAME_WHOLE = 14;
 
 // A row's second line, after the picture of the person it names. head always shows; tail drops from its
 // end when there is no room. Who opened the PR and its number, then its age, with its size and labels
-// after it (hasFacts). An agent on it takes their place, and so does news, with its own time; on a PR
+// after it (hasFacts). A start under way says its step there; an agent on it takes their place, and so does news, with its own time; on a PR
 // an agent has, news only until it is seen. text: why the PR is where it is, for the icon's tip and VoiceOver.
 /** @param {{ row: GithubRow, now: number }} params @returns {RowLine} */
 export const getRowLine = ({ row, now }) => {
@@ -81,6 +81,9 @@ export const getRowLine = ({ row, now }) => {
   const number = { text: `#${row.number}`, tone: null };
   const author = { name: row.author, avatar: row.avatar };
   const name = { text: row.author, tone: null, canGive: true };
+  if (row.step) {
+    return { person: author, head: [name, { text: row.step, tone: "working", state: "working", canGive: true }], tail: [number], hasFacts: false, text: row.step, isNew: false };
+  }
   const isAgent = action.kind === "agent" && agent !== null;
   if (isAgent && !news?.isNew) {
     return { person: author, head: [name, { ...getAgentStatus({ agent, now }), state: agent.state }], tail: [number], hasFacts: false, text: toLineText(reason), isNew: false };

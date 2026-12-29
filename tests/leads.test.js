@@ -60,7 +60,7 @@ test("the lead brief names sub agents '<n> · <name>' and links each one to its 
 test("the lead brief says to always watch its sub agents and report on each alert", () => {
   const brief = readFileSync(new URL("../gh44-omnia/mods/gh44-agents/lead-brief.md", import.meta.url), "utf8");
   assert.match(brief, /Always watch, never wait to be asked/);
-  assert.match(brief, /`hc wait --children any` in the background/);
+  assert.match(brief, /`hc wait --children any --timeout 3600` in the background/);
   assert.match(brief, /\[omnia\] child <name> \(<address>\) done\|blocked\|needs-permission/);
 });
 

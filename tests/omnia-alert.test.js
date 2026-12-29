@@ -89,3 +89,30 @@ test("without a parent or a state it sets no label", () => {
   assert.deepEqual(runAlert({ input: { hook_event_name: "Stop", last_assistant_message: "Done." }, me: { address: "t7", name: "top", parent: null } }).labels, []);
   assert.deepEqual(runAlert({ input: { hook_event_name: "Notification", notification_type: "idle_prompt", message: "waiting" } }).labels, []);
 });
+
+const reported = ({ at = Math.floor(Date.now() / 1000), text }) =>
+  ({ address: "t7", name: "fix-login", parent: "t1", labels: { "omnia.result": `${at} ${text}` } });
+
+test("a report from omnia-report is sent whole in place of the reply's last line, and used once", () => {
+  const long = `Fixed the redirect. ${"x".repeat(500)}`;
+  const r = runAlert({ input: { hook_event_name: "Stop", last_assistant_message: "Anything else?" }, me: reported({ text: `done ${long}` }) });
+  assert.deepEqual(r.sent, [`t1\t[omnia] child fix-login (t7) done: ${long}`]);
+  assert.deepEqual(r.labels, ["t7\tomnia.result=", "t7\tomnia.report=done"]);
+});
+
+test("a blocked report is blocked, also when the reply does not end in a question", () => {
+  const r = runAlert({ input: { hook_event_name: "Stop", last_assistant_message: "I stopped here." }, me: reported({ text: "blocked No access to the repo." }) });
+  assert.deepEqual(r.sent, ["t1\t[omnia] child fix-login (t7) blocked: No access to the repo."]);
+});
+
+test("an old report, from a turn that was interrupted, is dropped", () => {
+  const r = runAlert({ input: { hook_event_name: "Stop", last_assistant_message: "Renamed it." }, me: reported({ at: 1000, text: "done Old news." }) });
+  assert.deepEqual(r.sent, ["t1\t[omnia] child fix-login (t7) done: Renamed it."]);
+  assert.equal(r.labels[0], "t7\tomnia.result=");
+});
+
+test("a permission prompt leaves the report for the end of the turn", () => {
+  const r = runAlert({ input: { hook_event_name: "Notification", notification_type: "permission_prompt", message: "Bash" }, me: reported({ text: "done Early." }) });
+  assert.deepEqual(r.sent, ["t1\t[omnia] child fix-login (t7) needs-permission: Bash"]);
+  assert.deepEqual(r.labels, ["t7\tomnia.report=needs-permission"]);
+});

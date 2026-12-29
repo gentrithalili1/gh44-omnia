@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# omnia-child [--worktree <repo> <branch> | --folder <dir>] [--name <name>] [--model <model>] [--effort <level>] [task]
+# omnia-child [--worktree <repo> <branch> [--from <ref>] | --folder <dir>] [--name <name>] [--model <model>] [--effort <level>] [task]
 #
 # Starts a sub agent: a Claude agent under the agent that runs this (its lead agent), as a pane in
 # its tab, in the row of sub agents under it (omnia-row), and nested under it in the Omnia sidebar.
@@ -7,6 +7,9 @@
 # the lead brief (mods/gh44-agents/lead-brief.md) on stderr, or, with --notify-lead, typed into its
 # session.
 #   --worktree <repo> <branch>  work in a worktree of <repo> (a folder, or a path or name in the repos folder)
+#   --from <ref>                with --worktree: start the new branch from <ref> (a branch or commit; HEAD is
+#                               the current folder's), not from the remote default branch. Only what is
+#                               committed there comes along. A branch that exists already is refused
 #   --folder <dir>              work in <dir> (default: the current folder)
 #   --name <name>               its name until Claude names the session (default: the branch)
 #   --model, --effort           Claude's model and effort (a slash command sent later does not run)
@@ -15,7 +18,9 @@
 #                               Omnia Desk finds the agent it started by it
 #   --dry-run                   print where it would start and what it would run, start nothing (a
 #                               --worktree is still made)
-# The sub agent types a one-line alert into this agent when a turn ends (omnia-alert).
+# It gets its own brief (mods/gh44-agents/sub-agent-brief.md: scope, the shared worktree, how to report)
+# in its system prompt, so the task stays its first message and compaction keeps the brief.
+# Its report (omnia-report) is typed into this agent when its turn ends (omnia-alert).
 # Give the task here, so it is the first message. Each sub agent gets a number under its lead (1,
 # 2, 3..., never reused, label omnia.n) and the pane title "<n> · <name>". Prints "Sub agent <n> ·
 # <name> (<address>)" on stderr, then the sub agent's address (t7): follow it with hc read, hc wait
@@ -27,17 +32,16 @@ source "$(dirname "$(readlink -f "$0")")/omnia-lib.sh"
 
 parent=${HC_TERMINAL_ID:-}
 [ -n "$parent" ] || fail "run it from an agent in Herdr (no HC_TERMINAL_ID)"
-folder=$PWD name='' model='' effort='' is_notify=0 is_dry=0 labels=()
+folder=$PWD repo='' branch='' from='' name='' model='' effort='' is_notify=0 is_dry=0 labels=()
 # A label is key=value with a key hc takes (letters, digits, . _ -).
 is_label() { [[ $1 =~ ^[A-Za-z0-9][A-Za-z0-9._-]*=.*$ ]]; }
 while [ $# -gt 0 ]; do
   case $1 in
     --worktree)
       [ $# -ge 3 ] || fail "--worktree takes a repo and a branch"
-      main=$(repo_dir "$2") || fail "no repo $2"
-      folder=$(make_worktree "$main" "$3") || fail "could not make the worktree $3 in $(basename "$main")"
-      [ -n "$name" ] || name=$3
+      repo=$2 branch=$3
       shift 3 ;;
+    --from) need_value "$@"; from=$2; shift 2 ;;
     --folder) need_value "$@"; folder=$2; shift 2 ;;
     --name) need_value "$@"; name=$2; shift 2 ;;
     --model) need_value "$@"; model=$2; shift 2 ;;
@@ -51,13 +55,19 @@ while [ $# -gt 0 ]; do
   esac
 done
 task="$*"
+[ -z "$from" ] || [ -n "$branch" ] || fail "--from needs --worktree"
+if [ -n "$branch" ]; then
+  main=$(repo_dir "$repo") || fail "no repo $repo"
+  folder=$(make_worktree "$main" "$branch" "$from") || fail "could not make the worktree $branch in $(basename "$main")"
+  [ -n "$name" ] || name=$branch
+fi
 [ -d "$folder" ] || fail "no folder $folder"
 
 # hc names: 1-32 of a-z 0-9 - _, unique among live terminals.
 NAME_MAX=32
 if [ -z "$name" ]; then
-  branch=$(git -C "$folder" branch --show-current 2> /dev/null || true)
-  case $branch in main | master | develop | '') ;; *) name=$branch ;; esac
+  current=$(git -C "$folder" branch --show-current 2> /dev/null || true)
+  case $current in main | master | develop | '') ;; *) name=$current ;; esac
 fi
 terminals=$(hc ls --json)
 if [ -n "$name" ]; then
@@ -120,6 +130,14 @@ alert=$(jq -nc --arg c "\"$here/omnia-alert\"" \
   '{hooks: {Stop: [{hooks: [{type: "command", command: $c, timeout: 10}]}],
     Notification: [{matcher: "permission_prompt", hooks: [{type: "command", command: $c, timeout: 10}]}]}}')
 cmd=("${OMNIA_CLAUDE[@]}" --settings "$alert")
+# Its brief names omnia-report by path: a new command is on the PATH only after setup.sh.
+if sub_brief=$(brief_file sub-agent-brief.md); then
+  report=$(printf '%q' "$here/omnia-report")
+  sub_brief=$(cat "$sub_brief")
+  cmd+=(--append-system-prompt "${sub_brief//'{{REPORT}}'/$report}")
+else
+  printf 'No sub-agent-brief.md: the sub agent starts without its brief\n' >&2
+fi
 [ -n "$model" ] && cmd+=(--model "$model")
 [ -n "$effort" ] && cmd+=(--effort "$effort")
 [ -n "$task" ] && cmd+=(-- "$task")
@@ -157,7 +175,7 @@ hc label "$parent" omnia.role=lead > /dev/null 2>&1 || printf 'Could not label %
 # The moment this agent becomes a lead: its brief. With --notify-lead, typed into its session.
 if [ "$is_first" = true ]; then
   brief=$(cat "$OMNIA_APP_HOME/mods/gh44-agents/lead-brief.md" 2> /dev/null \
-    || echo "You are a lead now. Never do the work yourself: every piece goes to a sub agent. Report status as a table.")
+    || echo "You are a lead now. Never do the work yourself: every piece goes to a sub agent. Report status as one line per sub agent.")
   if [ "$is_notify" = 1 ]; then
     hc send "$parent" "$brief
 

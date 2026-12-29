@@ -4,7 +4,8 @@
 # Claude Code's SessionStart hook (setup.sh adds it to ~/.claude/settings.json): in a session that
 # runs in Herdr (HC_TERMINAL_ID is set), labels the terminal with its Claude session (revive.*, what
 # Recently closed reopens with claude --resume), then prints Omnia's rules (../rules/*.md) as the
-# session's additional context. Anywhere else it prints nothing.
+# session's additional context. A lead whose context was compacted or cleared is also told to read its
+# brief again. Anywhere else it prints nothing.
 set -euo pipefail
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 
@@ -12,7 +13,8 @@ case "${1:-}" in -h | --help) sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p;}' "$0"; exi
 [ -n "${HC_TERMINAL_ID:-}" ] || exit 0
 
 # The hook's JSON on stdin carries the session id. Flags: the ones omnia-lib.sh starts Claude with.
-session=$(jq -r '.session_id // empty' 2> /dev/null || true)
+input=$(cat)
+session=$(jq -r '.session_id // empty' <<< "$input" 2> /dev/null || true)
 if [ -n "$session" ]; then
   hc label "$HC_TERMINAL_ID" "revive.agent=claude" "revive.session=$session" "revive.cwd=$PWD" \
     'revive.flags=["--permission-mode","auto"]' > /dev/null 2>&1 || true
@@ -22,4 +24,18 @@ rules_dir="$(dirname "$(readlink -f "$0")")/../rules"
 shopt -s nullglob
 rules=("$rules_dir"/*.md)
 [ ${#rules[@]} -gt 0 ] || exit 0
-cat "${rules[@]}" | jq -Rs '{hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: .}}'
+
+# A lead's brief came once, in its conversation: compaction summarizes it away. The path, not the
+# text: Claude Code cuts a hook's long output.
+reminder=''
+case $(jq -r '.source // ""' <<< "$input" 2> /dev/null || true) in
+  compact | clear)
+    role=$(hc get "$HC_TERMINAL_ID" --json 2> /dev/null | jq -r '.labels["omnia.role"] // ""' 2> /dev/null || true)
+    brief="${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods/gh44-agents/lead-brief.md"
+    if [ "$role" = lead ] && [ -f "$brief" ]; then
+      reminder="
+**You are a lead agent, and your lead brief is no longer in your context.** Read $brief before your next action and follow it. \`omnia-team\` lists your sub agents, \`omnia-task show\` your plan.
+"
+    fi ;;
+esac
+{ cat "${rules[@]}"; printf '%s' "$reminder"; } | jq -Rs '{hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: .}}'

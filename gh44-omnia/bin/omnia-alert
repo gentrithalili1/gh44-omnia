@@ -4,10 +4,12 @@
 # Claude Code's Stop and Notification hook for a sub agent (omnia-child passes it with
 # --settings): when the sub agent's turn ends or it waits on a permission prompt, it types a
 # one-line alert into its lead agent with hc send, so the lead hears of it without polling:
-#   [omnia] child <name> (t7) done: <last line of its reply>
+#   [omnia] child <name> (t7) done: <its report>
+# The report is what it gave omnia-report in this turn (label omnia.result); without one, the last
+# line of its reply.
 # The word "child" stays in that line: Omnia parses it. It also labels the sub agent
 # omnia.report=<state>, which Omnia Desk reads.
-# States: done, blocked (its reply ends in a question), needs-permission. Reads the hook's JSON on
+# States: done, blocked (without a report: its reply ends in a question), needs-permission. Reads the hook's JSON on
 # stdin. Prints nothing and never fails the hook: outside Herdr or without an hc parent it does nothing.
 set -uo pipefail
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
@@ -17,6 +19,8 @@ self=${HC_TERMINAL_ID:-}
 [ -n "$self" ] || exit 0
 input=$(cat)
 MAX_RESULT=300
+# A report is its turn's last command: an older one is from a turn that was interrupted.
+REPORT_MAX_AGE=600
 
 event=$(jq -r '.hook_event_name // ""' <<< "$input" 2> /dev/null)
 case $event in
@@ -44,6 +48,16 @@ parent=$(jq -r '.parent // ""' <<< "$me")
 name=$(jq -r '.name // ""' <<< "$me")
 # Markdown marks and the reply's leading bullet say nothing in one line.
 result=$(printf '%s' "$result" | sed -E 's/[*`]//g; s/^[[:space:]]*([-⏺•][[:space:]]+)?//' | cut -c1-"$MAX_RESULT")
+# omnia-report's "<epoch> <state> <report>" wins over the guess, once.
+if [ "$event" = Stop ]; then
+  read -r at reported report <<< "$(jq -r '.labels["omnia.result"] // ""' <<< "$me")"
+  if [ -n "$at" ]; then
+    hc label "$self" "omnia.result=" > /dev/null 2>&1 || true
+    if [[ $at =~ ^[0-9]+$ ]] && [ $(($(date +%s) - at)) -le "$REPORT_MAX_AGE" ]; then
+      case $reported in done | blocked) state=$reported result=$report ;; esac
+    fi
+  fi
+fi
 alert="[omnia] child ${name:-$self} ($self) $state${result:+: $result}"
 
 # Desk reads the last report from this label (omnia.report=done|blocked|needs-permission): a child

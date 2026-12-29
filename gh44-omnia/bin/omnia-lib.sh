@@ -9,6 +9,18 @@ OMNIA_NEW_AGENT_FILE="$OMNIA_APP_HOME/hub/new-agent.json"
 OMNIA_DEFAULT_WORKTREES="~/.herdr/worktrees"
 OMNIA_CLAUDE=(claude --permission-mode auto)
 
+# The longest report omnia-report takes and omnia-alert sends, in characters.
+OMNIA_REPORT_MAX=900
+
+# brief_file <name>: a brief in mods/gh44-agents, beside this checkout's bin, else in Herdr's mods.
+brief_file() {
+  local dir
+  for dir in "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../mods" "$OMNIA_APP_HOME/mods"; do
+    if [ -f "$dir/gh44-agents/$1" ]; then (cd "$dir/gh44-agents" && printf '%s/%s\n' "$PWD" "$1"); return 0; fi
+  done
+  return 1
+}
+
 fail() { printf '%s: %s\n' "$(basename "$0")" "$*" >&2; exit 1; }
 
 print_help() { sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p;}' "$0"; }
@@ -94,16 +106,33 @@ worktrees_root() {
 
 slug() { printf '%s' "$1" | sed -E 's/[^A-Za-z0-9._-]+/-/g; s/^-+|-+$//g'; }
 
-# make_worktree <main checkout> <branch>: prints the worktree's folder. A branch checked out
+# start_commit <main checkout> <ref>: the commit <ref> names. Read in the current folder when it is a
+# worktree of the same repo, so HEAD is the caller's; a branch only on origin is found too.
+start_commit() {
+  local main=$1 ref=$2 dir=$1
+  [ "$(main_checkout "$PWD" || true)" = "$(main_checkout "$main")" ] && dir=$PWD
+  git -C "$dir" rev-parse -q --verify "$ref^{commit}" 2> /dev/null \
+    || git -C "$dir" rev-parse -q --verify "refs/remotes/origin/$ref^{commit}" 2> /dev/null
+}
+
+# make_worktree <main checkout> <branch> [<from>]: prints the worktree's folder. A branch checked out
 # already is reused as is. A local branch is fast-forwarded from origin when it can be. A new branch starts from the fresh remote default branch; a branch on
 # origin is tracked. A folder left over from a removed worktree is skipped, never deleted.
+# With <from> the branch must be new, and starts from that ref.
 make_worktree() {
-  local main=$1 branch=$2 existing base folder try n=2
+  local main=$1 branch=$2 from=${3:-} existing base folder try n=2
   existing=$(git -C "$main" worktree list --porcelain \
     | awk -v ref="refs/heads/$branch" '/^worktree /{ w = substr($0, 10) } $0 == "branch " ref { print w; exit }')
-  if [ -n "$existing" ]; then printf '%s\n' "$existing"; return 0; fi
+  if [ -n "$existing" ] && [ -z "$from" ]; then printf '%s\n' "$existing"; return 0; fi
   git -C "$main" fetch -q origin >&2 || printf 'Could not fetch origin: starting from the last fetched main\n' >&2
   base=$(git -C "$main" symbolic-ref -q --short refs/remotes/origin/HEAD || echo origin/main)
+  if [ -n "$from" ]; then
+    if git -C "$main" show-ref -q --verify "refs/heads/$branch" || git -C "$main" show-ref -q --verify "refs/remotes/origin/$branch"; then
+      printf 'The branch %s exists already: pick a new name, or leave out --from to use it as it is\n' "$branch" >&2
+      return 1
+    fi
+    base=$(start_commit "$main" "$from") || { printf 'No branch or commit %s to start from\n' "$from" >&2; return 1; }
+  fi
   folder="$(worktrees_root)/$(basename "$main")/$(slug "$branch")"
   try=$folder
   while [ -e "$try" ]; do try="$folder-$n"; n=$((n + 1)); done

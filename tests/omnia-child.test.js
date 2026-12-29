@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -63,6 +63,7 @@ const makeHome = () => {
   mkdirSync(join(home, "labels"));
   mkdirSync(join(home, "app", "mods", "gh44-agents"), { recursive: true });
   writeFileSync(join(home, "app", "mods", "gh44-agents", "lead-brief.md"), "BRIEF");
+  writeFileSync(join(home, "app", "mods", "gh44-agents", "sub-agent-brief.md"), "Report with {{REPORT}} done.");
   writeExe({ path: join(localBin, "hc"), text: HC_STUB });
   writeExe({ path: join(localBin, "herdr-app"), text: HERDR_STUB });
   for (const file of ["omnia-child", "omnia-lib.sh"]) copyFileSync(join(BIN, file), join(bin, file));
@@ -72,9 +73,9 @@ const makeHome = () => {
   return home;
 };
 
-const runChild = ({ home, args, env = {} }) => {
+const runChild = ({ home, args, env = {}, cwd = home }) => {
   const r = spawnSync("bash", [join(home, "omnia-bin", "omnia-child"), ...args], {
-    cwd: home,
+    cwd,
     encoding: "utf8",
     env: { ...process.env, HOME: home, HERDR_APP_HOME: join(home, "app"), HC_TERMINAL_ID: "t1", ...env },
   });
@@ -198,4 +199,94 @@ test("--dry-run prints where the child would start and starts nothing", () => {
   assert.match(r.stderr, /Dry run: sub agent 3 · x of t1 in space sp1, tab tb1/);
   assert.match(r.stdout, /^hc run .*herdr\.space=sp1/);
   assert.ok(!r.calls.some((c) => c.startsWith("run\t") || c.startsWith("label\t")), r.calls.join("\n"));
+});
+
+test("the sub agent gets its brief as a system prompt naming omnia-report by path; its task stays the first message", () => {
+  const home = makeHome();
+  const r = runChild({ home, args: ["--name", "x", "do it"] });
+  assert.equal(r.status, 0, r.stderr);
+  const run = r.calls.find((c) => c.startsWith("run\t")) ?? "";
+  assert.match(run, /--append-system-prompt Report with \/\S*\/omnia-bin\/omnia-report done\. .*-- do it$/);
+});
+
+test("without the sub agent brief it still starts and says so", () => {
+  const home = makeHome();
+  unlinkSync(join(home, "app", "mods", "gh44-agents", "sub-agent-brief.md"));
+  const r = runChild({ home, args: ["--name", "x", "do it"] });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /starts without its brief/);
+  assert.ok(!r.calls.join("\n").includes("--append-system-prompt"));
+});
+
+// A repo whose origin has main; the lead's worktree is on `lead`, one commit ahead of main.
+const makeRepoHome = () => {
+  const home = makeHome();
+  const git = (cwd, ...args) => {
+    const r = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, encoding: "utf8" });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout.trim();
+  };
+  const [origin, repo, lead] = ["origin.git", "repo", "lead"].map((name) => join(home, name));
+  git(home, "init", "-q", "--bare", "-b", "main", origin);
+  git(home, "init", "-q", "-b", "main", repo);
+  git(repo, "commit", "-q", "--allow-empty", "-m", "main");
+  git(repo, "remote", "add", "origin", origin);
+  git(repo, "push", "-q", "origin", "main");
+  git(repo, "remote", "set-head", "origin", "main");
+  git(repo, "worktree", "add", "-q", "-b", "lead", lead);
+  git(lead, "commit", "-q", "--allow-empty", "-m", "the lead's");
+  writeFileSync(join(home, "app", "settings.json"), JSON.stringify({ worktrees: { directory: join(home, "wt") } }));
+  return { home, repo, lead, git, main: git(repo, "rev-parse", "main"), leadHead: git(lead, "rev-parse", "HEAD") };
+};
+
+const folderOf = (r) => r.calls.findLast((c) => c.startsWith("run\t"))?.match(/--cwd (\S+)/)?.[1] ?? "";
+
+test("--worktree starts the sub agent in its own worktree, on a new branch from the remote default branch", () => {
+  const { home, repo, lead, git, main } = makeRepoHome();
+  const r = runChild({ home, cwd: lead, args: ["--worktree", repo, "piece-a", "do it"] });
+  assert.equal(r.status, 0, r.stderr);
+  const folder = folderOf(r);
+  assert.equal(realpathSync(folder), realpathSync(join(home, "wt", "repo", "piece-a")));
+  assert.deepEqual([git(folder, "branch", "--show-current"), git(folder, "rev-parse", "HEAD")], ["piece-a", main]);
+  assert.match(r.stderr, /Sub agent 1 · piece-a \(t9\)/);
+});
+
+test("--worktree with a branch open in a worktree joins that one", () => {
+  const { home, repo, lead } = makeRepoHome();
+  const r = runChild({ home, args: ["--worktree", repo, "lead", "do it"] });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(realpathSync(folderOf(r)), realpathSync(lead));
+});
+
+test("--from starts the new branch from the lead's, by name or HEAD, before or after --worktree", () => {
+  const { home, repo, lead, git, leadHead } = makeRepoHome();
+  for (const args of [["--worktree", repo, "by-name", "--from", "lead"], ["--from", "HEAD", "--worktree", repo, "by-head"]]) {
+    const r = runChild({ home, cwd: lead, args: [...args, "do it"] });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(git(folderOf(r), "rev-parse", "HEAD"), leadHead);
+  }
+});
+
+test("--from finds a branch that is only on origin", () => {
+  const { home, repo, lead, git, leadHead } = makeRepoHome();
+  git(lead, "push", "-q", "origin", "lead:remote-only");
+  const r = runChild({ home, args: ["--worktree", repo, "piece-a", "--from", "remote-only", "do it"] });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(git(folderOf(r), "rev-parse", "HEAD"), leadHead);
+});
+
+test("--from refuses an existing branch, an unknown ref and no --worktree, and starts nothing", () => {
+  const { home, repo } = makeRepoHome();
+  const cases = [
+    [["--worktree", repo, "lead", "--from", "main"], /The branch lead exists already/],
+    [["--worktree", repo, "piece-a", "--from", "nope"], /No branch or commit nope to start from/],
+    [["--from", "main"], /--from needs --worktree/],
+  ];
+  for (const [args, message] of cases) {
+    const r = runChild({ home, args: [...args, "do it"] });
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, message);
+    assert.deepEqual(r.calls, []);
+  }
+  assert.equal(existsSync(join(home, "wt")), false);
 });

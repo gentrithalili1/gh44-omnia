@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# omnia-report done|blocked "<report>"
+#
+# A sub agent's report to its lead agent, run as the last command of its turn. It is kept in the
+# sub agent's omnia.result label; when the turn ends, omnia-alert (its Stop hook) sends it to the
+# lead in place of a guess from the reply's last line, so the lead gets one message per turn.
+#   done     the work is finished, also when it found problems: they go in the report
+#   blocked  it can't finish without the lead: a question, missing access, tries that keep failing
+# It also moves the plan step the sub agent owns (omnia-task) to that state, when it owns exactly
+# one that is not done.
+set -euo pipefail
+source "$(dirname "$(readlink -f "$0")")/omnia-lib.sh"
+
+self=${HC_TERMINAL_ID:-}
+[ -n "$self" ] || fail "run it from an agent in Herdr (no HC_TERMINAL_ID)"
+[ $# -eq 2 ] || fail "takes a state and one quoted report (see --help)"
+state=$1
+case $state in done | blocked) ;; *) fail "the state is done or blocked, not $state" ;; esac
+# One line: the alert is one line, and so is a label.
+report=$(printf '%s' "$2" | tr -s '[:space:]' ' ' | sed -E 's/^ //; s/ $//')
+[ -n "$report" ] || fail "the report is empty"
+[ "${#report}" -le "$OMNIA_REPORT_MAX" ] \
+  || fail "the report is ${#report} characters, $OMNIA_REPORT_MAX at most: put the detail in a file and name its path"
+
+hc label "$self" "omnia.result=$(date +%s) $state $report" > /dev/null || fail "could not keep the report"
+
+# The plan is a bonus: no plan, no step of its own or a failure leaves the report as it is.
+task="$(dirname "$(readlink -f "$0")")/omnia-task"
+step=$("$task" show --json 2> /dev/null | jq -r --arg me "$self" \
+  '[.steps | to_entries[] | select(.value.owner == $me and .value.state != "done") | .key + 1] | if length == 1 then .[0] else empty end' 2> /dev/null || true)
+if [ -n "$step" ]; then "$task" step "$step" "$state" > /dev/null 2>&1 || true; fi
+printf 'Reported %s: it reaches your lead when your turn ends\n' "$state"

@@ -1,11 +1,11 @@
 // A click on a space. A rail tile (openSpace, slice 2.4) goes to its open tab, else its first team on
 // the stage, else New work in it. A Spaces row (startInSpace) always opens New work in it: its agents
 // are one section below. A main checkout's stand-in opens that checkout as a space. Thin.
-import { run } from "herdr";
 import { getSpaceTarget, parseCheckoutSpaceId } from "../model/sidebar.js";
 import { CURRENT_CHECKOUT } from "../model/newWork.js";
 import { LOCAL_MACHINE } from "../model/world.js";
-import { readWorld, isDemo } from "./live.js";
+import { readWorld } from "./live.js";
+import { openFolderAsSpace } from "./openSpaces.js";
 import { readStore } from "./shared.js";
 import { putOnStage } from "./stage.js";
 import { showTab } from "./tabs.js";
@@ -18,7 +18,7 @@ import { startInWorktree } from "./rowActions.js";
 const openStandIn = (space) => {
   const checkout = parseCheckoutSpaceId(space);
   if (!checkout) return false;
-  if (!isDemo()) run("space.new", { folder: checkout.folder, machine: checkout.machine === LOCAL_MACHINE ? "" : checkout.machine, focus: true });
+  openFolderAsSpace({ folder: checkout.folder, machine: checkout.machine === LOCAL_MACHINE ? null : checkout.machine });
   return true;
 };
 

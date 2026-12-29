@@ -1,6 +1,7 @@
 {
   "layout:gh44-desk": {
     "cmd-k": "gh44-desk.search",
+    "cmd-n": "gh44-desk.newSpace",
     "cmd-shift-n": "gh44-desk.new",
     "cmd-b": "gh44-desk.toggleSidebar",
     "cmd-1": "gh44-desk.tab1",

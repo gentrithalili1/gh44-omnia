@@ -15,6 +15,7 @@ import { readStore, writeStore } from "./shared.js";
 import { readWorld, isDemo } from "./live.js";
 import { endAgents } from "./paneClose.js";
 import { queueRowAction } from "./rowActions.js";
+import { openFolderAsSpace } from "./openSpaces.js";
 
 /** @typedef {import("../model/worktrees.js").WtItem} WtItem */
 /** @typedef {import("../model/worktrees.js").WtLists} WtLists */
@@ -191,7 +192,7 @@ export const fetchRepo = async ({ main, on }) => {
 export const showItem = ({ item, on, focus = true }) => {
   if (isDemo()) return;
   if (item.spaces[0]) run("space.select", { id: item.spaces[0] });
-  else run("space.new", { folder: item.path, machine: on ?? "", focus });
+  else openFolderAsSpace({ folder: item.path, machine: on, focus });
 };
 
 // New work with this worktree picked. space: the one the dialog was opened on.

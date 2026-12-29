@@ -53,7 +53,9 @@ test("every key binds a known gh44-desk command, in the sections Q19 names", () 
   }
   // Round 4: Herdr's own keys stay Herdr's (switch layout, settings). Round 8: no ⌘⌥L (one team
   // layout); ⌘D ⌘⇧D go through Desk, which splits as Herdr does, or opens New sub agent in a team tab.
-  for (const key of ["cmd-alt-l", "cmd-shift-l", "cmd-,", "cmd-t", "cmd-n"]) assert.ok(!(key in KEYS["layout:gh44-desk"]), key);
+  for (const key of ["cmd-alt-l", "cmd-shift-l", "cmd-,", "cmd-t"]) assert.ok(!(key in KEYS["layout:gh44-desk"]), key);
+  // Herdr's own ⌘N opened the focused folder as a second space; Desk's goes to the open one.
+  assert.equal(KEYS["layout:gh44-desk"]["cmd-n"], "gh44-desk.newSpace");
   assert.equal(KEYS["layout:gh44-desk"]["cmd-d"], "gh44-desk.split:right");
   // Round 9: Herdr's own ⌘W and ⌘⇧W ended an agent without asking. ⌘W closes the Desk tab (its
   // agents keep running), ⌘⇧W the focused pane, asking first when an agent is in it.

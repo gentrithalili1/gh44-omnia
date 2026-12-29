@@ -14,6 +14,7 @@ import { fadeIn } from "../ui/motion.js";
 import { getTabInfo, getTabCloseTip } from "../model/tabs.js";
 import { parseNewWorkValue } from "../commands.js";
 import { openNewWork, runQueuedStarts } from "../io/newWork.js";
+import { openNewPicker, KEY_SPOT } from "../io/newPicker.js";
 import { runQueuedRowActions, splitFocused, closeFocusedTab, closeFocusedPane, endTab } from "../io/rowActions.js";
 import { readStore, writeStore } from "../io/shared.js";
 import { readWorld, readInput } from "../io/live.js";
@@ -258,6 +259,10 @@ export const handleCommand = ({ name, value, cx }) => {
       return;
     case "new":
       openNewWork(parseNewWorkValue(value));
+      return;
+    // Herdr's own ⌘N opened the focused folder as a second space (io/newPicker.js).
+    case "newSpace":
+      openNewPicker({ spot: KEY_SPOT });
       return;
     case "startWork":
       runQueuedStarts({ cx });

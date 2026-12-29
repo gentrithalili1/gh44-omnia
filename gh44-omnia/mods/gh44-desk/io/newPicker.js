@@ -1,6 +1,6 @@
 // The New picker at work (model/newPicker.js): open it under the New button or beside the rail's +,
-// and run a pick: Herdr's space.new in the repo's main checkout, space.select for a space already
-// open, or New work with the place picked. A folder pick outlives the picker, so the tab row runs it
+// (⌘N opens it too), and run a pick: the repo's main checkout as a space, or the space it already
+// has (io/openSpaces.js), or New work with the place picked. A folder pick outlives the picker, so the tab row runs it
 // (io/rowActions.js). Demo mode opens nothing in Herdr. Thin.
 import { run, openOverlay, checking, home, pickFolder } from "herdr";
 import { readPick } from "../model/newPicker.js";
@@ -11,10 +11,13 @@ import { isDemo } from "./live.js";
 import { closeRowMenu, queueRowAction } from "./rowActions.js";
 import { openNewWork, readNwSourcesSeen, writeReposFolder, loadNwSources } from "./newWork.js";
 import { showToast } from "./toasts.js";
+import { openFolderAsSpace } from "./openSpaces.js";
 
 export const NEW_MENU_KEY = "new:";
 // The overlay's box: the panel and room for its shadow; the list scrolls inside it.
 export const PICKER_BOX = { width: 392, height: 560 };
+// Where ⌘N and a machine's New space open it: under the sidebar's head, whatever the pointer is on.
+export const KEY_SPOT = { x: 8, y: 44 };
 
 // press: a render-check scene opens it as if tab was pressed on the first match.
 /** @param {{ spot: import("../model/menus.js").MenuSpot | null, query?: string, press?: "tab" | null }} params */
@@ -66,7 +69,7 @@ const openRepoSpace = (repo) => {
     showToast({ text: `Could not find ${repo} in the repos folder` });
     return;
   }
-  if (!isDemo()) run("space.new", { folder, focus: true });
+  openFolderAsSpace({ folder });
 };
 
 // Tab on a place, or its Write a task: New work with that place picked.
@@ -77,7 +80,7 @@ export const writeTaskThere = ({ value }) => openNewWork({ where: value });
 export const openFolderSpace = async () => {
   if (isDemo()) return;
   const folder = await pickFolder({ prompt: "Open as space" });
-  if (folder) run("space.new", { folder, focus: true });
+  if (folder) openFolderAsSpace({ folder });
 };
 
 // Choose your repos folder…: the one Settings › New work shows.

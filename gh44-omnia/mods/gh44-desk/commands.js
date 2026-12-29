@@ -11,6 +11,7 @@ export const ALWAYS_SHOWN_PARTS = ["tabrow", "status"];
 /** @type {Record<string, { owner: string, area: string, about: string }>} */
 export const COMMANDS = {
   new: { owner: "tabrow", area: "newWork", about: "New work dialog (⌘⇧N); new:lead:<address>, new:space:<id> or new:text:<text> preselect" },
+  newSpace: { owner: "tabrow", area: "menu", about: "The New picker (⌘N): a repo that is open goes to its space, so no folder is open twice" },
   search: { owner: "tabrow", area: "sidebar", about: "The sidebar's filters, on Name contains (⌘K)" },
   toggleSidebar: { owner: "tabrow", area: "sidebar", about: "Collapse the sidebar to the rail, or show it (⌘B)" },
   tab: { owner: "tabrow", area: "tabrow", about: "Tab n of the shown space, from tab1 … tab9 (⌘1 … ⌘9)" },

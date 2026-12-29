@@ -22,7 +22,8 @@ import { readStore, writeStore } from "./shared.js";
 import { readWorld, readInput, isDemo } from "./live.js";
 import { putOnStage } from "./stage.js";
 import { openNewWork } from "./newWork.js";
-import { openFolderSpace, chooseReposFolder } from "./newPicker.js";
+import { openFolderSpace, chooseReposFolder, openNewPicker, KEY_SPOT } from "./newPicker.js";
+import { openFolderAsSpace } from "./openSpaces.js";
 import { showToast } from "./toasts.js";
 import { setLabels, interrupt, keys, send } from "./hc.js";
 import { readClosed, reopenClosed } from "./closed.js";
@@ -421,11 +422,13 @@ const runRowAction = async ({ action, cx }) => {
       startInWorktree({ space: String(action.space), folder: String(action.folder), isMain: action.isMain === true });
       return;
     case "worktreeTab":
-      if (!isDemo()) run("space.new", { folder: String(action.folder), machine: toHerdrMachine(readSpaceMachine(String(action.space))), focus: true });
+      openFolderAsSpace({ folder: String(action.folder), machine: toHerdrMachine(readSpaceMachine(String(action.space))) });
       return;
     // Round 6: a machine head's menu and a Recently closed row's.
+    // This computer's lists the repos (an open one goes to its space); another machine has no list.
     case "newSpace":
-      if (!isDemo()) run("space.new", { machine: toHerdrMachine(String(action.machine)) });
+      if (action.machine === LOCAL_MACHINE) openNewPicker({ spot: KEY_SPOT });
+      else if (!isDemo()) run("space.new", { machine: toHerdrMachine(String(action.machine)) });
       return;
     // The New picker's folder picks (io/newPicker.js), which outlive its overlay.
     case "openFolderSpace":

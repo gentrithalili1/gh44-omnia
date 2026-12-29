@@ -1,6 +1,6 @@
 // Pure, so tests/ can load it.
 // Desk follows Herdr's focus (round 4, native parity). Stock keys and menus change the window's
-// focused terminal: ⌘T and the + menu open a tab, ⌘N a space, ⌃⇥ and ⌃1 switch tab or space, ⌘[ ]
+// focused terminal: ⌘T and the + menu open a tab, a pick in the New picker a space, ⌃⇥ and ⌃1 switch tab or space, ⌘[ ]
 // the agent, ⌘⌥← → the pane, a click a pane. Desk's tab row then shows the Desk tab for that
 // terminal, so the stage (Herdr's tab block) and the tab row agree:
 // - a terminal in the Herdr tab the Desk tab already shows: a team member of the shown team

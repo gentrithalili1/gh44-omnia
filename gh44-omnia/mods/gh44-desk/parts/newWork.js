@@ -1227,10 +1227,10 @@ const writeChoice = ({ key, value, nw }) => {
   nw.problem = null;
   switch (key) {
     case "where":
-      writeStore({ name: "nw", value: pickWhere({ world, choice, value, spaceRepos: readSpaceRepos(nw) }) });
+      writeStore({ name: "nw", value: { ...pickWhere({ world, choice, value, spaceRepos: readSpaceRepos(nw) }), keptPlace: undefined } });
       return;
     case "machine":
-      writeStore({ name: "nw", value: pickMachine({ world, choice, machine: value }) });
+      writeStore({ name: "nw", value: { ...pickMachine({ world, choice, machine: value }), keptPlace: undefined } });
       return;
     case "type": {
       const { type, lead } = readTypeValue(value);

@@ -10,7 +10,7 @@ import { run, exec, openOverlay, closeOverlay, terminals, agents, spaces, panes,
 import {
   getPreselection, getStartPlan, getCliArgs, getStartNonce, getStartName, getWorkName, getStartToast, findStarted,
   getDemoStartTerminal, getDemoHaikuName, NAME_LABEL, readSpaceRepos, withWorktreeSpaces, getSpaceFolder,
-  pickWhere, getDemoSpaceRepos, getDemoWorktrees, getDemoLinks, DEMO_LISTED, DEMO_REPOS_FOLDER, saveDraft, getDraftImageFolders, removeDraft, NEW_WORK_COPY,
+  keepLastPlace, pickWhere, getDemoSpaceRepos, getDemoWorktrees, getDemoLinks, DEMO_LISTED, DEMO_REPOS_FOLDER, saveDraft, getDraftImageFolders, removeDraft, NEW_WORK_COPY,
   readBranchList, getDemoBranches, getSwitchArgs, getSwitchProblemText, getClaudeArgs, DEMO_BLOCKED_BRANCH, DEMO_BLOCKED_ERROR,
 } from "../model/newWork.js";
 import { readClaudeDefaults, CLAUDE_FILES_MARK, DEMO_CLAUDE_DEFAULTS } from "../model/claudeDefaults.js";
@@ -100,9 +100,10 @@ let salt = 0;
 // without it lands nowhere, a reopen in place (full screen) keeps it.
 /**
  * @param {{ text?: string | null, name?: string | null, lead?: string | null, space?: string | null, where?: string | null, checkout?: string | null, menu?: "plus" | "where" | "mainBranch" | "model" | null,
- *   press?: "start" | "close" | "railDelete" | null, isFull?: boolean, prompt?: import("../model/newWork.js").NwHandoff | null, place?: NwPlace | null }} [params]
+ *   press?: "start" | "close" | "railDelete" | null, isFull?: boolean, prompt?: import("../model/newWork.js").NwHandoff | null, place?: NwPlace | null, isOnce?: boolean }} [params]
+ * isOnce: the place and checkout are for this open only, your last picks stay.
  */
-export const openNewWork = ({ text = null, name = null, lead = null, space = null, where = null, checkout = null, menu = null, press = null, isFull = false, prompt = null, place = null } = {}) => {
+export const openNewWork = ({ text = null, name = null, lead = null, space = null, where = null, checkout = null, menu = null, press = null, isFull = false, prompt = null, place = null, isOnce = false } = {}) => {
   if (checking()) return;
   if (place || !readStore("nwOverlay")) writeStore({ name: "nwPlace", value: place });
   const world = readWorld();
@@ -114,7 +115,8 @@ export const openNewWork = ({ text = null, name = null, lead = null, space = nul
       world, tab, last: readStore("nw"), lead, space, checkout,
       defaults: { type: /** @type {string | null} */ (settings.defaultType ?? null), checkout: /** @type {string | null} */ (settings.defaultCheckout ?? null) },
     });
-    writeStore({ name: "nw", value: where ? pickWhere({ world, choice: pre.choice, value: where, spaceRepos: sourcesSeen?.spaceRepos ?? [] }) : pre.choice });
+    const choice = where ? pickWhere({ world, choice: pre.choice, value: where, spaceRepos: sourcesSeen?.spaceRepos ?? [] }) : pre.choice;
+    writeStore({ name: "nw", value: isOnce ? keepLastPlace({ choice, last: readStore("nw") }) : choice });
     writeStore({ name: "nwLead", value: pre.lead });
   }
   // It opens blank, or with what it is handed: words from outside (a search with no results, a

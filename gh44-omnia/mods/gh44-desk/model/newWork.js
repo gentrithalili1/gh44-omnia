@@ -152,9 +152,10 @@ const BRANCH_BAD = /[^A-Za-z0-9._/-]+/g;
 
 /**
  * keptCheckout: your last checkout pick, while the row you clicked filled in another; the next open uses it.
+ * keptPlace: the same for where it works, while a PR filled in its repo.
  * model, effort: Claude's, for this start only; null or unset: your Claude setting. No open remembers them.
  * mainBranch: the branch Start switches the main checkout to (new:<branch>: makes it); null or unset: the one it is on.
- * @typedef {{ space: string | null, repo?: string | null, checkout: string, type: string, machine: string, keptCheckout?: string | null, mainBranch?: string | null, model?: string | null, effort?: string | null }} NwChoice
+ * @typedef {{ space: string | null, repo?: string | null, checkout: string, type: string, machine: string, keptCheckout?: string | null, keptPlace?: { space: string | null, repo: string | null } | null, mainBranch?: string | null, model?: string | null, effort?: string | null }} NwChoice
  * @typedef {{ value: string, label: string, hint?: string, icon?: string, pin?: string | null, isPinned?: boolean, isMain?: boolean }} NwOption
  * @typedef {{ title: string | null, options: NwOption[], fold?: string | null, isFolded?: boolean }} NwGroup
  * @typedef {import("./world.js").DeskWorld} DeskWorld
@@ -200,8 +201,9 @@ export const getPreselection = ({ world, tab, last, lead = null, space = null, c
   const tabRoot = tab?.kind === "team" ? tab.root ?? null : null;
   const contextSpace = known(space) ?? (leadId ? known(memberSpace(leadId)) : null) ?? known(memberSpace(tabRoot));
   // The last repo picked without a space comes back when nothing else says where.
-  const lastRepo = !contextSpace && !known(last?.space) && typeof last?.repo === "string" && last.repo ? last.repo : null;
-  const pickedSpace = contextSpace ?? known(last?.space) ?? (lastRepo ? null : world.spaces[0]?.id ?? null);
+  const place = last?.keptPlace ?? last;
+  const lastRepo = !contextSpace && !known(place?.space) && typeof place?.repo === "string" && place.repo ? place.repo : null;
+  const pickedSpace = contextSpace ?? known(place?.space) ?? (lastRepo ? null : world.spaces[0]?.id ?? null);
   const defaultType = defaults.type && isType(defaults.type) && defaults.type !== "child" ? defaults.type : "agent";
   const type = leadId ? "child" : defaultType;
   const lastPick = last?.keptCheckout === undefined ? last?.checkout : last.keptCheckout;
@@ -212,6 +214,10 @@ export const getPreselection = ({ world, tab, last, lead = null, space = null, c
   const choice = checkout ? { ...picks, checkout, keptCheckout: lastCheckout } : { ...picks, checkout: lastCheckout ?? defaultCheckout };
   return { choice, lead: offered };
 };
+
+// A choice something else filled in (a PR), for this open only: your last place stays for the next one.
+/** @param {{ choice: NwChoice, last: Partial<NwChoice> | null }} params @returns {NwChoice} */
+export const keepLastPlace = ({ choice, last }) => ({ ...choice, keptPlace: last?.keptPlace ?? { space: last?.space ?? null, repo: last?.repo ?? null } });
 
 // A new space pick brings its machine along (a space lives on one machine).
 /** @param {{ world: DeskWorld, choice: NwChoice, space: string }} params @returns {NwChoice} */

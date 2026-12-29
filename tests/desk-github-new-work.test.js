@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { getPrHandoff, getPrPlace, getPrToken } from "../gh44-omnia/mods/gh44-desk/model/githubNewWork.js";
-import { getDraftTitle, getOpeningPrompt, isOnlyGiven, isPromptChanged } from "../gh44-omnia/mods/gh44-desk/model/newWork.js";
+import { getDraftTitle, getOpeningPrompt, getPreselection, keepLastPlace, pickWhere, isOnlyGiven, isPromptChanged } from "../gh44-omnia/mods/gh44-desk/model/newWork.js";
 
 const URL = "https://github.com/orbit-labs/storefront/pull/1281";
 const PR = { id: "PR_1281", url: URL, number: 1281, title: "Cart: show the free shipping bar", branch: "feat/free-shipping-bar", isFork: false };
@@ -50,4 +50,16 @@ test("a saved draft about a PR is titled by its chip, not its link", () => {
   assert.equal(getDraftTitle({ name: "", text, content: { text, tokens: [{ range: { start: 0, end: URL.length }, token: getPrToken(PR) }] } }), "#1281 Cart: show the free shipping bar why does it fail?");
   assert.equal(getDraftTitle({ name: "Cart", text, content: text }), "Cart");
   assert.equal(getDraftTitle({ name: "", text, content: text }), text);
+});
+
+test("a PR opens in a new worktree on its repo for that open only: your last repo and checkout come back", () => {
+  const world = /** @type {any} */ ({ spaces: [{ id: "sp1", name: "theme", machine: null }, { id: "sp2", name: "shop", machine: null }], members: [] });
+  const open = (/** @type {any} */ last, /** @type {any} */ extra = {}) => getPreselection({ world, tab: null, last, ...extra }).choice;
+  const fromPr = (/** @type {any} */ last) => keepLastPlace({ choice: pickWhere({ world, choice: open(last, { checkout: "new" }), value: "space:sp2", spaceRepos: [] }), last });
+  for (const last of [{ space: "sp1", repo: null, checkout: "main", type: "agent", machine: "local" }, { space: null, repo: "docs", checkout: "current", type: "agent", machine: "local" }]) {
+    const once = fromPr(last);
+    assert.deepEqual([once.space, once.checkout], ["sp2", "new"], "the PR's");
+    assert.deepEqual(open(once), last, "yours again");
+    assert.deepEqual(open(fromPr(once)), last, "after a second PR too");
+  }
 });

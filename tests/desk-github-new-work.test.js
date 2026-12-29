@@ -4,7 +4,7 @@ import { getPrHandoff, getPrPlace, getPrToken } from "../gh44-omnia/mods/gh44-de
 import { getDraftTitle, getOpeningPrompt, isOnlyGiven, isPromptChanged } from "../gh44-omnia/mods/gh44-desk/model/newWork.js";
 
 const URL = "https://github.com/orbit-labs/storefront/pull/1281";
-const PR = { url: URL, number: 1281, title: "Cart: show the free shipping bar", branch: "feat/free-shipping-bar", isFork: false };
+const PR = { id: "PR_1281", url: URL, number: 1281, title: "Cart: show the free shipping bar", branch: "feat/free-shipping-bar", isFork: false };
 const space = (/** @type {Partial<import("../gh44-omnia/mods/gh44-desk/model/githubRepos.js").RepoSpace>} */ s) => ({ id: "s1", folder: "/c/storefront", machine: null, branch: "main", isLinked: false, ...s });
 const repo = (/** @type {Partial<import("../gh44-omnia/mods/gh44-desk/model/githubRepos.js").GithubRepo>} */ r) => ({ repo: "orbit-labs/storefront", name: "storefront", main: "/c/shop", machine: null, at: null, spaces: [], ...r });
 const place = (/** @type {ReturnType<typeof repo>} */ r, ids = r.spaces.map((s) => s.id)) => getPrPlace({ repo: r, branch: PR.branch, spaces: ids.map((id) => ({ id })) });
@@ -19,6 +19,7 @@ test("New work takes the PR's branch, but not a fork's, which is not on origin",
   assert.equal(getPrHandoff(PR).branch, "feat/free-shipping-bar");
   assert.equal(getPrHandoff({ ...PR, isFork: true }).branch, "");
   assert.equal(getOpeningPrompt({ handoff: getPrHandoff(PR), drafts: [] }).token?.text, URL);
+  assert.equal(getOpeningPrompt({ handoff: getPrHandoff(PR), drafts: [] }).fromPr, "PR_1281", "its row gets the keyboard back");
 });
 
 test("the PR's repo: its open main checkout, else the repo by its folder", () => {

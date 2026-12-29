@@ -1031,8 +1031,9 @@ export const getDraftImageFolders = (drafts) => [...new Set(drafts.flatMap((d) =
 // What the next dialog opens with, once: a search's words, or the prompt carried into or out of
 // full screen. Anything else opens blank; a draft loads only from the rail.
 // token: a chip put in the empty prompt (a PR from the GitHub tab). given: what a prompt with such a
-// chip held before anything was typed, through full screen too.
-/** @typedef {{ content: unknown, name: string, branch: string, draftId: string | null, token?: import("gpui-base").InlineToken | null, given?: NwPrompt | null }} NwHandoff */
+// chip held before anything was typed, through full screen too. fromPr: the PR's id in the GitHub list it was
+// opened from, which gets the keyboard back.
+/** @typedef {{ content: unknown, name: string, branch: string, draftId: string | null, token?: import("gpui-base").InlineToken | null, given?: NwPrompt | null, fromPr?: string | null }} NwHandoff */
 
 // Why a dialog goes, and the hand-off it leaves: only the switch to or from full screen carries the
 // prompt; a start, a saved draft, a discard or a plain close leave none.
@@ -1059,7 +1060,7 @@ export const getHandoff = ({ reason, prompt }) => {
 export const getOpeningPrompt = ({ handoff, drafts }) => {
   const given = handoff && typeof handoff === "object" ? /** @type {Partial<NwHandoff>} */ (handoff) : null;
   const draft = given?.draftId ? drafts.find((d) => d.id === given.draftId) ?? null : null;
-  return { content: given?.content ?? "", name: String(given?.name ?? ""), branch: String(given?.branch ?? ""), draft, token: given?.token ?? null, given: given?.given ?? null };
+  return { content: given?.content ?? "", name: String(given?.name ?? ""), branch: String(given?.branch ?? ""), draft, token: given?.token ?? null, given: given?.given ?? null, fromPr: given?.fromPr ?? null };
 };
 
 // ── The dialog's width ──

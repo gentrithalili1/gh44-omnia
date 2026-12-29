@@ -47,6 +47,7 @@ import {
   removeImageFolder, sweepImageFolders, isDraftImageFolder, DIALOG_BOX,
   readNwDrafts, writeNwDraft, deleteNwDraft, restoreNwDraft, openNewWork,
 } from "../io/newWork.js";
+import { askGithubListFocus } from "../io/githubDetailsDialog.js";
 import { draftRail, RAIL_W, RAIL_NEW, RAIL_FIRST_ROW } from "./newWorkDrafts.js";
 import {
   tokenChip, readLinkState, readTokenRanges, insertToken, insertPickedToken, insertPickedText, attachPastedImage, attachPaths, attachPickedFiles,
@@ -225,7 +226,7 @@ const KEYS = [
  *   railOrder: string[], railIndex: number, deleted: import("../model/newWork.js").NwDraft | null, closedMenu: PickerKey | "plus" | "model" | null, closedAt: number,
  *   plusMode: PlusMode, docs: any, note: any, lastValue: string, imageDir: Promise<string | null> | null, lastImageNumber: number,
  *   name: any, isNameFocused: boolean, draftId: string | null, opened: import("../model/newWork.js").NwPrompt,
- *   given: import("../model/newWork.js").NwPrompt | null, picks: { choice: NwChoice, lead: string | null } | null }} NwState
+ *   given: import("../model/newWork.js").NwPrompt | null, fromPr: string | null, picks: { choice: NwChoice, lead: string | null } | null }} NwState
  */
 
 /** @param {any} view @returns {NwState | null} */
@@ -262,7 +263,7 @@ export const init = ({ view, cx }) => {
     plusMode: "list", docs, note, lastValue: input.value(), imageDir: null, lastImageNumber: 0,
     name, isNameFocused: false,
     // The open draft, and what the prompt was opened with (a draft's words, or nothing).
-    draftId: openDraft?.id ?? null, opened: openDraft ? getDraftPrompt(openDraft) : opening.given ?? EMPTY_PROMPT, given: opening.given, picks: null,
+    draftId: openDraft?.id ?? null, opened: openDraft ? getDraftPrompt(openDraft) : opening.given ?? EMPTY_PROMPT, given: opening.given, picks: null, fromPr: opening.fromPr,
   };
   view.newWork = nw;
   cx.bind_keys(KEYS);
@@ -384,7 +385,7 @@ const readDraft = (nw) => (nw.input.tokens().length ? nw.input.content() : nw.in
 
 // The open prompt as full screen hands it over: its words (with tokens), name, branch and open draft.
 /** @param {NwState} nw @returns {import("../model/newWork.js").NwHandoff} */
-const readHandoff = (nw) => ({ content: readDraft(nw), name: nw.name.value(), branch: nw.branch.value(), draftId: nw.draftId, given: nw.given });
+const readHandoff = (nw) => ({ content: readDraft(nw), name: nw.name.value(), branch: nw.branch.value(), draftId: nw.draftId, given: nw.given, fromPr: nw.fromPr });
 
 // ── What the dialog reads ──
 
@@ -854,6 +855,8 @@ const handleDiscard = ({ view }) => {
 const closeDialog = (nw) => {
   forgetNewWork(nw.overlay);
   if (nw.overlay) closeOverlay(nw.overlay);
+  // Back to the PR's row it was opened from; a start leaves the keyboard with its agent.
+  if (nw.fromPr && nw.settled !== "started") askGithubListFocus(nw.fromPr);
 };
 
 /** @param {{ view: any, step: number, cx: any }} params */

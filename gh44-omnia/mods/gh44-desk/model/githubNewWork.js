@@ -14,8 +14,8 @@ export const getPrToken = ({ url, number, title }) => {
 };
 
 // A new worktree takes the PR's branch. A fork's is not on origin: left to be typed.
-/** @param {{ url: string, number: number, title: string, branch: string, isFork: boolean }} pr @returns {import("./newWork.js").NwHandoff} */
-export const getPrHandoff = (pr) => ({ content: "", name: "", branch: pr.isFork ? "" : pr.branch, draftId: null, token: getPrToken(pr) });
+/** @param {{ id: string, url: string, number: number, title: string, branch: string, isFork: boolean }} pr @returns {import("./newWork.js").NwHandoff} */
+export const getPrHandoff = (pr) => ({ content: "", name: "", branch: pr.isFork ? "" : pr.branch, draftId: null, token: getPrToken(pr), fromPr: pr.id });
 
 // New work's [where] value for the PR's repo: the open space of its main checkout; on another machine
 // a space of the repo there, the PR's branch first; else the repo by its folder's name.

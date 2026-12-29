@@ -67,5 +67,9 @@ test("an item copies, opens the details or starts the skill picked", () => {
   assert.equal(readStore("nwDemo").length, 1);
   assert.match(JSON.stringify(readStore("nwDemo")[0]), /#1277 debug/);
   assert.ok(rows().find((r) => r.id === row.id).agent, "Agents on it");
+  github.runGithubMenuItem({ id: row.id, item: "newWork", cx });
+  assert.equal(state.overlays.at(-1).props.part, "newWork");
+  assert.match(JSON.stringify(readStore("nwOpen")), new RegExp(`${row.number}`), "the PR goes along");
+  assert.equal(readStore("nwDemo").length, 1, "nothing starts");
   assert.throws(() => github.runGithubMenuItem({ id: row.id, item: "nope", cx }), /unknown PR menu item/);
 });

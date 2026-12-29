@@ -17,7 +17,7 @@
 //   pickGithubScope(scope)  pickGithubFilter({ field, value })  clearGithubFilter(field)  clearGithubFilters()
 //   saveGithubSet(name)  useGithubSet(id)  removeGithubSet(id)  renameGithubSet({ id, name })  updateGithubSet(id)
 //   setGithubChoice({ typeId, choice })  requestGithubSkills()
-//   runGithubMenuItem({ id, item, cx })  an item of a row's ▾ menu
+//   runGithubMenuItem({ id, item, cx })  an item of a row's ▾ menu; openGithubNewWork(id) its New work with a prompt
 //   runGithubAction({ id, cx })  openGithubUrl({ url, cx })
 //   markGithubSeen(id)          its news is seen; the three ways to open a PR call it (these two and openGithubDetails)
 import { shared, spaces } from "herdr";
@@ -48,7 +48,7 @@ import { readSettings } from "./settings.js";
 import { getAvatar, setShownPeople } from "./githubAvatars.js";
 import { openGithubDetails } from "./githubDetailsDialog.js";
 import { isStarting, startPrAgent } from "./githubRun.js";
-import { openNewWork } from "./newWork.js";
+import { openPrNewWork } from "./githubNewWork.js";
 import { readOpenPanelTab } from "./panel.js";
 import { readStore, writeStore } from "./shared.js";
 import { keepForRun } from "./runCache.js";
@@ -470,6 +470,15 @@ export const readGithubMenu = (id) => {
   }) };
 };
 
+// New work on the PR's repo with the PR in its prompt; nothing starts until it is submitted.
+/** @param {string} id */
+export const openGithubNewWork = (id) => {
+  const found = findRow(id);
+  if (!found) return;
+  markGithubSeen(id);
+  openPrNewWork({ pr: found.row.pr, repo: found.repo });
+};
+
 // A picked item of it. A skill starts by the rules of the row's button.
 /** @param {{ id: string, item: string, cx: any }} params */
 export const runGithubMenuItem = ({ id, item, cx }) => {
@@ -490,8 +499,7 @@ export const runGithubMenuItem = ({ id, item, cx }) => {
   };
   switch (/** @type {import("../model/githubMenu.js").GithubMenuActId} */ (item)) {
     case "newWork":
-      markGithubSeen(id);
-      openNewWork();
+      openGithubNewWork(id);
       return;
     case "open":
       openGithubUrl({ url: pr.url, cx });

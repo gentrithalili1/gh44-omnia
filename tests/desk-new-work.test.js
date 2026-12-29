@@ -405,6 +405,8 @@ test("a new worktree's branch is typed and cleaned, never guessed: Start waits f
   assert.equal(cleanBranch("  my new feature!! "), "my-new-feature");
   assert.equal(cleanBranch("feat/THU-12 fix"), "feat/THU-12-fix");
   assert.equal(cleanBranch("/-x-/"), "x");
+  for (const name of ["feat/#12+odd", "fix--two", "user@fix", "fix/ümlaut", "dependabot/npm_and_yarn/x-1.2"]) assert.equal(cleanBranch(name), name, "a PR's branch stays");
+  assert.deepEqual(["a..b", "x.lock", "$(x)", "a;b", "=x"].map(cleanBranch).filter((name) => /[$;()=]/.test(name)), []);
   const start = (extra) => getStartProblem({ text: "Fix THU-5448 https://github.com/o/web/pull/51", checkout: "new", branch: "", isLocal: true, ...extra });
   // The field is what counts: an empty one waits, whatever the prompt says.
   assert.equal(start({}), "branch");

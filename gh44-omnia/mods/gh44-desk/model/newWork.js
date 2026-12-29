@@ -153,6 +153,9 @@ const HC_NAME_MAX = 32;
 export const NEW_BRANCH = "new:";
 // A typed branch name: git's forbidden characters and runs go to "-".
 const BRANCH_BAD = /[^A-Za-z0-9._/-]+/g;
+// A name git takes as it is (a PR's feat/#12+x or fix--y), in characters no shell reads: kept, or a
+// new worktree would make another branch, from the default one.
+const BRANCH_GOOD = /^(?!.*(?:\.\.|\/\/|\/\.|\.lock(?:\/|$)))[\p{L}\p{N}_][\p{L}\p{N}._/#+@=,-]*(?<![/.-])$/u;
 
 /**
  * keptCheckout: your last checkout pick, while the row you clicked filled in another; the next open uses it.
@@ -615,7 +618,7 @@ export const getHcName = (name) => name.toLowerCase().replace(/[^a-z0-9_-]+/g, "
 
 // A typed branch name git takes: spaces and other characters to "-", no "-" or "/" at the ends.
 /** @param {string} typed */
-export const cleanBranch = (typed) => typed.trim().replace(BRANCH_BAD, "-").replace(/-{2,}/g, "-").replace(/^[-/.]+|[-/.]+$/g, "");
+export const cleanBranch = (typed) => BRANCH_GOOD.test(typed.trim()) ? typed.trim() : typed.trim().replace(BRANCH_BAD, "-").replace(/-{2,}/g, "-").replace(/^[-/.]+|[-/.]+$/g, "");
 
 // The branch a new worktree's field fills in until you type in it: a ticket's ID in the prompt (as
 // the New agent box does; lowercase under a lead, as omnia-child names it); "" for none.

@@ -6,11 +6,6 @@
       "name": "gh44-agent-session",
       "source": "./gh44-agent-session",
       "description": "Agent session: easier to read Claude Code conversations in Herdr panes, set in Omnia's ⚙ › Agent session."
-    },
-    {
-      "name": "gh44-agent-mail",
-      "source": "./gh44-agent-mail",
-      "description": "Agent mail: Omnia's messages reach Claude beside the prompt box, so an unsent draft is never touched or submitted."
     }
   ]
 }

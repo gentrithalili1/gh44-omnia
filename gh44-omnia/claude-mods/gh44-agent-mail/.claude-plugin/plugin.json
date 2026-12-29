@@ -1,7 +1,0 @@
-{
-  "name": "gh44-agent-mail",
-  "version": "0.1.0",
-  "description": "Agent mail: Omnia's messages reach Claude beside the prompt box, so an unsent draft is never touched or submitted.",
-  "author": { "name": "gh44-omnia" },
-  "license": "MIT"
-}

@@ -265,7 +265,7 @@ install_rules() {
 }
 
 # The Claude Code mods in claude-mods/ (gh44-agent-session: how the conversation looks, set in
-# ⚙ › Agent session; gh44-agent-mail: agent messages that never touch an unsent draft) form one folder marketplace, gh44-omnia, that Claude reads in place: --dev
+# ⚙ › Agent session) form one folder marketplace, gh44-omnia, that Claude reads in place: --dev
 # points it at this checkout, else at a copy in ~/.local/share/gh44-omnia/claude-mods. A running
 # Claude picks a change up after /reload-plugins.
 # Setup adds the marketplace and installs no mod: a fresh install keeps Claude Code's stock
@@ -273,7 +273,6 @@ install_rules() {
 # it is.
 CLAUDE_MARKETPLACE=gh44-omnia
 CLAUDE_MOD_HINT="claude plugin install gh44-agent-session@$CLAUDE_MARKETPLACE --scope user"
-CLAUDE_MAIL_HINT="claude plugin install gh44-agent-mail@$CLAUDE_MARKETPLACE --scope user"
 # Former ids of those mods, uninstalled so a renamed mod does not run twice.
 FORMER_CLAUDE_MODS="gh44-conversation"
 install_claude_mods() {
@@ -304,7 +303,7 @@ install_claude_mods() {
   for mod in $FORMER_CLAUDE_MODS; do
     claude plugin uninstall "$mod@$CLAUDE_MARKETPLACE" > /dev/null 2>&1 || true
   done
-  ui_ok "Claude mods" "marketplace $CLAUDE_MARKETPLACE added, no mod on; Agent session look: $CLAUDE_MOD_HINT; agent messages beside your draft: $CLAUDE_MAIL_HINT"
+  ui_ok "Claude mods" "marketplace $CLAUDE_MARKETPLACE added, no mod on; Agent session look: $CLAUDE_MOD_HINT"
 }
 
 install_themes() {

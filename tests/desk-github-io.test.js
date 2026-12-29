@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 
 // Herdr, as much of it as the GitHub tab's io reads. state is the test's to change.
-const state = { shared: {}, spaces: [], panes: [], terminals: [], agents: [], calls: [], runs: [], exec: async () => ({ code: 1, stdout: "", stderr: "" }) };
+const state = { shared: {}, spaces: [], panes: [], terminals: [], agents: [], calls: [], runs: [], exec: async () => ({ code: 1, stdout: "", stderr: "" }), notes: [], toasts: () => [state.notes, state.shared] };
 globalThis.__herdr = state;
 const HERDR = `const h = globalThis.__herdr;
 export const shared = (k) => h.shared[k]; export const setShared = (k, v) => { h.shared[k] = v; };
@@ -13,7 +13,7 @@ export const exec = (cmd, args, options) => { h.calls.push([cmd, args]); return 
 export const run = (name, params) => { h.runs.push([name, params]); };
 export const readTextFile = async () => null; export const writeTextFile = async () => {}; export const theme = () => ({}); export const props = () => ({});
 export const home = () => "/tmp"; export const keys = () => []; export const layoutOptions = () => ({}); export const nextCommand = () => null; export const updates = () => null; export const focused = () => null;
-export const notify = () => {}; export const openOverlay = () => {}; export const closeOverlay = () => {}; export const pickFiles = async () => null; export const pickFolder = async () => null; export const hc = async (args) => { h.calls.push(["hc", args]); return { code: 0, stdout: "", stderr: "" }; };`;
+export const notify = (n) => { h.notes.push(n); }; export const openOverlay = () => {}; export const closeOverlay = () => {}; export const pickFiles = async () => null; export const pickFolder = async () => null; export const hc = async (args) => { h.calls.push(["hc", args]); if (args[0] === "label") h.terminals = h.terminals.map((t) => (t.address === args[1] ? { ...t, labels: { ...t.labels, ...Object.fromEntries(args.slice(2).map((l) => l.split(/=(.*)/s))) } } : t)); return { code: 0, stdout: "", stderr: "" }; };`;
 registerHooks({ resolve: (s, c, next) => (s === "herdr" ? { url: `data:text/javascript,${encodeURIComponent(HERDR)}`, shortCircuit: true } : next(s, c)) });
 const github = await import("../gh44-omnia/mods/gh44-desk/io/github.js");
 const { readStore, writeStore } = await import("../gh44-omnia/mods/gh44-desk/io/shared.js");
@@ -212,6 +212,14 @@ test("live: one owner loads the count, and the list ahead with the tab closed; a
   assert.equal(failed.shownCount, 2);
 });
 
+// Herdr opens the tab of tab.new or space.new, and hc puts labels on its terminal.
+const openTabOf = ({ space, name, tab = name, folder }, address) => {
+  const own = { id: `tab-${address}`, name: tab };
+  state.spaces = space ? state.spaces.map((s) => (s.id === space ? { ...s, tabs: [...s.tabs, own] } : s)) : [...state.spaces, { id: "new", folder, tabs: [own] }];
+  state.panes = [{ pane: `p-${address}`, terminal: address, tab: own.id, cwd: folder }];
+  state.terminals = [{ address, state: "live", labels: {}, program: { agent: true } }];
+};
+
 test("live: a double click starts one agent in the repo's space, labels it with the PR and leaves the stage alone", async () => {
   // Skills listed without the default one: its button opens the page. A listed one runs.
   const id = github.readGithub().groups[0].rows[0].id;
@@ -233,13 +241,26 @@ test("live: a double click starts one agent in the repo's space, labels it with 
   assert.equal(github.readGithubDetails(id)?.row.action.kind, "run");
   github.runGithubAction({ id, cx });
   assert.equal(github.readGithubDetails(id)?.row.action.kind, "starting", "while git runs");
+  assert.equal(github.readGithubDetails(id)?.row.step, "Fetching…");
   github.runGithubAction({ id, cx });
   await settle(200);
   assert.equal(state.runs.length, 1);
   const [name, params] = state.runs[0];
   assert.equal(name, "tab.new");
   assert.deepEqual([params.space, params.folder, params.task, params.focus], ["s1", "/code/shop", "/review-pr https://github.com/o/shop/pull/1", false]);
-  assert.equal(github.readGithubDetails(id)?.row.action.kind, "starting");
+  assert.equal(github.readGithubDetails(id)?.row.step, "Starting…");
+  // Its tab is open, Claude has not reported: the row has its agent, and a click goes there.
+  const home = state.spaces;
+  openTabOf(params, "t5");
+  await tick();
+  await settle(200);
+  await tick();
+  const { action, agent, step } = github.readGithubDetails(id).row;
+  assert.deepEqual([action.kind, agent.id, agent.state, step], ["agent", "t5", "working", null]);
+  assert.equal(readStore("active"), active);
+  github.runGithubMenuItem({ id, item: "skill:review-pr", cx });
+  await settle(200);
+  assert.equal(state.runs.filter(([n]) => n === "tab.new").length, 1, "a second start from the menu");
   state.agents = [{ address: "t5", space: "s1", tab_name: params.name, status: "working" }];
   await tick();
   await settle(200);
@@ -247,7 +268,50 @@ test("live: a double click starts one agent in the repo's space, labels it with 
   assert.ok(label, "the agent has the PR's label");
   assert.ok(readStore("tabs").some((t) => t.root === "t5"));
   assert.equal(readStore("active"), active);
-  assert.equal(github.readGithubDetails(id)?.row.action.kind, "run");
+  Object.assign(state, { agents: [], terminals: [], panes: [], spaces: home });
+  await settle();
+  assert.equal(github.readGithubDetails(id)?.row.action.kind, "run", "its tab is gone");
+});
+
+test("live: a tab that never opens says so and can start again; one left without its label by a reload is taken over", async () => {
+  const id = github.readGithub().groups[0].rows[0].id;
+  const home = state.spaces;
+  const clock = Date.now;
+  let late = 0;
+  Date.now = () => clock() + late;
+  state.runs = [];
+  github.runGithubAction({ id, cx });
+  await settle(200);
+  assert.equal(github.readGithubDetails(id).row.step, "Starting…");
+  late = 31_000;
+  await tick();
+  await settle(200);
+  assert.match(JSON.stringify(state.toasts()), /its tab did not open/);
+  assert.equal(github.readGithubDetails(id).row.action.kind, "run");
+
+  // One of that name whose agent ended is a shell now: not taken over.
+  openTabOf(state.runs[0][1], "t7");
+  state.terminals = [{ ...state.terminals[0], program: { agent: false } }];
+  github.runGithubAction({ id, cx });
+  await settle(200);
+  assert.equal(state.runs.length, 2, "a new tab");
+  late += 31_000;
+  await tick();
+  await settle(200);
+  Object.assign(state, { terminals: [], panes: [], spaces: home, runs: state.runs.slice(0, 1) });
+
+  // Now it opened after all, with no label on it.
+  openTabOf(state.runs[0][1], "t6");
+  github.runGithubAction({ id, cx });
+  await settle(200);
+  await tick();
+  await settle(200);
+  assert.equal(state.runs.length, 1, "no second tab");
+  assert.equal(github.readGithubDetails(id).row.agent.id, "t6");
+  Object.assign(state, { agents: [], terminals: [], panes: [], spaces: home });
+  for (let i = 0; i < 2; i++) { await tick(); await settle(200); }
+  assert.equal(github.readGithubDetails(id).row.action.kind, "run", "a closed tab ends the start");
+  Date.now = clock;
 });
 
 test("live: on someone else's PR a review runs in the main checkout, any other skill in the PR's worktree, from the button and the menu", async () => {
@@ -273,9 +337,11 @@ test("live: on someone else's PR a review runs in the main checkout, any other s
     start();
     for (let i = 0; i < 3 && state.runs.length === 0; i++) { await settle(300); await tick(); }
     const [, params] = state.runs[0];
-    state.agents = [{ address: `r${params.folder}${params.task}`, space: params.space ?? "new", tab_name: params.name ?? params.tab, status: "working" }];
+    const home = state.spaces;
+    openTabOf(params, `r${params.task}`);
     for (let i = 0; i < 3; i++) { await tick(); await settle(200); }
-    state.agents = [];
+    Object.assign(state, { agents: [], terminals: [], panes: [], spaces: home });
+    for (let i = 0; i < 2; i++) { await tick(); await settle(200); }
     return [params.folder, params.task.split(" ")[0]];
   };
   const pick = (item) => () => github.runGithubMenuItem({ id, item, cx });

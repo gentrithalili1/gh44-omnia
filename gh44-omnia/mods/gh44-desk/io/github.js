@@ -31,7 +31,7 @@ import {
 import { getGithubGroups, getGithubRow, makePrAgentFinder } from "../model/githubList.js";
 import { GITHUB_TYPES, getChoiceOptions, getReviewSkills, getTypeChoice, isReviewRun, setTypeChoice } from "../model/githubTypes.js";
 import { getAgentDetails, getStatusDetails } from "../model/githubDetails.js";
-import { getRepoOptions, getShownRepo, toShownRepo } from "../model/githubRepos.js";
+import { START_STEPS, getRepoOptions, getShownRepo, toShownRepo } from "../model/githubRepos.js";
 import { getGithubMenu, getMenuSkill } from "../model/githubMenu.js";
 import { hasNoRoom, moveSets, toSetsKey } from "../model/githubSets.js";
 import { getSeen, markSeen } from "../model/githubNews.js";
@@ -47,7 +47,7 @@ import {
 import { readSettings } from "./settings.js";
 import { getAvatar, setShownPeople } from "./githubAvatars.js";
 import { openGithubDetails } from "./githubDetailsDialog.js";
-import { isStarting, startPrAgent } from "./githubRun.js";
+import { getStart, isStarting, startPrAgent } from "./githubRun.js";
 import { openPrNewWork } from "./githubNewWork.js";
 import { readOpenPanelTab } from "./panel.js";
 import { readStore, writeStore } from "./shared.js";
@@ -147,8 +147,9 @@ const toRows = ({ prs, repo }) => {
   const seen = getSeen({ stored: readStore(seenStore()), now });
   return prs.map((pr) => {
     const demoAgent = isDemo() ? members.find((m) => m.id === /** @type {Record<number, string>} */ (DEMO_PR_AGENTS)[pr.number]) : undefined;
-    const agent = demoAgent ?? findAgent(pr);
-    return getGithubRow({ pr, login, teams, agent, savedSkills, skills, isStarting: isStarting(pr.url), seen, now, getAvatar });
+    const start = getStart(pr.url);
+    const agent = demoAgent ?? start?.agent ?? findAgent(pr);
+    return getGithubRow({ pr, login, teams, agent, savedSkills, skills, step: start && !start.agent ? START_STEPS[start.step] : null, seen, now, getAvatar });
   });
 };
 

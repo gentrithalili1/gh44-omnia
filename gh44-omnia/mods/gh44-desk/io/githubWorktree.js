@@ -1,5 +1,5 @@
-// The folder a PR's agent works in. A review of someone else's PR: the main checkout, with the latest
-// fetched. Anything else: the checkout that has the PR's branch, moved up to the PR's head when that is
+// The folder a PR's agent works in. A review of someone else's PR: the main checkout as it is, moved up to
+// the latest behind the running review. Anything else: the checkout that has the PR's branch, moved up to the PR's head when that is
 // safe, else a new worktree on it, in the folder New work would pick (lib/omnia/worktree-path.js). The
 // branch tracks the PR's head, a fork's too, so a plain `git push` lands on the PR. Nothing local is reset,
 // overwritten or forced, and a step that fails takes back what the ones before it made. Thin.
@@ -7,13 +7,15 @@ import { exec } from "herdr";
 import { getWorktreePath } from "../lib/omnia/worktree-path.js";
 import { toMessage } from "../lib/omnia/guards.js";
 import { getBranchCheckout, getBranchProblem, getCheckoutSpace, getForkUrl, getGitFolder, getSplitText, isRemoteOf } from "../model/githubRepos.js";
+import { getSkillFetches } from "../model/githubTypes.js";
 import { loadLists, loadRepo, readRoot } from "./worktrees.js";
 
 /** @typedef {import("../model/githubTypes.js").GithubPr} GithubPr */
 /** @typedef {import("./worktrees.js").WtRepo} WtRepo */
 /** @typedef {{ branch: string, repo: string, oid: string, isFork: boolean }} PrHead repo: where the branch lives, "owner/name" */
-// space: the open one in the folder, null: open one. unpushed: commits GitHub does not have. fetchProblem: why the latest is missing. filesProblem: it is fetched, but the files are not on it. undo: takes back what was made.
-/** @typedef {{ folder: string, machine: string | null, space: string | null, kind: import("../model/githubRepos.js").StartPlaceKind, unpushed: number, fetchProblem: string | null, filesProblem: import("../model/githubRepos.js").FilesProblem | null, undo: () => Promise<void> }} PrFolder */
+// space: the open one in the folder, null: open one. unpushed: commits GitHub does not have. fetchProblem: why the latest is missing. filesProblem: it is fetched, but the files are not on it. undo: takes back what was made. update: brings the latest, once the agent has started.
+/** @typedef {{ folder: string, machine: string | null, space: string | null, kind: import("../model/githubRepos.js").StartPlaceKind, unpushed: number, fetchProblem: string | null, filesProblem: import("../model/githubRepos.js").FilesProblem | null, undo: () => Promise<void>, update?: () => Promise<LatestProblems> }} PrFolder */
+/** @typedef {{ fetchProblem: string | null, filesProblem: import("../model/githubRepos.js").FilesProblem | null }} LatestProblems */
 
 // A fetch, or a big repo's checkout, can take minutes.
 const SLOW_MS = 600_000;
@@ -25,6 +27,8 @@ const CLAIM_FOLDER = 'mkdir -p "$1" || exit 2; shift; for p; do mkdir "$p" 2>/de
 // core.hooksPath may be a folder in the repo: a fork's checkout would run the fork's own scripts.
 const NO_HOOKS = ["-c", "core.hooksPath=/dev/null"];
 const NO_COMMIT = "0".repeat(40);
+// git's own clean-up locks refs, beside a review that fetches.
+const NO_CLEANUP = ["-c", "gc.auto=0", "-c", "maintenance.auto=false"];
 
 /** @param {{ repo: WtRepo, args: string[], cwd?: string, timeout?: number }} params No remote asks for a password: there is nowhere to type it. */
 const git = async ({ repo, args, cwd = repo.main, timeout = SLOW_MS }) => {
@@ -98,13 +102,13 @@ const gitWhenFree = async ({ cx, ...params }) => {
   }
 };
 
-// Starts in one repo update it in turn: git fails the second of two fetches that move the same ref.
-// By main checkout, since when; a turn cut off with its copy runs out.
+// Starts that move the same branch do it in turn: git fails the second of two fetches that move one ref.
+// By main checkout and branch, "" for the main checkout's own; since when. A turn cut off with its copy runs out.
 /** @type {Map<string, number>} */
 const turns = new Map();
-/** @template T @param {{ repo: WtRepo, cx: any, work: () => Promise<T> }} params @returns {Promise<T>} */
-const inTurn = async ({ repo, cx, work }) => {
-  const key = JSON.stringify([repo.on, repo.main]);
+/** @template T @param {{ repo: WtRepo, branch?: string, cx: any, work: () => Promise<T> }} params @returns {Promise<T>} */
+const inTurn = async ({ repo, branch = "", cx, work }) => {
+  const key = JSON.stringify([repo.on, repo.main, branch]);
   while (Date.now() - (turns.get(key) ?? 0) < LATEST_WAIT_MS) await cx.sleep(LOCK_WAIT_MS);
   const since = Date.now();
   turns.set(key, since);
@@ -133,7 +137,7 @@ const moveUp = async ({ repo, folder, branch, latest, hooks = [] }) => {
   if (status.code !== 0) return { kind: "refused" };
   if (status.out === "") {
     // --no-overwrite-ignore: git would replace an ignored file that the commit tracks, and keep no copy.
-    const args = [...hooks, "-c", "merge.autoStash=false", "merge", "--quiet", "--ff-only", "--no-overwrite-ignore", latest];
+    const args = [...hooks, ...NO_CLEANUP, "-c", "merge.autoStash=false", "merge", "--quiet", "--ff-only", "--no-overwrite-ignore", latest];
     const merged = await git({ repo, cwd: folder, args });
     if (merged.code === 0) return null;
     if (LOCKED.test(merged.err)) return { kind: "busy" };
@@ -189,15 +193,19 @@ const claimFolder = async ({ repo, branch }) => {
 };
 
 // A new worktree on the PR's branch, made as a whole or not at all.
-/** @param {{ repo: WtRepo, head: PrHead, cx: any }} params @returns {Promise<Pick<PrFolder, "folder" | "unpushed" | "undo">>} */
-const makeWorktree = async ({ repo, head, cx }) => {
+/** @param {{ repo: WtRepo, head: PrHead, fetched: () => Promise<{ commit: string, remote: string }>, onStep: OnStep }} params @returns {Promise<Pick<PrFolder, "folder" | "unpushed" | "undo">>} */
+const makeWorktree = async ({ repo, head, fetched, onStep }) => {
   const { branch } = head;
   const ref = `refs/heads/${branch}`;
   const local = await git({ repo, args: ["rev-parse", "--verify", "--quiet", ref] });
   const old = local.code === 0 ? local.out : null;
   const tracking = old ? await checkTracking({ repo, head }) : "nothing";
-  await checkForkBranch({ repo, head });
-  const { commit, remote } = await fetchHead({ repo, head, cx });
+  // Both ask GitHub, so at once; the fetch ends either way, and the fork's own reason goes first.
+  const [own, fetch] = await Promise.allSettled([checkForkBranch({ repo, head }), fetched()]);
+  if (own.status === "rejected") throw own.reason;
+  if (fetch.status === "rejected") throw fetch.reason;
+  const { commit, remote } = fetch.value;
+  onStep("worktree");
   const isBehind = old !== null && old !== commit && await isAncestor({ repo, older: old, newer: commit });
   if (old && old !== commit && !isBehind && !(await isAncestor({ repo, older: commit, newer: old }))) {
     throw new Error(getSplitText({ branch, isReplaced: await isReplaced({ repo, head, old }) }));
@@ -240,11 +248,11 @@ const makeWorktree = async ({ repo, head, cx }) => {
 };
 
 // The checkout that has the PR's branch, moved up to the PR's head. What stops that goes in the toast.
-/** @param {{ repo: WtRepo, head: PrHead, folder: string, cx: any }} params @returns {Promise<Pick<PrFolder, "fetchProblem" | "filesProblem">>} */
-const updateCheckout = async ({ repo, head, folder, cx }) => {
+/** @param {{ repo: WtRepo, head: PrHead, folder: string, fetched: () => Promise<{ commit: string }> }} params @returns {Promise<LatestProblems>} */
+const updateCheckout = async ({ repo, head, folder, fetched }) => {
   let latest;
   try {
-    latest = (await fetchHead({ repo, head, cx, timeout: LATEST_WAIT_MS })).commit;
+    latest = (await fetched()).commit;
   } catch (error) {
     return { fetchProblem: toMessage(error), filesProblem: null };
   }
@@ -256,21 +264,44 @@ const updateCheckout = async ({ repo, head, folder, cx }) => {
   }
 };
 
+/** @typedef {(step: import("../model/githubRepos.js").StartStep) => void} OnStep */
+
+// The repo and its checkouts, and the PR's branch on its way, while GitHub is asked who the PR's head is.
+// The list knows the branch of a PR from the repo itself; the head has the last word.
+/** @param {{ pr: GithubPr, repo: import("../model/githubRepos.js").GithubRepo, cx: any }} params */
+const lookUp = async ({ pr, repo: known, cx }) => {
+  const at = getGitFolder({ repo: known, branch: pr.branch });
+  const repo = at ? await loadRepo({ folder: at.folder, on: at.machine }) : null;
+  if (!repo) throw new Error(`open a space in ${known.repo} first`);
+  const { checkouts } = await loadLists(repo);
+  /** @param {PrHead} head */
+  const fetch = (head) => inTurn({ repo, branch: head.branch, cx, work: () => fetchHead({ repo, head, cx, timeout: checkouts.some((c) => c.branch === head.branch) ? LATEST_WAIT_MS : SLOW_MS }) });
+  const early = pr.isFork ? null : fetch({ branch: pr.branch, repo: known.repo, oid: "", isFork: false });
+  // Its failure counts only where it is used.
+  early?.catch(() => {});
+  /** @param {PrHead} head */
+  const fetched = (head) => (early && !head.isFork && head.branch === pr.branch ? early : fetch(head));
+  return { repo, checkouts, fetched };
+};
+
 // Throws the reason when there is no folder to start in; nothing is left behind then.
-/** @param {{ pr: GithubPr, repo: import("../model/githubRepos.js").GithubRepo, cx: any }} params @returns {Promise<PrFolder>} */
-export const preparePrFolder = async ({ pr, repo: known, cx }) => {
-  const { repo: name, spaces } = known;
-  const head = await loadHead({ pr, repo: name });
+/** @param {{ pr: GithubPr, repo: import("../model/githubRepos.js").GithubRepo, cx: any, onStep?: OnStep }} params @returns {Promise<PrFolder>} */
+export const preparePrFolder = async ({ pr, repo: known, cx, onStep = () => {} }) => {
+  const listed = getBranchProblem(pr.branch);
+  if (listed) throw new Error(listed);
+  onStep("fetching");
+  const [asked, local] = await Promise.allSettled([loadHead({ pr, repo: known.repo }), lookUp({ pr, repo: known, cx })]);
+  if (asked.status === "rejected") throw asked.reason;
+  const head = asked.value;
   const problem = getBranchProblem(head.branch);
   if (problem) throw new Error(problem);
-  const at = getGitFolder({ repo: known, branch: head.branch });
-  const repo = at ? await loadRepo({ folder: at.folder, on: at.machine }) : null;
-  if (!repo) throw new Error(`open a space in ${name} first`);
-  const { checkouts } = await loadLists(repo);
-  const found = getBranchCheckout({ checkouts, branch: head.branch, main: repo.main, machine: repo.on, spaces });
-  if (!found) return { ...await makeWorktree({ repo, head, cx }), machine: repo.on, space: null, kind: "made", fetchProblem: null, filesProblem: null };
+  if (local.status === "rejected") throw local.reason;
+  const { repo, checkouts } = local.value;
+  const fetched = () => local.value.fetched(head);
+  const found = getBranchCheckout({ checkouts, branch: head.branch, main: repo.main, machine: repo.on, spaces: known.spaces });
+  if (!found) return { ...await makeWorktree({ repo, head, fetched, onStep }), machine: repo.on, space: null, kind: "made", fetchProblem: null, filesProblem: null };
   await checkTracking({ repo, head });
-  const latest = await inTurn({ repo, cx, work: () => updateCheckout({ repo, head, folder: found.folder, cx }) });
+  const latest = await updateCheckout({ repo, head, folder: found.folder, fetched });
   // Switched while git fetched: the skill would work on another branch.
   if (latest.filesProblem?.kind === "branch") throw new Error(`the folder that had ${head.branch} just switched to ${latest.filesProblem.branch || "no branch"}. Start it again`);
   const kind = found.isMain ? "main" : found.space ? "open" : "existing";
@@ -287,42 +318,65 @@ const readDefaultBranch = async (repo) => {
   return /^ref: refs\/heads\/(\S+)\s+HEAD$/m.exec(asked.out)?.[1] ?? null;
 };
 
-// The main checkout's files moved up to origin's default branch.
-/** @param {{ repo: WtRepo, folder: string }} params */
-const updateFiles = async ({ repo, folder }) => {
-  const branch = await readDefaultBranch(repo);
-  return branch ? moveUp({ repo, folder, branch, latest: `refs/remotes/origin/${branch}` }) : { kind: /** @type {const} */ ("unknown") };
-};
+// Where a review's fetch puts origin's default branch. Not origin's own copy: a fetch of the review itself
+// that moves the same ref would fail. Nor FETCH_HEAD, which a review reads its PR from.
+const LATEST_REF = "refs/omnia/latest";
 
-// The latest of origin and the PR's head, with no local branch for it, then the checkout's files.
-// Nothing here stops the review: what went wrong goes in its toast.
-/** @param {{ repo: WtRepo, folder: string, number: number, cx: any }} params @returns {Promise<Pick<PrFolder, "fetchProblem" | "filesProblem">>} */
+// When a skill that may fetch the default branch itself last started, by main checkout.
+/** @type {Map<string, number>} */
+const ownFetches = new Map();
+
+// Origin's default branch fetched, no other one, and the main checkout's files moved up to it. number: a PR
+// whose head comes along, for a skill that does not fetch it.
+/** @param {{ repo: WtRepo, folder: string, number: number | null, cx: any }} params @returns {Promise<LatestProblems>} */
 const getLatest = async ({ repo, folder, number, cx }) => {
+  /** @type {string | null} */
+  let branch;
+  let latest = "";
+  /** @type {string} */
+  let copy;
+  let before = "";
   try {
-    for (const what of [[], [`refs/pull/${number}/head`]]) {
-      const r = await gitWhenFree({ repo, cx, args: ["fetch", "--quiet", "origin", ...what], timeout: LATEST_WAIT_MS });
-      if (r.code !== 0) return { fetchProblem: getReason(r.err), filesProblem: null };
-    }
+    // Origin may not answer in time.
+    branch = await readDefaultBranch(repo).catch(() => null);
+    if (!branch) return { fetchProblem: null, filesProblem: { kind: "unknown" } };
+    copy = `refs/remotes/origin/${branch}`;
+    before = (await git({ repo, args: ["rev-parse", "--verify", "--quiet", copy] })).out;
+    const what = [`+refs/heads/${branch}:${LATEST_REF}`, ...(number === null ? [] : [`refs/pull/${number}/head`])];
+    // --refmap=: the configured refs stay where they are.
+    const r = await gitWhenFree({ repo, cx, timeout: LATEST_WAIT_MS, args: [...NO_CLEANUP, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--refmap=", "origin", ...what] });
+    if (r.code !== 0) return { fetchProblem: getReason(r.err), filesProblem: null };
+    latest = await mustGit({ repo, args: ["rev-parse", "--verify", `${LATEST_REF}^{commit}`] });
   } catch (error) {
     return { fetchProblem: toMessage(error), filesProblem: null };
   }
   try {
-    return { fetchProblem: null, filesProblem: await updateFiles({ repo, folder }) };
+    const filesProblem = await moveUp({ repo, folder, branch, latest });
+    // Origin's copy too, unless it moved meanwhile or a review may be fetching it right now.
+    if (Date.now() - (ownFetches.get(repo.main) ?? 0) > LATEST_WAIT_MS) await git({ repo, args: ["update-ref", copy, latest, before || NO_COMMIT] });
+    return { fetchProblem: null, filesProblem };
   } catch (error) {
     console.log(`gh44-desk: ${folder} not updated: ${toMessage(error)}`);
     return { fetchProblem: null, filesProblem: { kind: "unknown" } };
+  } finally {
+    await git({ repo, args: ["update-ref", "-d", LATEST_REF] }).catch(() => {});
   }
 };
 
-/** @param {{ pr: GithubPr, repo: import("../model/githubRepos.js").GithubRepo, cx: any }} params @returns {Promise<PrFolder>} */
-export const prepareReviewFolder = async ({ pr, repo: known, cx }) => {
+// Only looks here, so the review can start at once; update() then brings the latest.
+/** @param {{ pr: GithubPr, skill: string, repo: import("../model/githubRepos.js").GithubRepo, cx: any }} params @returns {Promise<PrFolder & { update: () => Promise<LatestProblems> }>} */
+export const prepareReviewFolder = async ({ pr, skill, repo: known, cx }) => {
   const at = getGitFolder({ repo: known, branch: null });
   const repo = at ? await loadRepo({ folder: at.folder, on: at.machine }) : null;
   if (!repo) throw new Error(`open a space in ${known.repo} first`);
   const { checkouts } = await loadLists(repo);
   const main = checkouts.find((c) => c.path === repo.main);
   if (!main) throw new Error(`${known.name} has no main checkout`);
-  const latest = await inTurn({ repo, cx, work: () => getLatest({ repo, folder: main.path, number: pr.number, cx }) });
+  const fetches = getSkillFetches(skill);
+  if (fetches === "more") ownFetches.set(repo.main, Date.now());
   const space = getCheckoutSpace({ checkouts, path: main.path, machine: repo.on, spaces: known.spaces });
-  return { folder: main.path, machine: repo.on, space, kind: "review", unpushed: 0, ...latest, undo: async () => {} };
+  return {
+    folder: main.path, machine: repo.on, space, kind: "review", unpushed: 0, fetchProblem: null, filesProblem: null, undo: async () => {},
+    update: () => inTurn({ repo, cx, work: () => getLatest({ repo, folder: main.path, number: fetches === "nothing" ? pr.number : null, cx }) }),
+  };
 };

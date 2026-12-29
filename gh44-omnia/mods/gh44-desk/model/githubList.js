@@ -19,10 +19,11 @@ import { OPEN_CHOICE, OPEN_LABEL, getGithubType, getGithubTypeId, getGithubTypeR
 /** @typedef {{ kind: "agent" | "run" | "open" | "starting", label: string, tip: string, skill: string | null, url: string }} GithubAction */
 // news: the latest thing someone else did that concerns me: { kind: "asked" | "askedAgain" | "commented" | "replied" | "approved" | "changesRequested",
 // by, avatar, at (ISO), team (the team of mine that was asked, else null), isNew (not seen yet) } | null
+// step: what a start is at, "Fetching…", until its tab is open.
 // avatar: a picture's image() path, null while it is missing. age: the PR's, "2d". A label's color: "#rrggbb" from GitHub.
 /**
  * @typedef {{ id: string, number: number, title: string, url: string, typeId: GithubTypeId, typeLabel: string, icon: string, tone: string,
- *   author: string, avatar: string | null, age: string | null, additions: number, deletions: number, labels: { name: string, color: string | null }[], group: GithubGroupId, reason: GithubPart[], agent: GithubAgent | null, action: GithubAction,
+ *   author: string, avatar: string | null, age: string | null, additions: number, deletions: number, labels: { name: string, color: string | null }[], group: GithubGroupId, reason: GithubPart[], agent: GithubAgent | null, action: GithubAction, step: string | null,
  *   news: (import("./githubNews.js").GithubNews & { avatar: string | null }) | null, pr: GithubPr }} GithubRow
  */
 /** @typedef {{ id: GithubGroupId, label: string, count: number, isFolded: boolean, rows: GithubRow[] }} GithubGroup */
@@ -146,21 +147,22 @@ const getOpenUrl = ({ pr, login, typeId }) => {
 };
 
 // skills: the installed skills' names; null while they are not listed, and then every one counts.
-/** @param {{ pr: GithubPr, choice: string, agent: GithubAgent | null, skills: string[] | null, isStarting: boolean, openUrl: string }} params @returns {GithubAction} */
-const getAction = ({ pr, choice, agent, skills, isStarting, openUrl }) => {
+/** @param {{ pr: GithubPr, choice: string, agent: GithubAgent | null, skills: string[] | null, step: string | null, openUrl: string }} params @returns {GithubAction} */
+const getAction = ({ pr, choice, agent, skills, step, openUrl }) => {
+  // Before the rest: any skill may be starting, whatever the type's own is.
+  if (step) return { kind: "starting", label: step, tip: `${step.replace("…", "")} for #${pr.number}`, skill: null, url: pr.url };
   if (agent && isOnIt(agent)) return { kind: "agent", label: "Go to agent", tip: `Go to ${agent.name}`, skill: null, url: pr.url };
   if (choice === OPEN_CHOICE) return { kind: "open", label: "Open", tip: OPEN_LABEL, skill: null, url: openUrl };
   if (skills && !skills.includes(choice)) return { kind: "open", label: "Open", tip: `${OPEN_LABEL} (/${choice} is not installed)`, skill: null, url: openUrl };
-  if (isStarting) return { kind: "starting", label: "Starting", tip: `Starting /${choice} on #${pr.number}`, skill: choice, url: pr.url };
   return { kind: "run", label: choice, tip: `Run /${choice} on #${pr.number}`, skill: choice, url: pr.url };
 };
 
 /**
  * @param {{ pr: GithubPr, login: string | null, teams: string[], agent: GithubAgent | null, savedSkills: unknown, skills: string[] | null,
- *   isStarting: boolean, seen: Parameters<typeof getPrNews>[0]["seen"], now: number, getAvatar?: (login: string) => string | null }} params
+ *   step?: string | null, seen: Parameters<typeof getPrNews>[0]["seen"], now: number, getAvatar?: (login: string) => string | null }} params
  * @returns {GithubRow}
  */
-export const getGithubRow = ({ pr, login, teams, agent, savedSkills, skills, isStarting, seen, now, getAvatar = () => null }) => {
+export const getGithubRow = ({ pr, login, teams, agent, savedSkills, skills, step = null, seen, now, getAvatar = () => null }) => {
   const news = getPrNews({ pr, teams, seen });
   const typeId = getGithubTypeId({ pr, login });
   const type = getGithubType(typeId);
@@ -173,7 +175,7 @@ export const getGithubRow = ({ pr, login, teams, agent, savedSkills, skills, isS
     author: pr.author, avatar: getAvatar(pr.author), age, additions: pr.additions, deletions: pr.deletions,
     labels: pr.labels.map((name) => ({ name, color: pr.labelColors[name] ?? null })),
     group: getGithubGroupId({ pr, login, teams, agent, isNews: news?.isNew === true, typeId }), reason, agent, news: news && { ...news, avatar: getAvatar(news.by) },
-    action: getAction({ pr, agent, skills, isStarting, choice: getTypeChoice({ saved: savedSkills, typeId }), openUrl: getOpenUrl({ pr, login, typeId }) }), pr,
+    action: getAction({ pr, agent, skills, step, choice: getTypeChoice({ saved: savedSkills, typeId }), openUrl: getOpenUrl({ pr, login, typeId }) }), step, pr,
   };
 };
 

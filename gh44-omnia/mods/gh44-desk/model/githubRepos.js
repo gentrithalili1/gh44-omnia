@@ -132,6 +132,10 @@ export const getBranchCheckout = ({ checkouts, branch, main, machine, spaces }) 
 };
 
 /** @typedef {"open" | "existing" | "made" | "main" | "review"} StartPlaceKind */
+/** @typedef {"fetching" | "worktree" | "starting"} StartStep */
+/** @type {Record<StartStep, string>} */
+export const START_STEPS = { fetching: "Fetching…", worktree: "Making a worktree…", starting: "Starting…" };
+
 // Why a checkout's files were left as they are. branch: "" on no branch. refused: git would have replaced a file.
 /** @typedef {{ kind: "branch", branch: string } | { kind: "changes" | "split" | "busy" | "refused" | "unknown" }} FilesProblem */
 
@@ -178,11 +182,18 @@ export const getStartedText = ({ kind, skill, number, branch, unpushed, fetchPro
     case "existing": return `${head} in its worktree, opened in the background${tail}${behind}`;
     case "made": return `${head} in a new worktree, opened in the background${tail}`;
     case "main": return `${head} in the main checkout, which has ${branch} checked out already${tail}${behind}`;
-    case "review": return `${head} in the main checkout${old || (filesProblem ? `. Its files were not updated: ${getFilesReason(filesProblem)}` : "")}`;
+    case "review": return `Reviewing #${number} in a background tab`;
     default: {
       /** @type {never} */
       const unknownKind = kind;
       throw new Error(`unknown start place: ${unknownKind}`);
     }
   }
+};
+
+// The toast when the main checkout is not on the latest behind a running review; null when it is.
+/** @param {{ number: number, fetchProblem: string | null, filesProblem: FilesProblem | null }} params */
+export const getReviewProblemText = ({ number, fetchProblem, filesProblem }) => {
+  if (fetchProblem) return `The review of #${number} goes on. The main checkout may be old, git fetch failed: ${fetchProblem}`;
+  return filesProblem ? `The review of #${number} goes on. The main checkout's files were not updated: ${getFilesReason(filesProblem)}` : null;
 };

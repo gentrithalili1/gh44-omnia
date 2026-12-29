@@ -12,7 +12,7 @@ import {
   isNarrowed, isTextMatch, pickFilter, pickScope, toGithubFilters, toSetFilters,
 } from "../gh44-omnia/mods/gh44-desk/model/githubFilters.js";
 import { getAgentDetails, getStatusDetails } from "../gh44-omnia/mods/gh44-desk/model/githubDetails.js";
-import { getBranchCheckout, getBranchProblem, getForkUrl, getGitFolder, getGithubRepos, getPlaceKey, getRepoOptions, getShownRepo, getStartedText, isRemoteOf, toShownRepo } from "../gh44-omnia/mods/gh44-desk/model/githubRepos.js";
+import { getBranchCheckout, getBranchProblem, getForkUrl, getGitFolder, getGithubRepos, getPlaceKey, getRepoOptions, getShownRepo, getReviewProblemText, getStartedText, isRemoteOf, toShownRepo } from "../gh44-omnia/mods/gh44-desk/model/githubRepos.js";
 import { getGithubFailure, getNeedsQuery, getRetryMs, getSearchDocument, withDetails, withNodes } from "../gh44-omnia/mods/gh44-desk/model/githubQuery.js";
 import * as oldFilters from "../gh44-omnia/mods/gh44-omnia/filters.js";
 import { saveFilterSet } from "../gh44-omnia/mods/gh44-desk/lib/omnia/saved-filters.js";
@@ -85,7 +85,8 @@ test("the button goes to the agent, runs the skill or opens the page", () => {
   const pr = byNumber(1277);
   assert.equal(row(pr).action.kind, "run");
   assert.equal(row(pr).action.skill, "gh44-resolve-conflicts");
-  assert.equal(row(pr, { isStarting: true }).action.kind, "starting");
+  const starting = row(pr, { step: "Fetching…" });
+  assert.deepEqual([starting.action.kind, starting.action.label, starting.step, row(pr).step], ["starting", "Fetching…", "Fetching…", null]);
   assert.equal(row(pr, { skills: ["other"] }).action.kind, "open");
   assert.equal(row(pr, { agent: BUSY }).action.kind, "agent");
   assert.equal(row(pr, { agent: { ...BUSY, state: "done" } }).action.kind, "run");
@@ -315,13 +316,14 @@ test("the toast says where the agent runs, and names the main checkout", () => {
   const text = (kind, unpushed = 0) => getStartedText({ kind, skill: "s", number: 7, branch: "b", unpushed });
   assert.match(text("main"), /main checkout, which has b checked out/);
   assert.match(text("made"), /new worktree/);
-  assert.doesNotMatch(text("review"), /old/);
-  assert.match(getStartedText({ kind: "review", skill: "s", number: 7, branch: "b", unpushed: 0, fetchProblem: "no network" }), /main checkout\. The code may be old.*no network/);
-  const review = (filesProblem) => getStartedText({ kind: "review", skill: "s", number: 7, branch: "b", unpushed: 0, filesProblem });
-  assert.match(review({ kind: "branch", branch: "feat/z" }), /files were not updated: it is on feat\/z$/);
-  assert.match(review({ kind: "changes" }), /your changes$/);
-  assert.match(review({ kind: "split" }), /split from origin$/);
-  assert.match(review({ kind: "busy" }), /another git was at work/);
+  assert.equal(text("review"), "Reviewing #7 in a background tab");
+  const later = (rest) => getReviewProblemText({ number: 7, fetchProblem: null, filesProblem: null, ...rest });
+  assert.equal(later({}), null, "all went well: no word");
+  assert.match(later({ fetchProblem: "no network" }), /review of #7 goes on.*may be old.*no network/);
+  assert.match(later({ filesProblem: { kind: "branch", branch: "feat/z" } }), /files were not updated: it is on feat\/z$/);
+  assert.match(later({ filesProblem: { kind: "changes" } }), /your changes$/);
+  assert.match(later({ filesProblem: { kind: "split" } }), /split from origin$/);
+  assert.match(later({ filesProblem: { kind: "busy" } }), /another git was at work/);
   const own = (rest) => getStartedText({ kind: "existing", skill: "s", number: 7, branch: "b", unpushed: 0, ...rest });
   assert.match(own({ filesProblem: { kind: "changes" } }), /in the background\. It is behind GitHub: it has your changes$/);
   assert.match(own({ filesProblem: { kind: "split" } }), /force-push there or commits of your own here$/);

@@ -697,14 +697,14 @@ test("New work opens blank after a saved draft, a discard, a start or a close; o
   const choice = { space: "omnia", repo: null, checkout: "new", type: "agent", machine: "local" };
   const saved = { id: "da", name: "Flaky CI", text: "Fix it", content: "Fix it", choice, lead: null, branch: "ci", at: NOW };
   const prompt = { content: "Fix it", name: "Flaky CI", branch: "ci", draftId: "da" };
-  const blank = { content: "", name: "", branch: "", draft: null };
+  const blank = { content: "", name: "", branch: "", draft: null, token: null, given: null };
   for (const reason of /** @type {const} */ (["saved", "discarded", "started", "closed"])) {
     assert.equal(getHandoff({ reason, prompt }), null, reason);
     assert.deepEqual(getOpeningPrompt({ handoff: getHandoff({ reason, prompt }), drafts: [saved] }), blank, reason);
   }
   // Into or out of full screen: the same words, name, branch and open draft.
-  assert.deepEqual(getOpeningPrompt({ handoff: getHandoff({ reason: "full", prompt }), drafts: [saved] }), { content: "Fix it", name: "Flaky CI", branch: "ci", draft: saved });
+  assert.deepEqual(getOpeningPrompt({ handoff: getHandoff({ reason: "full", prompt }), drafts: [saved] }), { content: "Fix it", name: "Flaky CI", branch: "ci", draft: saved, token: null, given: null });
   // A search's words, no draft; a handed draft that was deleted meanwhile opens as plain words.
-  assert.deepEqual(getOpeningPrompt({ handoff: { content: "THU-5448", name: "", branch: "", draftId: null }, drafts: [saved] }), { content: "THU-5448", name: "", branch: "", draft: null });
+  assert.deepEqual(getOpeningPrompt({ handoff: { content: "THU-5448", name: "", branch: "", draftId: null }, drafts: [saved] }), { content: "THU-5448", name: "", branch: "", draft: null, token: null, given: null });
   assert.equal(getOpeningPrompt({ handoff: prompt, drafts: [] }).draft, null);
 });

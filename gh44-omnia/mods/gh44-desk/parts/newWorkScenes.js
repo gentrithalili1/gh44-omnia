@@ -4,6 +4,8 @@ import { openTeam } from "../model/tabs.js";
 import { NEW_BRANCH, DEMO_BLOCKED_BRANCH } from "../model/newWork.js";
 import { getStoreDefault } from "../store.js";
 import { closeOverlay } from "herdr";
+import { DEMO_GITHUB_REPOS, getDemoPrs } from "../model/githubDemo.js";
+import { openPrNewWork } from "../io/githubNewWork.js";
 import { openNewWork, requestStart, loadNwSources, toggleFolder } from "../io/newWork.js";
 import { readStore } from "../io/shared.js";
 
@@ -67,6 +69,15 @@ const newWorkRepo = (tools) => {
   base(tools);
   openNewWork({ text: "Show who created a job, THU-5448" });
   tools.writeStore({ name: "nw", value: { space: null, repo: "frontend", checkout: "new", type: "agent", machine: "local" } });
+};
+
+// Opened from a PR in the GitHub tab: its repo, its branch for a new worktree, the PR as a chip.
+/** @param {SceneTools} tools */
+const newWorkPr = (tools) => {
+  base(tools);
+  const [repo] = DEMO_GITHUB_REPOS;
+  const pr = getDemoPrs({ repo: repo.repo, now: Date.now() }).find((p) => p.number === 1281);
+  if (pr) openPrNewWork({ pr, repo });
 };
 
 // A named prompt on a main checkout: the Name row holds "Flaky CI", the 200 tall field the prompt.
@@ -254,6 +265,8 @@ export const NEW_WORK_SCENES = {
   "new-work-child-light": newWorkChild,
   "new-work-started-child": startedChild,
   "new-work-started-agent": startedAgent,
+  "new-work-pr": newWorkPr,
+  "new-work-pr-light": newWorkPr,
   "new-work-repo": newWorkRepo,
   "new-work-repo-light": newWorkRepo,
   "new-work-current": newWorkCurrent,

@@ -24,11 +24,11 @@ import { div } from "gpui-kit";
 import { v_flex, h_flex, TextareaState, Textarea, InputState, Input, ScrollHandle, Popup } from "gpui-base";
 import { props, closeOverlay, exec, spaces, checking, home, pickFolder } from "herdr";
 import {
-  NEW_WORK_COPY, getWhereValue, getWhereGroups, pickWhere, pickMachine, filterGroups, getChoiceRepo, getRepoMain,
+  NEW_WORK_COPY, getWhereValue, getWhereLabel, getWhereGroups, pickWhere, pickMachine, filterGroups, getChoiceRepo, getRepoMain,
   getCheckoutOptions, fitCheckout, getTypeGroups, getTypeLabel, getLeadChoices, getTypeValue, readTypeValue, getMachineOptions, getOptionLabel, fitChoice, pickSpace,
   getStartProblem, getProblemText, isPromptFixed, getSuggestedWorktree, getPickerQuery, getLinkMatches,
   getPlusGroups, getStartTexts, hasPastedImage, getPickPlace, PLUS_RECENT,
-  getDraftId, getDraftRows, isPromptChanged, getDialogWidth, getDraggedWidth, NW_WIDTH, getPicksKey, getDraftPrompt,
+  getDraftId, getDraftRows, isPromptChanged, getDialogWidth, getDraggedWidth, NW_WIDTH, getPicksKey, getDraftPrompt, isOnlyGiven,
   getHandoff, getOpeningPrompt, isMainPick, getBranchGroups, getNamedBranch, getSwitchBranch, readMainBranch, NEW_BRANCH,
   getModelOptions, getModelLabel,
 } from "../model/newWork.js";
@@ -224,7 +224,8 @@ const KEYS = [
  *   widthDrag: { startW: number, startX: number, side: -1 | 1 } | null, dragW: number | null,
  *   railOrder: string[], railIndex: number, deleted: import("../model/newWork.js").NwDraft | null, closedMenu: PickerKey | "plus" | "model" | null, closedAt: number,
  *   plusMode: PlusMode, docs: any, note: any, lastValue: string, imageDir: Promise<string | null> | null, lastImageNumber: number,
- *   name: any, isNameFocused: boolean, draftId: string | null, opened: import("../model/newWork.js").NwPrompt }} NwState
+ *   name: any, isNameFocused: boolean, draftId: string | null, opened: import("../model/newWork.js").NwPrompt,
+ *   given: import("../model/newWork.js").NwPrompt | null, picks: { choice: NwChoice, lead: string | null } | null }} NwState
  */
 
 /** @param {any} view @returns {NwState | null} */
@@ -261,7 +262,7 @@ export const init = ({ view, cx }) => {
     plusMode: "list", docs, note, lastValue: input.value(), imageDir: null, lastImageNumber: 0,
     name, isNameFocused: false,
     // The open draft, and what the prompt was opened with (a draft's words, or nothing).
-    draftId: openDraft?.id ?? null, opened: openDraft ? getDraftPrompt(openDraft) : EMPTY_PROMPT,
+    draftId: openDraft?.id ?? null, opened: openDraft ? getDraftPrompt(openDraft) : opening.given ?? EMPTY_PROMPT, given: opening.given, picks: null,
   };
   view.newWork = nw;
   cx.bind_keys(KEYS);
@@ -315,7 +316,13 @@ export const init = ({ view, cx }) => {
     nw.isBranchFocused = false;
     cx.notify();
   });
+  if (opening.token) insertToken({ field: nw, token: opening.token });
   followTicket(nw);
+  // Closing asks nothing while only the chip is there.
+  if (opening.token) {
+    nw.given = { name: name.value(), text: input.value(), branch: branch.value(), picks: getPicksKey(readPicks(nw)) };
+    nw.opened = nw.given;
+  }
   input.focus();
   const len = input.value().length;
   input.set_selected_range({ start: len, end: len });
@@ -356,6 +363,8 @@ export const close = ({ view }) => {
   const nw = stateOf(view);
   if (!nw) return;
   nw.starting = null;
+  // Another New work took its place: its words go to the rail.
+  if (nw.settled === null && isReplaced(nw)) keepBeforeLeaving(nw);
   const isKept = nw.settled === "started" || (nw.settled === "full" && hasPastedImage(nw.input.value()));
   if (!isKept && nw.imageDir) {
     void nw.imageDir.then((dir) => (dir && !isDraftImageFolder(dir) ? removeImageFolder(dir) : null));
@@ -375,7 +384,7 @@ const readDraft = (nw) => (nw.input.tokens().length ? nw.input.content() : nw.in
 
 // The open prompt as full screen hands it over: its words (with tokens), name, branch and open draft.
 /** @param {NwState} nw @returns {import("../model/newWork.js").NwHandoff} */
-const readHandoff = (nw) => ({ content: readDraft(nw), name: nw.name.value(), branch: nw.branch.value(), draftId: nw.draftId });
+const readHandoff = (nw) => ({ content: readDraft(nw), name: nw.name.value(), branch: nw.branch.value(), draftId: nw.draftId, given: nw.given });
 
 // ── What the dialog reads ──
 
@@ -386,6 +395,16 @@ const readLeadId = () => /** @type {string | null} */ (readStore("nwLead"));
 
 /** @param {NwState | null} nw @returns {SpaceRepo[]} */
 const readSpaceRepos = (nw) => nw?.sources?.spaceRepos ?? [];
+
+/** @param {NwState} nw */
+const isReplaced = (nw) => {
+  const shown = readStore("nwOverlay");
+  return Boolean(shown) && shown !== nw.overlay;
+};
+
+// The picks of this dialog: the store's, or once another dialog wrote its own there, those last drawn.
+/** @param {NwState} nw */
+const readPicks = (nw) => (nw.picks && isReplaced(nw) ? nw.picks : { choice: readChoice(), lead: readLeadId() });
 
 // Where the choice works now: its repo, the repo's main checkout, the leads a sub agent can join
 // there, whether it is a sub agent (its lead no longer in the repo: an agent).
@@ -486,12 +505,12 @@ const readBranchesSeen = ({ nw, repo }) => {
 // The open prompt as a draft: its id (new unless it is the open draft), words, name, picks, branch.
 /** @param {{ nw: NwState, id: string }} params @returns {import("../model/newWork.js").NwDraft} */
 const readPromptDraft = ({ nw, id }) => ({
-  id, name: nw.name.value(), text: nw.input.value(), content: readDraft(nw), choice: readChoice(), lead: readLeadId(), branch: nw.branch.value(), at: Date.now(),
+  id, name: nw.name.value(), text: nw.input.value(), content: readDraft(nw), ...readPicks(nw), branch: nw.branch.value(), at: Date.now(),
 });
 
 /** @param {NwState} nw */
 const isOpenPromptChanged = (nw) => isPromptChanged({
-  name: nw.name.value(), text: nw.input.value(), branch: nw.branch.value(), picks: getPicksKey({ choice: readChoice(), lead: readLeadId() }), opened: nw.opened,
+  name: nw.name.value(), text: nw.input.value(), branch: nw.branch.value(), picks: getPicksKey(readPicks(nw)), opened: nw.opened,
 });
 
 // Saves the open prompt as a draft (over the open draft, else a new one) and makes it the open one.
@@ -538,6 +557,7 @@ const loadPrompt = ({ nw, draft }) => {
   followTicket(nw);
   nw.draftId = draft?.id ?? null;
   nw.opened = draft ? getDraftPrompt(draft) : EMPTY_PROMPT;
+  nw.given = null;
   nw.problem = null;
   nw.starting = null;
   nw.lastValue = nw.input.value();
@@ -713,7 +733,7 @@ const handleStart = ({ view, cx }) => {
   const checkoutOptions = readCheckoutOptions({ nw, choice, repo, isChild, worktrees });
   const checkout = fitCheckout({ checkout: choice.checkout, options: checkoutOptions });
   const mainBranch = readSwitchBranch(nw);
-  const problem = getStartProblem({ text, checkout, branch: nw.branch.value(), isLocal, isNewBranch: getFieldKey(nw) === "mainBranch", hasImage: hasPastedImage(value) });
+  const problem = getStartProblem({ text: isOnlyGiven({ text, given: nw.given }) ? "" : text, checkout, branch: nw.branch.value(), isLocal, isNewBranch: getFieldKey(nw) === "mainBranch", hasImage: hasPastedImage(value) });
   if (problem) {
     nw.problem = problem;
     (problem === "branch" ? nw.branch : nw.input).focus();
@@ -1750,6 +1770,8 @@ const sentence = ({ view, ui }) => {
     .child(sep("/"))
     .child(picker({
       view, ui, key: "where", groups: whereGroups, value: whereValue, isSearchable: true, searchPlaceholder: NEW_WORK_COPY.searchWhere, iconName: where?.icon ?? "space",
+      // Not in the list, or the list still loads: its name, never the value.
+      label: where ? null : getWhereLabel({ choice, spaces: world.spaces, spaceRepos: readSpaceRepos(nw) }),
     }))
     .when(isLocal, (/** @type {any} */ el) => el.child(sep("/"))
       .child(picker({
@@ -1887,6 +1909,7 @@ const footer = ({ view, ui }) => {
 export const render = ({ view, ui }) => {
   const { tokens, c } = ui;
   const nw = stateOf(view);
+  if (nw) nw.picks = readPicks(nw);
   const list = nw && !nw.menu ? readPicker(nw) : null;
   const isIn = nw ? isEntered({ stages: nw.stages, key: STAGE_KEY }) : true;
   const now = Date.now();

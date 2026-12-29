@@ -131,8 +131,8 @@ const NW_TYPES = ["agent", "lead", "child"];
 export const CURRENT_CHECKOUT = "current";
 const NW_CHECKOUTS = [NEW_WORKTREE, CURRENT_CHECKOUT, MAIN_CHECKOUT];
 // The [where] values: Auto, an open space, a repo by name, a new space on another machine.
-const WHERE_SPACE = "space:";
-const WHERE_REPO = "repo:";
+export const WHERE_SPACE = "space:";
+export const WHERE_REPO = "repo:";
 const WHERE_NEW = "new:";
 // The type values that pick a lead: child:<address>.
 const TYPE_CHILD = "child:";
@@ -979,9 +979,15 @@ export const saveDraft = ({ drafts, draft }) => [draft, ...drafts.filter((d) => 
 /** @param {{ drafts: NwDraft[], id: string }} params @returns {NwDraft[]} */
 export const removeDraft = ({ drafts, id }) => drafts.filter((d) => d.id !== id);
 
-// A draft's title in the rail: its name, else its first line.
-/** @param {{ name: string, text: string }} draft */
-export const getDraftTitle = ({ name, text }) => name.trim() || (text.split("\n").find((l) => l.trim()) ?? "").trim();
+// A draft's title in the rail: its name, else its first line, a PR's or issue's chip by its label
+// instead of its link.
+/** @param {{ name: string, text: string, content?: unknown }} draft */
+export const getDraftTitle = ({ name, text, content = null }) => {
+  if (name.trim()) return name.trim();
+  const chips = /** @type {{ token: import("gpui-base").InlineToken }[]} */ (/** @type {any} */ (content)?.tokens ?? []).map((t) => t.token).filter((t) => /^(pr|issue):/.test(t.id));
+  const shown = chips.reduce((words, t) => words.replace(t.text, () => t.label ?? t.text), text);
+  return (shown.split("\n").find((l) => l.trim()) ?? "").trim();
+};
 
 // The rail's rows: the title, where it would start and how long ago it was saved. Newest first, but
 // in the order the dialog opened with (order: its ids), so a draft saved while typing stays put;
@@ -1010,6 +1016,10 @@ export const getDraftPrompt = (draft) => ({ name: draft.name, text: draft.text, 
 export const isPromptChanged = ({ name, text, branch, picks, opened }) => text.trim() !== ""
   && (text !== opened.text || name.trim() !== opened.name.trim() || branch.trim() !== opened.branch.trim() || picks !== opened.picks);
 
+// Nothing but the chip it was opened with: Start asks for words first.
+/** @param {{ text: string, given: NwPrompt | null }} params */
+export const isOnlyGiven = ({ text, given }) => given !== null && text.trim() !== "" && text.trim() === given.text.trim();
+
 // The folders of the pasted images the drafts point at ([Image #n: <folder>/<file>]), so neither
 // closing the dialog nor the day-old sweep removes them.
 /** @param {Pick<NwDraft, "text">[]} drafts @returns {string[]} */
@@ -1020,7 +1030,9 @@ export const getDraftImageFolders = (drafts) => [...new Set(drafts.flatMap((d) =
 
 // What the next dialog opens with, once: a search's words, or the prompt carried into or out of
 // full screen. Anything else opens blank; a draft loads only from the rail.
-/** @typedef {{ content: unknown, name: string, branch: string, draftId: string | null }} NwHandoff */
+// token: a chip put in the empty prompt (a PR from the GitHub tab). given: what a prompt with such a
+// chip held before anything was typed, through full screen too.
+/** @typedef {{ content: unknown, name: string, branch: string, draftId: string | null, token?: import("gpui-base").InlineToken | null, given?: NwPrompt | null }} NwHandoff */
 
 // Why a dialog goes, and the hand-off it leaves: only the switch to or from full screen carries the
 // prompt; a start, a saved draft, a discard or a plain close leave none.
@@ -1047,7 +1059,7 @@ export const getHandoff = ({ reason, prompt }) => {
 export const getOpeningPrompt = ({ handoff, drafts }) => {
   const given = handoff && typeof handoff === "object" ? /** @type {Partial<NwHandoff>} */ (handoff) : null;
   const draft = given?.draftId ? drafts.find((d) => d.id === given.draftId) ?? null : null;
-  return { content: given?.content ?? "", name: String(given?.name ?? ""), branch: String(given?.branch ?? ""), draft };
+  return { content: given?.content ?? "", name: String(given?.name ?? ""), branch: String(given?.branch ?? ""), draft, token: given?.token ?? null, given: given?.given ?? null };
 };
 
 // ── The dialog's width ──

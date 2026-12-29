@@ -1,8 +1,8 @@
 // Pure, so tests/ can load it.
-// The prototype's synthetic world, copied from docs/redesign/comps/shared/data.js (DEMO_SHARED) and
-// comps/b/desk-data.js (DEMO_B) by a script, so Desk's demo mode shows the comp's scene. model/demo.js
-// turns it into Herdr's shapes. Nothing here is real usage data. Do not edit by hand: re-run
-// tools/desk-port-demo.mjs when the comp changes.
+// The prototype's synthetic world, copied from its data.js (DEMO_SHARED) and desk-data.js
+// (DEMO_B), so Desk's demo mode shows the comp's scene. model/demo.js
+// turns it into Herdr's shapes. Nothing here is real usage data. The prototype is in git
+// history (docs/redesign/comps at c073eb4); edit this file directly.
 /* eslint-disable */
 
 export const DEMO_SHARED = {

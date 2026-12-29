@@ -5,7 +5,7 @@ Phase 2 of the Omnia redesign: two product and UX directions that differ in stru
 - **A · Roster**: everything in view. A tree of spaces, leads and children on the left, the terminal in the center, the selected team's task on the right. Navigation is spatial: look, then click or step.
 - **B · Desk**: one team in view, all of it live. The same sidebar map as A, but each tab holds a whole team: the member you talk to as the main terminal island, the rest of the team as live tiles beside it. Diffs open on the desk, attention collects in one queue in the status bar. Navigation is tabs and stage: switch team, then put a member on the stage. Reworked in round 1.
 
-Clickable comps: `docs/redesign/comps/` (see [Comps](#7-comps)). Sources: the brief (`gh44-omnia-redesign-prompt.md`, sections 3 to 11 and 14), [01-audit.md](01-audit.md), [02-design-foundation-input.md](02-design-foundation-input.md), daintree.org and orca.dev.
+Clickable comps: `docs/redesign/comps/`, removed from the repo on 29 Dec 2026, still in git at `c073eb4` (see [Comps](#7-comps)). Sources: the brief (`gh44-omnia-redesign-prompt.md`, sections 3 to 11 and 14), [01-audit.md](01-audit.md), [02-design-foundation-input.md](02-design-foundation-input.md), daintree.org and orca.dev.
 
 ## Contents
 

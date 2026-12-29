@@ -716,6 +716,19 @@ export const getLensName = (lens, views = []) => {
   return view ? getViewName(view) : SIDEBAR_COPY.bySpace;
 };
 
+// A section's rows, then its subsections', a level deeper.
+/**
+ * @param {{ order: ReturnType<typeof getSectionOrder>, sec: import("./rules.js").ViewSection, depth: number,
+ *   partsOf: (p: { sec: import("./rules.js").ViewSection, depth: number }) => { head: SidebarRow, own: SidebarRow[] | null, ifEmpty: SidebarRow } }} params
+ * @returns {SidebarRow[]}
+ */
+const getSectionRows = ({ order, sec, depth, partsOf }) => {
+  const { head, own, ifEmpty } = partsOf({ sec, depth });
+  if (!own) return [head];
+  const body = [...own, ...order.filter((x) => x.section.parentId === sec.id).flatMap((x) => getSectionRows({ order, sec: x.section, depth: depth + 1, partsOf }))];
+  return [head, ...(body.length > 0 ? body : [ifEmpty])];
+};
+
 // A custom view's tree (desk.js treeView): its sections nested three deep, each with a square in
 // its color holding the most urgent state, its agents' count and, when rules fill it, a tooltip
 // ("… fills itself: …"), its
@@ -750,10 +763,10 @@ export const getViewTree = ({ view, world, fold, tab, order: saved = {} }) => {
       : [{ kind: "empty", key: `empty-${view.id}`, depth: 0, text: VIEW_COPY.nothingHere }];
   }
   const order = getSectionOrder(view);
-  /** @param {import("./rules.js").ViewSection} sec @param {number} depth @returns {SidebarRow[]} */
-  const sectionRows = (sec, depth) => {
+  // A section's head, and what is in it (null: folded): its own teams, before its subsections.
+  /** @param {{ sec: import("./rules.js").ViewSection, depth: number }} params @returns {{ head: SidebarRow, own: SidebarRow[] | null, ifEmpty: SidebarRow }} */
+  const partsOf = ({ sec, depth }) => {
     const mine = roots.filter((r) => claims[r.id] === sec.id);
-    const subs = order.filter((x) => x.section.parentId === sec.id).map((x) => x.section);
     const members = mine.flatMap((r) => teamOf(r.id));
     const said = (sec.rules?.length ?? 0) > 0 ? getRulesText({ section: sec, world }) : null;
     const foldKey = `sc:${sec.id}`;
@@ -767,17 +780,15 @@ export const getViewTree = ({ view, world, fold, tab, order: saved = {} }) => {
       count: members.length, mark: isBare ? null : state, isBare, foldKey, isOpen,
       tooltip: said ? VIEW_COPY.fillsItself({ name, said }) : null, menuKey: `section:${view.id}/${sec.id}`,
     };
-    if (!isOpen) return [head];
-    const body = [...teams({ list: mine, depth: depth + 1, sectionId: sec.id }), ...subs.flatMap((s) => sectionRows(s, depth + 1))];
-    // Round 4 item 7: one line; a rule's whole sentence goes in the tooltip.
-    if (body.length === 0) {
-      body.push(said
+    return {
+      head, own: isOpen ? teams({ list: mine, depth: depth + 1, sectionId: sec.id }) : null,
+      // Round 4 item 7: one line; a rule's whole sentence goes in the tooltip.
+      ifEmpty: said
         ? { kind: "empty", key: `empty-sc-${sec.id}`, depth: depth + 1, text: VIEW_COPY.noMatchShort, tooltip: VIEW_COPY.noMatch(said) }
-        : { kind: "empty", key: `empty-sc-${sec.id}`, depth: depth + 1, text: VIEW_COPY.dragHere });
-    }
-    return [head, ...body];
+        : { kind: "empty", key: `empty-sc-${sec.id}`, depth: depth + 1, text: VIEW_COPY.dragHere },
+    };
   };
-  const rows = order.filter((x) => x.depth === 0).flatMap((x) => sectionRows(x.section, 0));
+  const rows = order.filter((x) => x.depth === 0).flatMap((x) => getSectionRows({ order, sec: x.section, depth: 0, partsOf }));
   const loose = roots.filter((r) => !claims[r.id]);
   if (loose.length === 0) return rows;
   if (view.rest === "hide") {
@@ -989,19 +1000,26 @@ export const getClosedRows = (model, { now, formatAgo }) => {
   const revived = model.revived ?? [];
   /** @type {Set<string>} */
   const seen = new Set();
-  /** @param {{ a: (typeof model.agents)[number], top: string, nest: number }} params @returns {ClosedRow[]} */
-  const withTeam = ({ a, top, nest }) => {
-    seen.add(a.address);
-    const kids = model.agents.filter((c) => c.lead === a.address && !seen.has(c.address));
-    const team = countClosedTeam({ agents: model.agents, address: a.address });
-    const row = {
-      id: a.address, name: a.name, space: a.space, ago: formatAgo({ finishedAt: a.finishedAt, now }).replace(/ ago$/, ""),
-      session: a.session ?? "", count: team.size + revived.filter((r) => team.has(r.lead)).length, top, nest,
-      isLead: kids.length > 0 || revived.some((r) => r.lead === a.address) || a.labels?.["omnia.role"] === "lead",
-    };
-    return [row, ...kids.flatMap((c) => withTeam({ a: c, top, nest: nest + 1 }))];
+  return model.agents.filter((a) => a.lead === null)
+    .flatMap((a) => getClosedTeamRows({ agents: model.agents, revived, a, top: a.address, nest: 0, seen, agoOf: (at) => formatAgo({ finishedAt: at, now }) }));
+};
+
+/** @typedef {{ address: string, name: string, space: string, finishedAt: number, lead: string | null, session?: string, labels?: Record<string, string> }} ClosedAgentInput */
+/**
+ * @param {{ agents: ClosedAgentInput[], revived: { address: string, lead: string }[], a: ClosedAgentInput, top: string, nest: number, seen: Set<string>,
+ *   agoOf: (finishedAt: number) => string }} params
+ * @returns {ClosedRow[]}
+ */
+const getClosedTeamRows = ({ agents, revived, a, top, nest, seen, agoOf }) => {
+  seen.add(a.address);
+  const kids = agents.filter((c) => c.lead === a.address && !seen.has(c.address));
+  const team = countClosedTeam({ agents, address: a.address });
+  const row = {
+    id: a.address, name: a.name, space: a.space, ago: agoOf(a.finishedAt).replace(/ ago$/, ""),
+    session: a.session ?? "", count: team.size + revived.filter((r) => team.has(r.lead)).length, top, nest,
+    isLead: kids.length > 0 || revived.some((r) => r.lead === a.address) || a.labels?.["omnia.role"] === "lead",
   };
-  return model.agents.filter((a) => a.lead === null).flatMap((a) => withTeam({ a, top: a.address, nest: 0 }));
+  return [row, ...kids.flatMap((c) => getClosedTeamRows({ agents, revived, a: c, top, nest: nest + 1, seen, agoOf }))];
 };
 
 // A closed agent and every closed agent under it, at any depth.
@@ -1061,23 +1079,19 @@ export const getSidePlan = ({ node, isCollapsed, sidebarPx = null }) => {
 // width or the remembered one). The conductor writes layout() back with layout.set, and layout()
 // can lag a select or resize sent just before: without this, a canvas write right after ⌘B would put
 // the old side back. A new tree; the one passed in is not changed.
-/** @param {{ layout: any, isCollapsed: boolean, sidebarPx?: number | null }} params */
-export const withSideWish = ({ layout, isCollapsed, sidebarPx = null }) => {
-  /** @param {any} node @returns {any} */
-  const walk = (node) => {
-    if (!node || typeof node !== "object") return node;
-    if (node.id === SIDE_STACK.id) {
-      const plan = getSidePlan({ node, isCollapsed, sidebarPx });
-      return {
-        ...node,
-        active: plan.select ?? node.active ?? SIDE_STACK.sidebar,
-        ...(plan.px !== null ? { size: { ...(node.size ?? {}), px: plan.px } } : {}),
-      };
-    }
-    if (!Array.isArray(node.children)) return node;
-    return { ...node, children: node.children.map(walk) };
-  };
-  return walk(layout);
+/** @param {{ layout: any, isCollapsed: boolean, sidebarPx?: number | null }} params @returns {any} */
+export const withSideWish = ({ layout: node, isCollapsed, sidebarPx = null }) => {
+  if (!node || typeof node !== "object") return node;
+  if (node.id === SIDE_STACK.id) {
+    const plan = getSidePlan({ node, isCollapsed, sidebarPx });
+    return {
+      ...node,
+      active: plan.select ?? node.active ?? SIDE_STACK.sidebar,
+      ...(plan.px !== null ? { size: { ...(node.size ?? {}), px: plan.px } } : {}),
+    };
+  }
+  if (!Array.isArray(node.children)) return node;
+  return { ...node, children: node.children.map((/** @type {any} */ child) => withSideWish({ layout: child, isCollapsed, sidebarPx })) };
 };
 
 // Round 5 (item 4): the sidebar's tree is a retained view (parts/sidebar.js TreeBox) that redraws

@@ -71,6 +71,16 @@ export const getRootOf = ({ members, id }) => {
   return chain[chain.length - 1];
 };
 
+// m, then everyone under it, added to out. seen: a lead loop ends.
+// Out here and not inside getTeam: a local function that calls itself can stay in memory (tests/desk-engine-loops.test.js).
+/** @param {{ members: TeamMember[], m: TeamMember, depth: number, seen: Set<string>, out: (TeamMember & { depth: number })[] }} params */
+const addTeam = ({ members, m, depth, seen, out }) => {
+  if (seen.has(m.id)) return;
+  seen.add(m.id);
+  out.push({ ...m, depth });
+  for (const child of getChildren({ members, id: m.id })) addTeam({ members, m: child, depth: depth + 1, seen, out });
+};
+
 // A team in tree order: the root, then each child followed by its own children, with depth.
 /** @param {{ members: TeamMember[], root: string }} params @returns {(TeamMember & { depth: number })[]} */
 export const getTeam = ({ members, root }) => {
@@ -78,15 +88,7 @@ export const getTeam = ({ members, root }) => {
   if (!top) return [];
   /** @type {(TeamMember & { depth: number })[]} */
   const out = [];
-  const seen = new Set();
-  /** @param {TeamMember} m @param {number} depth */
-  const walk = (m, depth) => {
-    if (seen.has(m.id)) return;
-    seen.add(m.id);
-    out.push({ ...m, depth });
-    for (const child of getChildren({ members, id: m.id })) walk(child, depth + 1);
-  };
-  walk(top, 0);
+  addTeam({ members, m: top, depth: 0, seen: new Set(), out });
   return out;
 };
 

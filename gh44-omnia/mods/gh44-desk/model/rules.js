@@ -294,19 +294,18 @@ export const getRuleValueItems = ({ field, world }) => {
  * @typedef {{ id: string, name: string, color: string, parentId: string | null, rules?: Rule[] }} ViewSection
  */
 
+/** @param {{ view: { sections: ViewSection[] }, parentId: string | null, depth: number, seen: Set<string> }} params @returns {{ section: ViewSection, depth: number }[]} */
+const getSectionsUnder = ({ view, parentId, depth, seen }) => view.sections
+  .filter((s) => (s.parentId ?? null) === parentId && !seen.has(s.id))
+  .flatMap((section) => {
+    seen.add(section.id);
+    return [{ section, depth }, ...getSectionsUnder({ view, parentId: section.id, depth: depth + 1, seen })];
+  });
+
 // A view's sections top to bottom as the sidebar and the editor show them: each one, then what is
 // in it (desk.js sectionOrder). Sections whose parent is gone are not reached.
 /** @param {{ sections: ViewSection[] }} view @returns {{ section: ViewSection, depth: number }[]} */
-export const getSectionOrder = (view) => {
-  /** @param {string | null} parentId @param {number} depth @param {Set<string>} seen @returns {{ section: ViewSection, depth: number }[]} */
-  const walk = (parentId, depth, seen) => view.sections
-    .filter((s) => (s.parentId ?? null) === parentId && !seen.has(s.id))
-    .flatMap((section) => {
-      seen.add(section.id);
-      return [{ section, depth }, ...walk(section.id, depth + 1, seen)];
-    });
-  return walk(null, 0, new Set());
-};
+export const getSectionOrder = (view) => getSectionsUnder({ view, parentId: null, depth: 0, seen: new Set() });
 
 // Which section shows each team in a view (desk.js claims): a team you put in a section stays there;
 // otherwise the first section, top to bottom, whose rules match any of its agents takes it. A team

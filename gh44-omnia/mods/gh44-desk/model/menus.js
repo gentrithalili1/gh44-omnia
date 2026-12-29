@@ -843,17 +843,18 @@ export const withDemoMenu = ({ input, menu }) => {
   return { ...input, terminals, agents };
 };
 
+/** @param {{ close: DemoClose, team: any[], id: string, nest: number }} params @returns {import("./sidebar.js").ClosedRow[]} */
+const getDemoClosedUnder = ({ close, team, id, nest }) => team.filter((t) => t.lead === id && t.id !== close.id)
+  .flatMap((t) => [{ id: t.id, name: t.name, space: close.space, ago: "now", top: close.id, nest, isLead: team.some((x) => x.lead === t.id) },
+    ...getDemoClosedUnder({ close, team, id: t.id, nest: nest + 1 })]);
+
 // Demo Recently closed: the menus' closes first, newest first, then the comp's rows.
 /** @param {{ menu: unknown, rows: import("./sidebar.js").ClosedRow[] }} params @returns {import("./sidebar.js").ClosedRow[]} */
 export const withDemoClosed = ({ menu, rows }) => {
   const m = readMenuDemo(menu);
   const own = [...m.closed].sort((a, b) => b.at - a.at).flatMap((c) => {
     const team = Array.isArray(c.team) ? c.team : [];
-    /** @param {{ id: string, nest: number }} params @returns {import("./sidebar.js").ClosedRow[]} */
-    const under = ({ id, nest }) => team.filter((t) => t.lead === id && t.id !== c.id)
-      .flatMap((t) => [{ id: t.id, name: t.name, space: c.space, ago: "now", top: c.id, nest, isLead: team.some((x) => x.lead === t.id) },
-        ...under({ id: t.id, nest: nest + 1 })]);
-    return [{ id: c.id, name: c.name, space: c.space, ago: "now", count: c.ids.length, top: c.id, nest: 0, isLead: c.ids.length > 1 }, ...under({ id: c.id, nest: 1 })];
+    return [{ id: c.id, name: c.name, space: c.space, ago: "now", count: c.ids.length, top: c.id, nest: 0, isLead: c.ids.length > 1 }, ...getDemoClosedUnder({ close: c, team, id: c.id, nest: 1 })];
   });
   const ownIds = new Set(own.map((r) => r.id));
   return [...own, ...rows.filter((r) => !ownIds.has(r.id))];

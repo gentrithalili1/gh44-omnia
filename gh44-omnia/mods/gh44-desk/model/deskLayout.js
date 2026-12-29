@@ -242,21 +242,19 @@ export const isRightShown = (layout) => {
   return Boolean(right) && right.hidden !== true;
 };
 
+/** @param {{ node: any, isOpen: boolean, hasRight: boolean }} params @returns {any} */
+const withRightIn = ({ node, isOpen, hasRight }) => {
+  if (!node || typeof node !== "object") return node;
+  if (node.id === NODE.right) return { ...node, hidden: !isOpen };
+  if (!Array.isArray(node.children)) return node;
+  const children = node.children.map((/** @type {any} */ child) => withRightIn({ node: child, isOpen, hasRight }));
+  return { ...node, children: node.id === NODE.desk && !hasRight ? [...children, getRightNode({ isOpen })] : children };
+};
+
 // The layout with the right panel open or closed. One installed before the panel gets its block,
 // last in the desk row. A new tree; the one passed in is not changed.
 /** @param {{ layout: any, isOpen: boolean }} params */
-export const withRight = ({ layout, isOpen }) => {
-  const hasRight = findNode(layout, NODE.right) !== null;
-  /** @param {any} node @returns {any} */
-  const walk = (node) => {
-    if (!node || typeof node !== "object") return node;
-    if (node.id === NODE.right) return { ...node, hidden: !isOpen };
-    if (!Array.isArray(node.children)) return node;
-    const children = node.children.map(walk);
-    return { ...node, children: node.id === NODE.desk && !hasRight ? [...children, getRightNode({ isOpen })] : children };
-  };
-  return walk(layout);
-};
+export const withRight = ({ layout, isOpen }) => withRightIn({ node: layout, isOpen, hasRight: findNode(layout, NODE.right) !== null });
 
 // One string per canvas shape: equal keys need no layout.set.
 /** @param {any} canvas */
@@ -281,22 +279,20 @@ export const DESK_LAYOUT = "gh44-desk";
 /** @param {{ name: unknown, layout: any }} params */
 export const canDeskWriteLayout = ({ name, layout }) => name === DESK_LAYOUT && findNode(layout, NODE.canvas) !== null;
 
+/** @param {{ node: any, canvas: any }} params @returns {any} */
+const withCanvasIn = ({ node, canvas }) => {
+  if (!node || typeof node !== "object") return node;
+  if (node.id === NODE.canvas) return canvas;
+  const next = { ...node };
+  if (Array.isArray(node.children)) next.children = node.children.map((/** @type {any} */ child) => withCanvasIn({ node: child, canvas }));
+  if (Array.isArray(node.floating)) next.floating = node.floating.map((/** @type {any} */ child) => withCanvasIn({ node: child, canvas }));
+  return next;
+};
+
 // The whole layout with `canvas` in place of its canvas node. A new tree: the one passed in is not
 // changed. Null when the layout has no canvas (not Desk's).
 /** @param {{ layout: any, canvas: any }} params */
-export const replaceCanvas = ({ layout, canvas }) => {
-  if (!findNode(layout, NODE.canvas)) return null;
-  /** @param {any} node @returns {any} */
-  const walk = (node) => {
-    if (!node || typeof node !== "object") return node;
-    if (node.id === NODE.canvas) return canvas;
-    const next = { ...node };
-    if (Array.isArray(node.children)) next.children = node.children.map(walk);
-    if (Array.isArray(node.floating)) next.floating = node.floating.map(walk);
-    return next;
-  };
-  return walk(layout);
-};
+export const replaceCanvas = ({ layout, canvas }) => (findNode(layout, NODE.canvas) ? withCanvasIn({ node: layout, canvas }) : null);
 
 // How deep a value nests, each object and array one level: Herdr refuses a `run` argument deeper
 // than HOST_ARG_MAX_DEPTH ("a host argument may not nest more than 16 levels deep"). The Desk
@@ -310,6 +306,39 @@ export const getNestingDepth = (value) => {
   return 1 + deepest;
 };
 
+/** @param {{ node: any, box: import("./motion.js").Box, boxes: Record<string, import("./motion.js").Box> }} params */
+const placeNode = ({ node, box, boxes }) => {
+  if (!node || typeof node !== "object" || node.hidden === true) return;
+  if (typeof node.id === "string") boxes[node.id] = box;
+  const border = Number(node.border?.width ?? 0) || 0;
+  const [padV, padH] = Array.isArray(node.padding) ? node.padding.map(Number) : [Number(node.padding ?? 0) || 0, Number(node.padding ?? 0) || 0];
+  const inner = {
+    x: box.x + border + padH,
+    y: box.y + border + padV,
+    width: Math.max(0, box.width - 2 * (border + padH)),
+    height: Math.max(0, box.height - 2 * (border + padV)),
+  };
+  const children = (Array.isArray(node.children) ? node.children : []).filter((c) => c && typeof c === "object" && c.hidden !== true);
+  if (node.type === "stack") {
+    placeNode({ node: children.find((c) => c.id === node.active) ?? children[0], box: inner, boxes });
+    return;
+  }
+  if (node.type !== "row" && node.type !== "column") return;
+  const isRow = node.type === "row";
+  const spacing = (Number(node.gap ?? 0) || 0) + (Number(node.divider?.width ?? 0) || 0);
+  const fixed = children.reduce((sum, c) => sum + (c.size?.px !== undefined ? Number(c.size.px) : 0), 0);
+  const weights = children.reduce((sum, c) => sum + (c.size?.px !== undefined ? 0 : Number(c.size?.weight ?? 1)), 0);
+  const free = Math.max(0, (isRow ? inner.width : inner.height) - fixed - spacing * Math.max(0, children.length - 1));
+  let at = isRow ? inner.x : inner.y;
+  for (const child of children) {
+    const size = child.size?.px !== undefined ? Number(child.size.px) : weights > 0 ? (free * Number(child.size?.weight ?? 1)) / weights : 0;
+    placeNode({ node: child, boxes, box: isRow
+      ? { x: at, y: inner.y, width: size, height: inner.height }
+      : { x: inner.x, y: at, width: inner.width, height: size } });
+    at += size + spacing;
+  }
+};
+
 // Where each shown node of a layout sits in a window of `width` × `height` layout units (window
 // points / zoom), by id, as Herdr lays it out (spike 0.3 change 15; slice 7.1's morph): rows and
 // columns put fixed px children first and share the rest by weight (no size counts as weight 1),
@@ -320,38 +349,6 @@ export const getNestingDepth = (value) => {
 export const getRegionBoxes = ({ layout, width, height }) => {
   /** @type {Record<string, import("./motion.js").Box>} */
   const boxes = {};
-  /** @param {any} node @param {import("./motion.js").Box} box */
-  const place = (node, box) => {
-    if (!node || typeof node !== "object" || node.hidden === true) return;
-    if (typeof node.id === "string") boxes[node.id] = box;
-    const border = Number(node.border?.width ?? 0) || 0;
-    const [padV, padH] = Array.isArray(node.padding) ? node.padding.map(Number) : [Number(node.padding ?? 0) || 0, Number(node.padding ?? 0) || 0];
-    const inner = {
-      x: box.x + border + padH,
-      y: box.y + border + padV,
-      width: Math.max(0, box.width - 2 * (border + padH)),
-      height: Math.max(0, box.height - 2 * (border + padV)),
-    };
-    const children = (Array.isArray(node.children) ? node.children : []).filter((c) => c && typeof c === "object" && c.hidden !== true);
-    if (node.type === "stack") {
-      place(children.find((c) => c.id === node.active) ?? children[0], inner);
-      return;
-    }
-    if (node.type !== "row" && node.type !== "column") return;
-    const isRow = node.type === "row";
-    const spacing = (Number(node.gap ?? 0) || 0) + (Number(node.divider?.width ?? 0) || 0);
-    const fixed = children.reduce((sum, c) => sum + (c.size?.px !== undefined ? Number(c.size.px) : 0), 0);
-    const weights = children.reduce((sum, c) => sum + (c.size?.px !== undefined ? 0 : Number(c.size?.weight ?? 1)), 0);
-    const free = Math.max(0, (isRow ? inner.width : inner.height) - fixed - spacing * Math.max(0, children.length - 1));
-    let at = isRow ? inner.x : inner.y;
-    for (const child of children) {
-      const size = child.size?.px !== undefined ? Number(child.size.px) : weights > 0 ? (free * Number(child.size?.weight ?? 1)) / weights : 0;
-      place(child, isRow
-        ? { x: at, y: inner.y, width: size, height: inner.height }
-        : { x: inner.x, y: at, width: inner.width, height: size });
-      at += size + spacing;
-    }
-  };
-  place(layout, { x: 0, y: 0, width, height });
+  placeNode({ node: layout, box: { x: 0, y: 0, width, height }, boxes });
   return boxes;
 };

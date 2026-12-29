@@ -303,6 +303,28 @@ test("reviews at once in one repo all get the latest; a held lock is waited for"
   assert.equal(git(c.main, "rev-parse", "HEAD"), next);
 });
 
+test("two builds of Desk take turns in one repo, and know of each other's reviews that fetch", async () => {
+  const newer = await import("../gh44-omnia/mods/gh44-desk/io/githubWorktree.js?build=2");
+  const c = setUp();
+  const old = git(c.main, "rev-parse", "origin/main");
+  c.moveOn();
+  const { exec } = state;
+  let running = 0;
+  let most = 0;
+  state.exec = async (cmd, args, options) => {
+    if (!args.includes("fetch")) return exec(cmd, args, options);
+    most = Math.max(most, running += 1);
+    return exec(cmd, args, options).finally(() => { running -= 1; });
+  };
+  const params = { pr: { number: 7, url: "" }, skill: "join-code-review", repo: { repo: "o/shop", spaces: [{ id: "s1", folder: c.main, machine: null, branch: "main", isLinked: false }] }, cx: { sleep: () => new Promise((r) => setTimeout(r, 5)) } };
+  const places = [await prepareReviewFolder(params), await newer.prepareReviewFolder({ ...params, skill: "review-pr" })];
+  const all = await Promise.all(places.map((p) => p.update()));
+  state.exec = exec;
+  assert.deepEqual(all, Array(2).fill({ fetchProblem: null, filesProblem: null }));
+  assert.equal(most, 1);
+  assert.equal(git(c.main, "rev-parse", "origin/main"), old, "left to the review the other build started");
+});
+
 test("a fork's checkout runs none of the fork's hooks; the repo's own PR still runs its hooks", async () => {
   const c = setUp();
   const ran = join(TOP, `ran-${made}`);

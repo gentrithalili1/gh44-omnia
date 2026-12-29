@@ -75,3 +75,16 @@ test("a start cut off with its copy does not leave the PR's button on Starting",
   start();
   assert.equal(isStarting(pr.url), true, "it can start again");
 });
+
+test("a start of one build of Desk counts in the next: no second agent from a dialog opened after a save", async () => {
+  const newer = await import("../gh44-omnia/mods/gh44-desk/io/githubRun.js?build=2");
+  const spawned = [];
+  github.startGithubWatch({ cx: { spawn: (f) => spawned.push(f), sleep: () => new Promise(() => {}) } });
+  const pr = { number: 8, url: "https://github.com/o/shop/pull/8", branch: "feat/y" };
+  const params = { pr, skill: "review-pr", isReview: true, repos: [], activeSpace: null, cx: null };
+  const before = spawned.length;
+  startPrAgent(params);
+  newer.startPrAgent(params);
+  assert.equal(newer.isStarting(pr.url), true);
+  assert.equal(spawned.length, before + 1);
+});

@@ -12,6 +12,7 @@ import { findRepo, getReviewProblemText, getStartedText } from "../model/githubR
 import { NAME_LABEL, getDemoStartTerminal, getStartNonce } from "../model/newWork.js";
 import { getMember } from "../model/world.js";
 import { openTeam } from "../model/tabs.js";
+import { keepShared } from "./buildShared.js";
 import { bumpGithub, getGithubCx } from "./githubLoad.js";
 import { preparePrFolder, prepareReviewFolder } from "./githubWorktree.js";
 import { setLabels } from "./hc.js";
@@ -35,8 +36,7 @@ const DEMO_ADDRESS_PREFIX = "t9";
 // nothing. A start ends with its copy, so one of an earlier owner counts no more. agent: from when its
 // tab is open until Claude reports by itself.
 /** @typedef {{ runner: any, step: import("../model/githubRepos.js").StartStep, agent: import("../model/githubList.js").GithubAgent | null }} Start */
-/** @type {Map<string, Start>} */
-const starts = new Map();
+const { starts } = keepShared("githubRun1", () => ({ starts: /** @type {Map<string, Start>} */ (new Map()) }));
 /** @param {string} url @returns {Start | null} */
 export const getStart = (url) => {
   const start = starts.get(url);

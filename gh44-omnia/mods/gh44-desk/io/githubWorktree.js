@@ -8,6 +8,7 @@ import { getWorktreePath } from "../lib/omnia/worktree-path.js";
 import { toMessage } from "../lib/omnia/guards.js";
 import { getBranchCheckout, getBranchProblem, getCheckoutSpace, getForkUrl, getGitFolder, getSplitText, isRemoteOf } from "../model/githubRepos.js";
 import { getSkillFetches } from "../model/githubTypes.js";
+import { keepShared } from "./buildShared.js";
 import { loadLists, loadRepo, readRoot } from "./worktrees.js";
 
 /** @typedef {import("../model/githubTypes.js").GithubPr} GithubPr */
@@ -104,8 +105,8 @@ const gitWhenFree = async ({ cx, ...params }) => {
 
 // Starts that move the same branch do it in turn: git fails the second of two fetches that move one ref.
 // By main checkout and branch, "" for the main checkout's own; since when. A turn cut off with its copy runs out.
-/** @type {Map<string, number>} */
-const turns = new Map();
+// ownFetches: when a skill that may fetch the default branch itself last started, by main checkout.
+const { turns, ownFetches } = keepShared("githubWorktree1", () => ({ turns: /** @type {Map<string, number>} */ (new Map()), ownFetches: /** @type {Map<string, number>} */ (new Map()) }));
 /** @template T @param {{ repo: WtRepo, branch?: string, cx: any, work: () => Promise<T> }} params @returns {Promise<T>} */
 const inTurn = async ({ repo, branch = "", cx, work }) => {
   const key = JSON.stringify([repo.on, repo.main, branch]);
@@ -321,10 +322,6 @@ const readDefaultBranch = async (repo) => {
 // Where a review's fetch puts origin's default branch. Not origin's own copy: a fetch of the review itself
 // that moves the same ref would fail. Nor FETCH_HEAD, which a review reads its PR from.
 const LATEST_REF = "refs/omnia/latest";
-
-// When a skill that may fetch the default branch itself last started, by main checkout.
-/** @type {Map<string, number>} */
-const ownFetches = new Map();
 
 // Origin's default branch fetched, no other one, and the main checkout's files moved up to it. number: a PR
 // whose head comes along, for a skill that does not fetch it.

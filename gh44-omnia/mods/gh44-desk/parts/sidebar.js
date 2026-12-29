@@ -31,6 +31,7 @@ import { logoMark, stateMark, withStateMark } from "../ui/logos.js";
 import { getSidebarTree, getDeskTerminals, getShownCount, getTreeBoxKey, getTreePanes, getPaneSpot, getPaneBoxes, getPaneAt, getPaneHeights, PANE_KEYS } from "../model/sidebar.js";
 import { timeRender } from "../io/perf.js";
 import { TREE_GRID } from "../model/treeGuides.js";
+import { withAlpha } from "../model/tokens.js";
 import { splitGrip, readSplitHeights, handleSplitMove, handleSplitUp } from "./sidebarSplit.js";
 import { getHeadPad, getLabelGap, getEndPad, SIDE_COLUMNS } from "../model/sideGrid.js";
 import { getActiveTab } from "../model/tabs.js";
@@ -102,9 +103,6 @@ const RING_LIFT = 1;
 // GPUI floors a text's baseline to a whole pixel: on a 1x screen a group header's name rose almost 1px
 // over its chevron and mark. This much lower, it rounds as they do.
 const HEAD_NAME_DROP = 0.6;
-// A logo is wider than its 14px cell: a nested lead's chevron steps back from it. A top one keeps
-// the chevrons' column (model/sideGrid.js).
-const LOGO_TWISTY_SHIFT = -2;
 // A tree line's elbow: its rounded corner, and the line's width (gh44-omnia's).
 const ELBOW_RADIUS = 7;
 const LINE_W = 1.5;
@@ -113,6 +111,9 @@ const TWISTY = {
   x: TREE_GRID.mark - (TWISTY_HIT - TREE_GRID.chevronSlot) / 2, y: TREE_GRID.midY - TWISTY_HIT / 2, size: TWISTY_HIT,
 };
 const PORT_CHIP = { px: 5, py: 1 };
+// A lead's count of sub agents: one width folded and open, so it never moves. Its fill and line are the
+// text's color, this strong, so they stay one soft step off the row at rest, hovered or current.
+const TEAM_COUNT = { h: 20, minW: 34, px: 4, chevron: 10, rest: 0.06, hover: 0.12, line: 0.16 };
 // An agent row's space name on the right: at most this wide, so a long one never takes the title's room.
 const CHIP_MAX_W = 72;
 // Herdr's own logo, as its sidebar's search shows it.
@@ -129,8 +130,8 @@ const COPY = {
   show: "Show  ⌥1 – ⌥9",
   /** @param {number} n */
   behindTip: (n) => `${n} commits behind its base`,
-  /** @param {string} name */
-  foldTeam: (name) => `Fold ${name}'s team`,
+  /** @param {{ n: number, isOpen: boolean }} p */
+  teamTip: ({ n, isOpen }) => `${isOpen ? "Hide" : "Show"} ${n} sub ${n === 1 ? "agent" : "agents"}`,
   /** @param {string} name */
   foldWorktrees: (name) => `Fold the worktrees of ${name}`,
   /** @param {string} name */
@@ -219,12 +220,12 @@ export const init = ({ view, cx }) => {
 /** @param {{ fold: Record<string, boolean>, key: string }} params */
 const toggleFold = ({ fold, key }) => writeStore({ name: "fold", value: { ...fold, [key]: !fold[key] } });
 
-// The twisty that folds a lead's team or a space's worktrees, over the row's left edge (desk.css .disc).
-/** @param {{ ctx: Ctx, id: string, foldKey: string, isOpen: boolean, tooltip: string, shift?: number }} params */
-const twisty = ({ ctx, id, foldKey, isOpen, tooltip, shift = 0 }) => {
+// The twisty that folds a space's worktrees, over the row's left edge (desk.css .disc).
+/** @param {{ ctx: Ctx, id: string, foldKey: string, isOpen: boolean, tooltip: string }} params */
+const twisty = ({ ctx, id, foldKey, isOpen, tooltip }) => {
   const { ui, fold } = ctx;
   const isHover = isHovered({ ui, id });
-  return trackHover(div().id(id).absolute().left(TWISTY.x + shift).top(TWISTY.y).size(TWISTY.size).cursor_pointer()
+  return trackHover(div().id(id).absolute().left(TWISTY.x).top(TWISTY.y).size(TWISTY.size).cursor_pointer()
     .child(div().absolute().top(0).left(0).size_full().flex().items_center().justify_center()
       .child(chevron({ id: `${id}-chev`, ui, isOpen, color: isHover ? ui.c.text : ui.c.textSubtle })))
     .tooltip(tooltip)
@@ -315,10 +316,9 @@ const insetOf = ({ ui, guide, depth }) => guide?.inset ?? depth * ui.tokens.size
 /** @param {any} mark */
 const lifted = (mark) => (isAstronautsOn() || isLogosOn() ? mark : mark.top(-RING_LIFT));
 
-// An agent's icon; a lead's wears gh44-omnia's crown (ring-crown, or the Pilot's). Folded, it shows
-// its team's most urgent state (round 8, r.mark).
+// An agent's icon in its own state; a lead's wears gh44-omnia's crown (ring-crown, or the Pilot's).
 /** @param {{ ui: Ui, r: import("../model/sidebar.js").AgentRow }} params */
-const agentGlyph = ({ ui, r }) => lifted(glyph({ id: `${r.key}-glyph`, state: r.mark, logo: r.logo, tokens: ui.tokens, motion: ui.motion, role: r.isLead ? "lead" : "agent", isBare: r.isBare }));
+const agentGlyph = ({ ui, r }) => lifted(glyph({ id: `${r.key}-glyph`, state: r.state, logo: r.logo, tokens: ui.tokens, motion: ui.motion, role: r.isLead ? "lead" : "agent" }));
 
 // The row box every item shares (desk.css .row): one light tint at rest, state layers under a 14px lead cell, the name and
 // a right tail; an optional second line; the twisty and tree lines over it. A right-click opens
@@ -326,13 +326,13 @@ const agentGlyph = ({ ui, r }) => lifted(glyph({ id: `${r.key}-glyph`, state: r.
 /**
  * @param {{ ctx: Ctx, id: string, guide: import("../model/treeGuides.js").TreeGuide | undefined, depth: number, lead: any, name: any, tail?: any[], sub?: any,
  *   isCurrent?: boolean, isSel?: boolean, twistyEl?: any, menuKey?: string | null, tooltip?: string | null,
- *   onClick?: ((cx: any, e: any) => void) | null, dragId?: string | null, isSelectable?: boolean }} params
+ *   onClick?: ((cx: any, e: any) => void) | null, dragId?: string | null, isSelectable?: boolean, isLit?: boolean }} params isLit: the pointer is on a button inside it
  */
-const itemRow = ({ ctx, id, guide, depth, lead, name, tail = [], sub = null, isCurrent = false, isSel = false, twistyEl = null, menuKey = null, tooltip = null, onClick = null, dragId = null, isSelectable = false }) => {
+const itemRow = ({ ctx, id, guide, depth, lead, name, tail = [], sub = null, isCurrent = false, isSel = false, twistyEl = null, menuKey = null, tooltip = null, onClick = null, dragId = null, isSelectable = false, isLit = false }) => {
   const { ui, data } = ctx;
   const { tokens, c } = ui;
   const radius = tokens.radius.sm;
-  const isHot = isHovered({ ui, id });
+  const isHot = isLit || isHovered({ ui, id });
   // desk.css: a selected row (.row.sel) keeps its lavender fill under the pointer; the keyboard's
   // row gets the 2px ring inside it (§4.17, so the scroll area never clips it).
   // Slice 2.9: an agent row's press may become a drag; while one is on, a row a drop moves into
@@ -434,6 +434,44 @@ const markedLead = ({ ui, id, lead, state }) => (isLogosOn() ? withStateMark({ i
 
 /** @param {{ ui: Ui, text: string, color: string }} params */
 const mono = ({ ui, text, color }) => div().flex_none().font_family(ui.mono).text_size(ui.tokens.type.xs).text_color(color).whitespace_nowrap().child(text);
+
+/** @param {{ key: string }} r */
+const teamIdOf = (r) => `${r.key}-team`;
+
+// A lead's sub agents, before its space and time: folded, +n with their most urgent state; open, n and a chevron.
+// Its click folds them; the rest of the row opens the lead. Only spaces and groups fold on the left.
+/** @param {{ ctx: Ctx, r: import("../model/sidebar.js").AgentRow, team: { count: number, state: string | null }, foldKey: string, isActive: boolean }} params */
+const teamCount = ({ ctx, r, team, foldKey, isActive }) => {
+  const { ui, fold } = ctx;
+  const { tokens, c } = ui;
+  const id = teamIdOf(r);
+  const isHot = isHovered({ ui, id });
+  const state = r.isOpen ? null : team.state;
+  const color = state === "needs" ? c.needsText : state === "blocked" ? c.blockedText : isHot ? c.text : isActive ? c.onActive : c.textMuted;
+  /** @param {number} amount */
+  const tint = (amount) => withAlpha({ color: c.text, amount });
+  const fill = tint(isHot ? TEAM_COUNT.hover : TEAM_COUNT.rest);
+  const tip = COPY.teamTip({ n: team.count, isOpen: r.isOpen });
+  return trackHover(h_flex().id(id).flex_none().h(TEAM_COUNT.h).min_w(TEAM_COUNT.minW).px(TEAM_COUNT.px).items_center().justify_center().gap(tokens.space.s2)
+    .rounded(tokens.radius.sm).when(r.isOpen, (el) => el.border(1).border_color(tint(TEAM_COUNT.line))).when(!r.isOpen || isHot, (el) => el.bg(fill)).cursor_pointer()
+    .when(state !== null, (el) => el.child(isLogosOn() ? stateMark({ id: `${id}-state`, state: state ?? "", tokens, motion: ui.motion, size: LOGO_SIZE.mark }) : urgentGlyph({ ui, state, id: `${id}-state` })))
+    .child(badge({ ui, n: r.isOpen ? team.count : `+${team.count}`, color }))
+    .when(r.isOpen, (el) => el.child(icon({ name: "down", size: TEAM_COUNT.chevron, color })))
+    .role("button").accessibility_label(`${tip}, ${r.label}`).tooltip(tip)
+    .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => {
+      cx.stop_propagation();
+      // The release of a drag of its row is no click.
+      if (!isDragClick(ctx.data.drag)) toggleFold({ fold, key: foldKey });
+    }), {
+    ui, id,
+    // Back onto its row, which the pointer never left: the row lights again (leaving both, the row's own handler runs next and clears it).
+    onHover: (isOn, cx) => {
+      if (isOn || ui.pointer.hovered !== id) return;
+      ui.pointer.hovered = r.key;
+      cx.notify();
+    },
+  });
+};
 
 // A closed row's restore (its icon, or enter on it): the toast at once; live, the restore runs and
 // its row leaves when the session is live again. A lead brings its whole team back.
@@ -1140,15 +1178,14 @@ const drawRow = ({ ctx, r }) => {
         ],
       });
     case "agent": {
-      // By leader: a folded lead's head counts the agents under it, as every folded group does.
-      const count = getShownCount({ count: r.count ?? null, isOpen: r.isOpen });
       const isSel = ctx.sel.has(r.id);
       const isBright = r.isCurrent || r.isOnDesk || isSel;
-      const name = h_flex().min_w(0).items_center()
-        .child(div().min_w(0).truncate().text_size(tokens.type.base).font_weight(r.isLead ? 600 : 400)
-          .text_color(isBright || isHovered({ ui, id: r.key }) ? c.text : c.textMuted).child(r.label))
-        .when(count !== null, (el) => el.child(div().flex_none().ml(tokens.space.s3)
-          .child(badge({ ui, n: count ?? 0, color: subtleOn({ ui, id: r.key, isActive: isBright }) }))));
+      const isOnTeam = isHovered({ ui, id: teamIdOf(r) });
+      const name = div().min_w(0).truncate().text_size(tokens.type.base).font_weight(r.isLead ? 600 : 400)
+        .text_color(isBright || isOnTeam || isHovered({ ui, id: r.key }) ? c.text : c.textMuted).child(r.label);
+      const time = r.since
+        ? mono({ ui, text: r.since, color: r.sinceTone === null ? subtleOn({ ui, id: r.key, isActive: r.isCurrent || isSel }) : r.sinceTone === "blocked" ? c.blockedText : c.needsText })
+        : null;
       const sub = r.sub
         ? h_flex().w_full().min_w(0).mt(tokens.space.s1).pl(tokens.size.glyph + tokens.space.s3 + (isLogosOn() ? tokens.space.s2 + LOGO_SIZE.mark : 0)).items_center().gap(tokens.space.s3)
           .when(Boolean(r.sub.reason), (el) => el.child(tag({ ui, label: r.sub?.reason ?? "", tone: "needs" })))
@@ -1161,14 +1198,15 @@ const drawRow = ({ ctx, r }) => {
         lead: agentGlyph({ ui, r }),
         name: isRenaming ? renameField({ ctx, id: r.id, label: r.label }) : name, sub: isRenaming ? null : sub,
         tail: isRenaming ? [] : [
+          // The count first, so space names and times keep their columns.
+          ...(r.team && r.foldKey ? [teamCount({ ctx, r, team: r.team, foldKey: r.foldKey, isActive: r.isCurrent || isSel })] : []),
           // Distill (round 4): the space name as quiet text, no pill, capped so the title keeps the room.
           ...(r.chip ? [div().flex_none().max_w(CHIP_MAX_W).truncate().text_size(tokens.type.xs).text_color(subtleOn({ ui, id: r.key, isActive: r.isCurrent || isSel })).child(r.chip)] : []),
           // The time in its state, last on every row: in the state's color while it waits, quiet otherwise.
-          ...(r.since ? [mono({ ui, text: r.since, color: r.sinceTone === null ? subtleOn({ ui, id: r.key, isActive: r.isCurrent || isSel }) : r.sinceTone === "blocked" ? c.blockedText : c.needsText })] : []),
+          ...(time ? [time] : []),
         ],
-        twistyEl: r.hasTwisty && r.foldKey ? twisty({ ctx, id: `${r.key}-disc`, foldKey: r.foldKey, isOpen: r.isOpen, tooltip: COPY.foldTeam(r.label), shift: isLogosOn() && (r.guide?.inset ?? 0) > 0 ? LOGO_TWISTY_SHIFT : 0 }) : null,
         onClick: isRenaming ? null : (cx, e) => handleSelectableClick({ ctx, r, cx, e }),
-        dragId: isRenaming ? null : r.id, isSelectable: !isRenaming,
+        dragId: isRenaming ? null : r.id, isSelectable: !isRenaming, isLit: isOnTeam,
       });
     }
     case "terminal": {

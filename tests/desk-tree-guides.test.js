@@ -30,12 +30,12 @@ const headMid = TREE_GRID.headMark + TREE_GRID.headMarkSize / 2;
 test("merged: a space's teams hang off its tile, a lead's children off its icon, elbows end before the chevron's spot", () => {
   const rows = tree();
   const lead = byKey(rows, "ag-t41").guide;
-  // The lead hangs off gh44-omnia's tile; its icon sits after its twisty.
+  // The lead hangs off gh44-omnia's tile; its icon sits at the chevron's spot, as every agent's.
   assert.deepEqual(lead.elbow, { x: headMid, toX: headMid + TREE_GRID.boxGap + TREE_GRID.mark - TREE_GRID.elbowGap, isLast: false });
   assert.equal(lead.inset, headMid + TREE_GRID.boxGap);
-  assert.equal(lead.iconPad, TREE_GRID.slotIcon);
+  assert.equal(lead.iconPad, TREE_GRID.subIcon);
   // Its own line drops from under its icon.
-  const leadMid = lead.inset + TREE_GRID.slotIcon + TREE_GRID.glyph / 2;
+  const leadMid = lead.inset + TREE_GRID.subIcon + TREE_GRID.glyph / 2;
   assert.deepEqual(lead.stub, { x: leadMid, fromY: TREE_GRID.midY + TREE_GRID.glyph / 2 + TREE_GRID.stubGap });
   // Children: off the lead's icon middle, their icons where a chevron would be (gh44-omnia's
   // subRow), the last one ends the line.
@@ -52,7 +52,7 @@ test("merged: a space's teams hang off its tile, a lead's children off its icon,
   assert.deepEqual(kids.map((g) => g.elbow.isLast), [false, false, false, true]);
   // The space's last item ends its line.
   assert.equal(byKey(rows, "term-t80").guide.elbow.isLast, true);
-  // A lone agent beside a lead: its icon where the lead's chevron is, its elbow as long as the lead's.
+  // A lone agent beside a lead: its icon under the lead's, its elbow as long as the lead's.
   const lone = byKey(rows, "ag-t46").guide;
   assert.equal(lone.iconPad, TREE_GRID.subIcon);
   assert.equal(byKey(rows, "term-t80").guide.iconPad, TREE_GRID.subIcon);
@@ -78,7 +78,7 @@ test("a guided row's icon sits one gap after its line: at the chevron's spot wit
   for (const rows of [wtTree(), wtTree({ side: SIDE.sections, fold: open }), tree({ isNested: true }), tree({ side: SIDE.sections, fold: open }), tree({ side: SIDE.sections, lens: LENS.status }), tree({ side: SIDE.sections, lens: LENS.lead })]) {
     for (const r of rows.filter((x) => x.guide.elbow && ["space", "worktree", "agent", "terminal", "closed"].includes(x.kind))) {
       kinds.add(r.kind);
-      assert.equal(r.guide.iconPad, r.hasTwisty ? TREE_GRID.slotIcon : TREE_GRID.subIcon, r.key);
+      assert.equal(r.guide.iconPad, r.hasTwisty && r.kind !== "agent" ? TREE_GRID.slotIcon : TREE_GRID.subIcon, r.key);
     }
   }
   for (const kind of ["space", "worktree", "agent", "terminal"]) assert.ok(kinds.has(kind), kind);
@@ -94,23 +94,23 @@ test("no fill covers a line: every row's box starts right of the lines that cros
   }
 });
 
-test("nested: a child with children carries a twisty and a crown, its children hang off its icon", () => {
+test("nested: a child with children carries a count and a crown, its children hang off its icon", () => {
   const rows = tree({ isNested: true });
   const mid = byKey(rows, "ag-t43");
   assert.equal(mid.nest, 1);
   assert.equal(mid.isLead, true, "a lead wears the crown");
-  assert.equal(mid.hasTwisty, true);
-  // Its icon sits after its twisty; a sibling's stays where it was (per row, as gh44-omnia).
-  assert.equal(mid.guide.iconPad, TREE_GRID.slotIcon);
+  assert.deepEqual(mid.team, { count: 1, state: "working" });
+  // Its icon lines up with its siblings'.
+  assert.equal(mid.guide.iconPad, TREE_GRID.subIcon);
   assert.equal(byKey(rows, "ag-t42").guide.iconPad, TREE_GRID.subIcon);
   const grand = byKey(rows, "ag-t49");
   assert.equal(grand.nest, 2);
-  const midMid = mid.guide.inset + TREE_GRID.slotIcon + TREE_GRID.glyph / 2;
+  const midMid = mid.guide.inset + TREE_GRID.subIcon + TREE_GRID.glyph / 2;
   assert.equal(grand.guide.elbow.x, midMid);
   assert.equal(grand.guide.elbow.isLast, true);
   // The lead's line (more children follow) and the space's line run past the grandchild.
   const leadG = byKey(rows, "ag-t41").guide;
-  assert.deepEqual(grand.guide.rails, [headMid, leadG.inset + TREE_GRID.slotIcon + TREE_GRID.glyph / 2]);
+  assert.deepEqual(grand.guide.rails, [headMid, leadG.inset + TREE_GRID.subIcon + TREE_GRID.glyph / 2]);
   // Folding the child hides its own children only.
   const folded = tree({ isNested: true, fold: { ...getStoreDefault("fold"), [FOLD.lead("t43")]: true } });
   assert.equal(byKey(folded, "ag-t49"), undefined);
@@ -144,14 +144,14 @@ test("By status: each group's head wears its status's square, its teams hang off
     for (const k of tops) {
       assert.equal(k.guide.elbow?.x, headMid);
       assert.equal(k.guide.inset, headMid + TREE_GRID.boxGap);
-      assert.equal(k.guide.iconPad, k.hasTwisty ? TREE_GRID.slotIcon : TREE_GRID.subIcon);
+      assert.equal(k.guide.iconPad, TREE_GRID.subIcon);
     }
     assert.equal(tops.at(-1).guide.elbow.isLast, true);
   }
   assert.equal(byKey(rows, "st-needs")?.mark, "needs");
   // Omnia redesign's team: its children hang off the lead's icon, as in By space.
   const lead = byKey(rows, "st-needs-t41").guide;
-  const leadMid = lead.inset + TREE_GRID.slotIcon + TREE_GRID.glyph / 2;
+  const leadMid = lead.inset + TREE_GRID.subIcon + TREE_GRID.glyph / 2;
   assert.deepEqual(lead.stub, { x: leadMid, fromY: TREE_GRID.midY + TREE_GRID.glyph / 2 + TREE_GRID.stubGap });
   for (const k of ["st-needs-t42", "st-needs-t45"]) assert.equal(byKey(rows, k).guide.elbow.x, leadMid);
   // learn tidy follows the team, so the group's line runs past the children.
@@ -241,7 +241,7 @@ test("worktree spaces nest: space > worktree (branch, count) > lead > children, 
   const lead = byKey(merged, "ag-t90");
   assert.equal(lead.isLead, true);
   assert.equal(lead.guide.elbow.x, wt.guide.inset + headMid);
-  const leadMid = lead.guide.inset + TREE_GRID.slotIcon + TREE_GRID.glyph / 2;
+  const leadMid = lead.guide.inset + TREE_GRID.subIcon + TREE_GRID.glyph / 2;
   assert.deepEqual(["ag-t91", "ag-t92"].map((k) => byKey(merged, k).guide.elbow.x), [leadMid, leadMid]);
   // The worktree's lead keeps other leads' children compact.
   assert.equal(byKey(merged, "ag-t42").guide.iconPad, TREE_GRID.mark);

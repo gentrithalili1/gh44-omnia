@@ -137,12 +137,12 @@ export const SIDEBAR_COPY = {
  * @typedef {{ kind: "viewSection", key: string, depth: number, viewId: string, sectionId: string, name: string, hue: string,
  *   count: number, mark: string | null, isBare: boolean, foldKey: string, isOpen: boolean, tooltip: string | null, menuKey: string }} ViewSectionRow
  * @typedef {{ kind: "rest", key: string, depth: 0, viewId: string, text: string, action: string }} RestRow
- * mark: the state its icon shows: folded, its team's most urgent (itself and everyone under it); else its own.
- * isBare: folded with the whole team idle, its icon without a status ring.
- * @typedef {{ kind: "agent", key: string, depth: number, nest?: number, id: string, lead: string | null, label: string, state: string, mark: string, isBare: boolean, isLead: boolean, isChild: boolean,
+ * Its icon always shows its own state. team: the sub agents its count folds: how many are under it and
+ * their most urgent state, null when all are idle; null on an agent with nobody under it, or listed flat.
+ * @typedef {{ kind: "agent", key: string, depth: number, nest?: number, id: string, lead: string | null, label: string, state: string, isLead: boolean, isChild: boolean, team: { count: number, state: string | null } | null,
  *   hasTwisty: boolean, foldKey: string | null, isOpen: boolean, isCurrent: boolean, isOnDesk: boolean,
  *   since: string | null, sinceTone: "needs" | "blocked" | null, chip: string | null, sub: { reason: string | null, msg: string } | null,
- *   tooltip: string, menuKey: string, count?: number, logo?: import("./logos.js").DeskLogo }} AgentRow
+ *   tooltip: string, menuKey: string, logo?: import("./logos.js").DeskLogo }} AgentRow
  * @typedef {{ kind: "terminal", key: string, depth: number, id: string, name: string, cmd: string, ports: number[], isCurrent: boolean, menuKey: string }} TerminalRow
  * @typedef {{ kind: "closed", key: string, depth: number, nest: number, id: string, name: string, ago: string, tooltip: string, menuKey: string,
  *   isLead: boolean, count: number }} ClosedItemRow
@@ -302,13 +302,11 @@ const agentRow = ({ world, m, depth, tab, fold, isChild = false, hasTwisty = fal
   const space = m.space ? world.spaces.find((s) => s.id === m.space) ?? null : null;
   const isAttn = isAttention(m.state);
   const foldKey = hasTwisty ? FOLD.lead(m.id) : null;
-  const isFolded = foldKey !== null && Boolean(fold[foldKey]);
-  const teamState = isFolded ? getTeamState({ members: getTeam({ members: world.members, root: m.id }) }) : null;
+  const under = hasTwisty ? getTeam({ members: world.members, root: m.id }).slice(1) : [];
+  const teamState = getTeamState({ members: under });
   return {
     kind: "agent", key: `${keyPrefix}-${m.id}`, depth, nest, id: m.id, lead: m.lead ?? null, label: m.label, state: m.state,
-    mark: teamState ?? m.state, logo: m.logo,
-    // Folded with the whole team idle, it shows no status: its crown alone.
-    isBare: teamState === "idle",
+    logo: m.logo, team: hasTwisty ? { count: under.length, state: teamState === "idle" ? null : teamState } : null,
     isLead: Boolean(/** @type {FilteredMember} */ (m).isTeamLead) || world.members.some((x) => x.lead === m.id), isChild, hasTwisty, foldKey, isOpen: foldKey ? !fold[foldKey] : false,
     isCurrent: tab?.kind === "team" && tab.focus === m.id,
     isOnDesk: tab?.kind === "team" && Boolean(tab.root) && (/** @type {FilteredMember} */ (m).teamRoot ?? m.root) === tab.root,
@@ -322,7 +320,7 @@ const agentRow = ({ world, m, depth, tab, fold, isChild = false, hasTwisty = fal
   };
 };
 
-// A team (desk.js teamBlock): the lead with a twisty, then everyone under it on tree lines; a lone
+// A team (desk.js teamBlock): the lead with its count, which folds it, then everyone under it on tree lines; a lone
 // agent is one row.
 /**
  * @param {{ world: import("./world.js").DeskWorld, root: import("./world.js").DeskMember, depth: number, tab: ActiveTab, fold: Record<string, boolean>,
@@ -337,7 +335,7 @@ const teamRows = ({ world, root, depth, tab, fold, hasChip = false, keyPrefix = 
   const head = agentRow({ world, m: root, depth, tab, fold, hasTwisty: true, hasChip, keyPrefix });
   if (!head.isOpen) return [head];
   // Round 5 item 5: each child sits one level under its own lead (nest), so a child's children
-  // hang off its icon; a child with children folds them with its own twisty.
+  // hang off its icon; a child with children folds them with its own count.
   const parents = new Set(team.map((t) => t.lead));
   /** @type {AgentRow[]} */
   const rows = [head];
@@ -573,11 +571,10 @@ const leaderRows = ({ world, fold, tab }) => {
   const lone = roots.filter((m) => !leads.includes(m));
   /** @type {SidebarRow[]} */
   const rows = leads.flatMap((root) => {
-    const [head, ...team] = teamRows({ world, root, depth: 0, tab, fold, hasChip: true, keyPrefix: "ld" });
-    const count = getTeam({ members: world.members, root: root.id }).length - 1;
+    const team = teamRows({ world, root, depth: 0, tab, fold, hasChip: true, keyPrefix: "ld" });
     /** @type {SidebarRow[]} */
-    const empty = count === 0 ? [{ kind: "empty", key: `empty-ld-${root.id}`, depth: 1, text: SIDEBAR_COPY.noTeamYet }] : [];
-    return [{ ...head, count }, ...team, ...empty];
+    const empty = getTeam({ members: world.members, root: root.id }).length === 1 ? [{ kind: "empty", key: `empty-ld-${root.id}`, depth: 1, text: SIDEBAR_COPY.noTeamYet }] : [];
+    return [...team, ...empty];
   });
   if (lone.length === 0) return rows;
   const isOpen = !fold[FOLD.noLead];

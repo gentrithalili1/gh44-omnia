@@ -421,7 +421,7 @@ export const getRowTarget = ({ row, lens, isRanked = false, spot = null }) => {
   }
 };
 
-// A folded row a drop moves into opens after EXPAND_MS: a lead's twisty, a group or a section.
+// A folded row a drop moves into opens after EXPAND_MS: a lead's team, a group or a section.
 /** @param {import("./sidebar.js").SidebarRow} row @returns {string | null} */
 export const getExpandKey = (row) => {
   switch (row.kind) {

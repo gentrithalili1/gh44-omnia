@@ -167,9 +167,13 @@ test("folding a lead hides its team, a space group its rows, a section its body"
   const leadFolded = demoTree({ fold: { ...getStoreDefault("fold"), [FOLD.lead("t41")]: true } });
   assert.equal(leadFolded.some((r) => r.key === "ag-t42"), false);
   assert.equal(leadFolded.find((r) => r.key === "ag-t41").isOpen, false);
-  // Round 8: folded, a lead's icon shows its team's most urgent state; open, its own.
-  assert.equal(leadFolded.find((r) => r.key === "ag-t41").mark, "needs");
-  assert.equal(demoTree({ fold: getStoreDefault("fold") }).find((r) => r.key === "ag-t41").mark, "working");
+  // Folded or open, a lead's icon shows its own state; its count holds its sub agents' most urgent.
+  for (const rows of [leadFolded, demoTree({ fold: getStoreDefault("fold") })]) {
+    const lead = rows.find((r) => r.key === "ag-t41");
+    assert.equal(lead.state, "working");
+    assert.deepEqual(lead.team, { count: 4, state: "needs" });
+  }
+  assert.equal(leadFolded.find((r) => r.key === "ag-t46").team, null);
   const spaceFolded = demoTree({ fold: { ...getStoreDefault("fold"), [FOLD.agentSpace("omnia")]: true } });
   const head = spaceFolded.find((r) => r.key === "as-omnia");
   assert.equal(head.isOpen, false);
@@ -183,7 +187,7 @@ test("folding a lead hides its team, a space group its rows, a section its body"
   assert.deepEqual(sections.map(line), ["Spaces (folded)", "Agents (folded)", "Terminals (folded)"]);
 });
 
-test("folded with every agent idle, a space group's square and a lead's icon are bare; open, they keep their idle ring", () => {
+test("folded with every agent idle, a space group's square is bare; open, it keeps its idle ring; a lead's count names no state", () => {
   const input = getDemoInput({ now: NOW });
   const base = getDeskWorld(input);
   const world = { ...base, members: base.members.map((m) => ({ ...m, state: "idle" })) };
@@ -194,14 +198,13 @@ test("folded with every agent idle, a space group's square and a lead's icon are
   const open = tree(getStoreDefault("fold")).find((r) => r.key === "as-omnia");
   assert.equal(open.mark, "idle");
   assert.equal(open.isBare, false);
-  // A folded lead whose team is all idle: its crown alone; open, its own idle ring.
-  assert.equal(tree({ ...getStoreDefault("fold"), [FOLD.lead("t41")]: true }).find((r) => r.key === "ag-t41").isBare, true);
-  assert.equal(tree(getStoreDefault("fold")).find((r) => r.key === "ag-t41").isBare, false);
+  // A lead whose sub agents are all idle: how many, and no state.
+  assert.deepEqual(tree({ ...getStoreDefault("fold"), [FOLD.lead("t41")]: true }).find((r) => r.key === "ag-t41").team, { count: 4, state: null });
   // Anything else in the team brings the status back.
   const busy = { ...world, members: world.members.map((m) => (m.id === "t42" ? { ...m, state: "done" } : m)) };
   const busyLead = getSectionsTree({ world: busy, terminals: getDeskTerminals(input), fold: { ...getStoreDefault("fold"), [FOLD.lead("t41")]: true }, tab: null, lens: LENS.spaces })
     .find((r) => r.key === "ag-t41");
-  assert.deepEqual([busyLead.mark, busyLead.isBare], ["done", false]);
+  assert.deepEqual([busyLead.state, busyLead.team], ["idle", { count: 4, state: "done" }]);
 });
 
 test("Recently closed has no section of its own (a search filter now); Pinned shows flat, with space chips on leads and the lead in the tooltip", () => {
@@ -464,7 +467,7 @@ test("By leader on the demo world: each lead heads its whole team with its count
     "  pane header context",
   ]);
   const lead = rows.find((r) => r.kind === "agent" && r.id === "t41");
-  assert.equal(lead.count, 4);
+  assert.equal(lead.team.count, 4);
   assert.equal(lead.chip, "omnia");
   assert.equal(lead.hasTwisty, true);
   // Its own keys: By leader never reorders by rank (model/drop.js RANKED_AGENT_PREFIX).
@@ -475,7 +478,7 @@ test("By leader on the demo world: each lead heads its whole team with its count
   assert.equal(noLead.foldKey, FOLD.noLead);
   const lone = rows.find((r) => r.kind === "agent" && r.id === "t61");
   assert.equal(lone.chip, "brain");
-  assert.equal(lone.count, undefined);
+  assert.equal(lone.team, null);
   const folded = agentsSection(demoTree({ lens: LENS.lead, fold: { ...getStoreDefault("fold"), [FOLD.noLead]: true, [FOLD.lead("t41")]: true } })).map(line);
   assert.deepEqual(folded, ["Agents", "Omnia redesign", "State tokens", "└ 1 · build-states", "└ 2 · herdr-theme", "No lead 4"]);
 });
@@ -494,7 +497,7 @@ test("By leader: a lead with nobody under it yet says how to add one, on its tre
   });
   const at = rows.findIndex((r) => r.key === "ld-t95");
   assert.ok(at > 0);
-  assert.equal(rows[at].count, 0);
+  assert.equal(rows[at].team, null);
   assert.deepEqual(line(rows[at + 1]), "(No agents yet · drag one here)");
   const leadMid = rows[at].guide.inset + rows[at].guide.iconPad + 7;
   assert.equal(rows[at + 1].guide.inset > leadMid, true, "the hint sits right of the lead's line");

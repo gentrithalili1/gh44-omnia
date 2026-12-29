@@ -99,7 +99,7 @@ const treeLines = (tools, { side = "merged" } = {}) => {
 };
 
 // Round 8 (the mark is the team): the worktree's lead idle, one sub agent needs you, one done. Folded,
-// the lead's ring shows needs you under its crown and Omnia redesign's its team's; each space's
+// each lead's icon keeps its own state and its count shows its sub agents' most urgent; each space's
 // square holds the white mark of the most urgent state under it. isWorktreeFolded: the worktree's
 // row folds too and shows needs you in a ring at its end.
 /** @param {SceneTools} tools @param {{ isWorktreeFolded?: boolean }} [opts] */
@@ -111,8 +111,8 @@ const treeRollup = (tools, { isWorktreeFolded = false } = {}) => {
   tools.writeStore({ name: "fold", value: { ...getStoreDefault("fold"), "ld:t90": true, "ld:t41": true, ...(isWorktreeFolded ? { [`sp:${WORKTREE.id}`]: true } : {}) } });
 };
 
-// Folded with every agent idle, a group says nothing: Tree lines (its team all idle) shows its crown
-// without a ring and the quiet space's square no ring in it.
+// Folded with every agent idle, a group says nothing: Tree lines (its team all idle) shows its count
+// without a state and the quiet space's square no ring in it.
 /** @type {{ id: string, index: number, name: string, branch: string, machine: string | null }} */
 const QUIET_SPACE = { id: "demo-quiet", index: 6, name: "quiet", branch: "main", machine: null };
 /** @type {Record<string, unknown>} */

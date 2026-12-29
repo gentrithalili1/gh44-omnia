@@ -70,9 +70,10 @@ const levelOf = (r) => {
   }
 };
 
-// A row that starts with a chevron: a twisty, or a head's (its mark sits about where a slot row's icon does).
+// A row that starts with a chevron: a space's twisty, or a head's (its mark sits about where a slot
+// row's icon does). A lead has none: its count on the right folds its team (parts/sidebar.js teamCount).
 /** @param {GuideRow} r */
-const hasChevron = (r) => Boolean(r.hasTwisty) || HEAD_KINDS.includes(r.kind);
+const hasChevron = (r) => (r.kind !== "agent" && Boolean(r.hasTwisty)) || HEAD_KINDS.includes(r.kind);
 
 // The middle of a row's mark, from the row's left edge.
 /** @param {{ r: GuideRow, inset: number, iconPad: number }} params */

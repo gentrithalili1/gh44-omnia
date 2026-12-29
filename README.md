@@ -87,6 +87,7 @@ Sidebar:
 - [ ] Right-click a row: Rename (the pane title changes), Pin, Stop a working sub agent and Undo, Close a lone agent and Undo, Restart a dev server (124).
 - [ ] ⇧F10 on a row, pick Open, type: the keys reach the stage agent (135).
 - [ ] Tab or a click on a group head puts the keyboard in the tree; ↑↓←→, Home, End, letters, ↵, Space, F2, ⇧F10 and esc work; ⌘-click two agents, Close, Undo (138).
+- [ ] Click a lead's count: its sub agents show, a second click hides them, the stage stays; a click beside it opens the lead; ← and → on its row fold and open it too.
 - [ ] ⌘K, type `is:needs ` (a pick) and `theme`, esc, click a chip and pick in its list, its × clears it, scroll the chips sideways, ↵ in Name contains opens the first agent (151).
 - [ ] Make a view with a rule in the editor, restart Herdr, see it come back and fill itself (160).
 - [ ] Drag a solo agent onto a lead and out again, file one into a view section, drop one on the tab row, reorder two tabs, Undo each (169).

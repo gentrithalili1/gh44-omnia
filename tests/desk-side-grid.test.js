@@ -42,7 +42,7 @@ test("columns: every view's top rows put their chevron on 30 and their icon on 4
     assert.ok(tops.length > 3, lens);
     for (const r of tops) {
       assert.equal(markMidOf(r), SIDE_COLUMNS.mark, `${lens} ${r.key}`);
-      if (HEADS.includes(r.kind) || r.hasTwisty) assert.equal(foldMidOf(r), SIDE_COLUMNS.fold, `${lens} ${r.key}`);
+      if (HEADS.includes(r.kind)) assert.equal(foldMidOf(r), SIDE_COLUMNS.fold, `${lens} ${r.key}`);
     }
   }
 });
@@ -55,12 +55,11 @@ test("columns: a filter keeps the view's own icon columns", () => {
   for (const mid of found) assert.ok(all.has(mid), String(mid));
 });
 
-test("columns: teams under a group share one icon column; a lone agent's icon sits where a lead's chevron starts", () => {
+test("columns: leads and lone agents under a group share one icon column", () => {
   for (const lens of VIEWS) {
     const under = rowsIn(lens).filter((r) => r.kind === "agent" && !r.isChild && r.guide.elbow && r.guide.rails.length === 0);
     assert.ok(under.length > 0, lens);
-    const iconMids = (/** @type {boolean} */ hasTwisty) => new Set(under.filter((r) => Boolean(r.hasTwisty) === hasTwisty).map((r) => markMidOf(r) - (hasTwisty ? TREE_GRID.chevronSlot : 0)));
-    assert.equal(new Set([...iconMids(true), ...iconMids(false)]).size, 1, lens);
+    assert.equal(new Set(under.map(markMidOf)).size, 1, lens);
   }
 });
 

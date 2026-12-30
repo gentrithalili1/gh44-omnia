@@ -76,7 +76,7 @@ const NAME_ROW_H = 36;
 // Full screen: the dialog's inset from the window's edges, and about how much of its height is not
 // the field (head, Name row, bar, the line of picks, footer), for where the / @ # list goes.
 const FULL_INSET = 24;
-const FULL_CHROME_H = 300;
+const FULL_CHROME_H = 320;
 // The side grips that widen the dialog: their width, how far they hang past the edge, the line shown
 // on hover or while dragging, and the gap they keep from the top and bottom corners.
 const GRIP = { w: 8, out: 4, line: 2, lineH: 36, inset: 12 };
@@ -1739,7 +1739,7 @@ const nameRow = ({ view, ui }) => {
 };
 
 // "[machine] / [where] / [checkout] → [type]", the New agent box's order; the main checkout adds its
-// "/ [branch]". Another machine drops the checkout: its space decides.
+// "/ [branch]". Each pick has a small label over it. Another machine drops the checkout: its space decides.
 /** @param {{ view: any, ui: Ui }} params */
 const sentence = ({ view, ui }) => {
   const { tokens, c } = ui;
@@ -1756,7 +1756,11 @@ const sentence = ({ view, ui }) => {
   });
   const whereValue = getWhereValue({ choice, spaces: world.spaces, spaceRepos: readSpaceRepos(nw) });
   const where = whereGroups.flatMap((g) => g.options).find((o) => o.value === whereValue) ?? null;
-  const sep = (/** @type {string} */ text) => div().flex_none().text_color(c.textSubtle).child(text);
+  const sep = (/** @type {string} */ text) => h_flex().flex_none().h(tokens.size.ctlH).items_center().text_color(c.textSubtle).child(text);
+  const labels = NEW_WORK_COPY.pickLabels;
+  const labeled = (/** @type {string} */ text, /** @type {any} */ pick) => v_flex().flex_none().gap(tokens.space.s2)
+    .child(div().px(tokens.space.s1).text_size(tokens.type.xs).text_color(c.textSubtle).child(text))
+    .child(pick);
   /** @type {NwGroup[]} */
   const checkoutGroups = [{ title: null, options: checkoutOptions }];
   const isMain = Boolean(nw) && isLocal && repo !== AUTO_REPO && isMainPick({ checkout, options: checkoutOptions });
@@ -1764,39 +1768,39 @@ const sentence = ({ view, ui }) => {
   const mainBranch = choice.mainBranch ?? branches?.head ?? null;
   const branchGroups = branches ? getBranchGroups(branches) : [];
   const isNewBranch = mainBranch === NEW_BRANCH;
-  return h_flex().id("nw-sentence").w_full().flex_wrap().items_center().gap(tokens.space.s3).px(tokens.space.s5).pb(tokens.space.s5)
+  return h_flex().id("nw-sentence").w_full().flex_wrap().items_end().gap(tokens.space.s3).px(tokens.space.s5).pb(tokens.space.s5)
     .text_size(tokens.type.sm).text_color(c.textMuted)
-    .child(picker({
+    .child(labeled(labels.machine, picker({
       view, ui, key: "machine", groups: [{ title: null, options: getMachineOptions({ spaces: world.spaces }) }], value: choice.machine,
       iconName: isLocal ? "laptop" : "server",
-    }))
+    })))
     .child(sep("/"))
-    .child(picker({
+    .child(labeled(isLocal ? labels.repo : labels.space, picker({
       view, ui, key: "where", groups: whereGroups, value: whereValue, isSearchable: true, searchPlaceholder: NEW_WORK_COPY.searchWhere, iconName: where?.icon ?? "space",
       // Not in the list, or the list still loads: its name, never the value.
       label: where ? null : getWhereLabel({ choice, spaces: world.spaces, spaceRepos: readSpaceRepos(nw) }),
-    }))
+    })))
     .when(isLocal, (/** @type {any} */ el) => el.child(sep("/"))
-      .child(picker({
+      .child(labeled(labels.checkout, picker({
         view, ui, key: "checkout", groups: checkoutGroups, value: checkout,
         iconName: checkoutOptions.find((o) => o.value === checkout)?.icon ?? null,
         children: checkout === NEW_WORKTREE && nw ? branchChildren({ view, ui, key: "checkout", groups: checkoutGroups }) : null,
         isInvalid: checkout === NEW_WORKTREE && nw?.problem === "branch",
-      })))
+      }))))
     // Shown once git listed the branches: a repo it cannot read has none to pick.
     .when(branches !== null, (/** @type {any} */ el) => el.child(sep("/"))
-      .child(picker({
+      .child(labeled(labels.branch, picker({
         view, ui, key: "mainBranch", groups: branchGroups, value: mainBranch, isSearchable: true,
         children: isNewBranch ? branchChildren({ view, ui, key: "mainBranch", groups: branchGroups }) : null,
         isInvalid: nw?.problem === "switch" || (isNewBranch && nw?.problem === "branch"),
         searchPlaceholder: NEW_WORK_COPY.searchBranch, iconName: "branch", label: mainBranch ?? NEW_WORK_COPY.noBranch,
-      })))
+      }))))
     .child(sep("→"))
-    .child(picker({
+    .child(labeled(labels.type, picker({
       view, ui, key: "type", groups: typeGroups, value: typeValue, label: getTypeLabel({ groups: typeGroups, value: typeValue }),
       iconName: choice.type === "agent" ? null : "crown",
       isSearchable: getMenuItems(typeGroups).options.length >= TYPE_SEARCH_MIN, searchPlaceholder: NEW_WORK_COPY.searchType,
-    }));
+    })));
 };
 
 // Under the line while Start would switch the main checkout: to which branch, and how many agents

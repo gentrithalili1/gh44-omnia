@@ -35,6 +35,8 @@ export const NEW_WORK_COPY = {
   close: "Close new work",
   empty: "Describe the work first.",
   newWorktree: "new worktree",
+  // The small labels over the line of picks.
+  pickLabels: { machine: "Machine", repo: "Repo", space: "Space", checkout: "Checkout", branch: "Branch", type: "Start as" },
   thisComputer: "This computer",
   agent: "Agent",
   lead: "Lead agent",

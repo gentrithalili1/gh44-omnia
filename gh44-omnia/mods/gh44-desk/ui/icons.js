@@ -2,7 +2,7 @@
 // pencil, laptop, server, branch, sections and tree), one SVG each in ui/icons/, drawn on a 16
 // grid with a 1.5 stroke. Places have
 // one icon each, everywhere: laptop (a server for another machine), space in its own color (hueColor),
-// checkout a repo's main checkout, worktree a linked one, branch only a git branch; folder is any other
+// repo a GitHub repo (the GitHub tab's picker), checkout a repo's main checkout, worktree a linked one, branch only a git branch; folder is any other
 // folder on disk. svg() tints the shape with the text color.
 import { svg } from "gpui-kit";
 import { getSpaceColors } from "../model/tokens.js";

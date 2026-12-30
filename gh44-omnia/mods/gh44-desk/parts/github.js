@@ -351,7 +351,7 @@ const repoPicker = ({ gh, ui, view, name }) => {
   const id = "gh-repo";
   const isOn = isHovered({ ui, id }) || isGithubMenuOpen({ gh, kind: "repo" });
   const onPress = (/** @type {any} */ cx) => toggleGithubMenu({ gh, kind: "repo", cx });
-  const trigger = asStop(trackHover(repoButton({ id, ui, isOn }).child(text).child(icon({ name: "down", size: tokens.size.iconSm, color: c.textSubtle }))
+  const trigger = asStop(trackHover(repoButton({ id, ui, isOn }).child(icon({ name: "repo", size: tokens.size.icon, color: c.textMuted })).child(text).child(icon({ name: "down", size: tokens.size.iconSm, color: c.textSubtle }))
     .role("button").accessibility_label(`Repo: ${view.repo?.name ?? "none"}. Switch repo`).tooltip("Switch repo")
     .child(ringLayer({ id: `${id}-ring`, ui, isOn: hasRing({ gh, name: "repo" }), radius: tokens.radius.sm }))
     .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => onPress(cx)), { ui, id }), { gh, name: "repo", onPress });
@@ -388,7 +388,7 @@ const refreshButton = ({ gh, ui, isBusy }) => {
 const head = ({ gh, ui, view, name }) => {
   const { repo } = view;
   return islandHead({ id: "github-head", ui, children: [
-    // The picker's text starts on the head's own padding.
+    // The picker's icon starts on the head's own padding.
     div().flex_1().min_w(0).flex().when(view.repos.length > 0, (/** @type {any} */ el) => el.ml(-ui.tokens.space.s4)).child(repoPicker({ gh, ui, view, name })),
     div().flex_none().flex().flex_row().items_center().gap(ui.tokens.space.s1).children([
       ...(repo ? [

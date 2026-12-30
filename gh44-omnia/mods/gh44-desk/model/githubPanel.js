@@ -95,6 +95,8 @@ export const getRowLine = ({ row, now }) => {
   const isState = (typeId === "myApproved" && news.kind === "approved") || (typeId === "myChangesRequested" && news.kind === "changesRequested");
   const toned = isAgent ? [] : reason.filter((p) => p.tone !== null);
   const states = [...(isState ? [] : toned), ...(typeId === "myApproved" && row.pr.ci === "pending" ? [{ text: "checks running", tone: null }] : [])];
+  // The green check beside the title says a good state; the red icon stands for several, so those keep their words.
+  const shownStates = states.filter((p) => p.tone !== "done");
   const tone = isState ? toned[0]?.tone ?? null : null;
   const age = getAge({ iso: news.at, now });
   /** @type {LinePart[]} */
@@ -107,7 +109,7 @@ export const getRowLine = ({ row, now }) => {
   return {
     person: { name: news.by, avatar: news.avatar }, hasFacts: false, text: toLineText([...head, ...when, ...states]),
     // A team's name gives way before the time goes.
-    head: news.team ? [...head, ...when] : head, tail: [...(news.team ? [] : when), number, ...states], isNew: news.isNew,
+    head: news.team ? [...head, ...when] : head, tail: [...(news.team ? [] : when), number, ...shownStates], isNew: news.isNew,
   };
 };
 

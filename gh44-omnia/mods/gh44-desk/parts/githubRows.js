@@ -16,7 +16,7 @@ import { isNarrowPanel } from "./githubBar.js";
 import { isSectionDragClick, sectionDropLine, sectionGrip, sectionTarget, withListDrag } from "./githubSectionDrag.js";
 import { githubSkeleton } from "./githubSkeleton.js";
 import { avatarDisc } from "./newWorkSelect.js";
-import { ACTION_H, GROUP_GAP, GUTTER_W, HEAD_GAP, ICON_GAP, LINE_GAP, LINE_H, ROW_GAP, ROW_PAD, TEXT_MIN } from "./githubLayout.js";
+import { ACTION_H, DISC_SIZE, GROUP_GAP, GUTTER_W, HEAD_GAP, ICON_GAP, LINE_GAP, LINE_H, ROW_GAP, ROW_PAD, TEXT_MIN } from "./githubLayout.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
 /** @typedef {import("../io/github.js").GithubView} GithubView */
@@ -162,7 +162,6 @@ const actionButton = ({ gh, ui, view, row, isRowLit }) => {
       ...(kind === "run" ? [actionIcon] : []),
       // A skill's name gives way; the others are short.
       kind === "run" ? div().min_w(0).truncate().child(label) : div().flex_none().child(isStarting ? STARTING_LABEL : label),
-      ...(kind === "open" ? [actionIcon] : []),
     ]);
   }
   const more = part({ partId: `${id}-more`, name: MORE_LABEL, onPress: (cx) => toggleGithubMenu({ gh, kind: "row", row: menuRow, cx }) });
@@ -190,7 +189,7 @@ const personDisc = ({ ui, row, line, isRowLit }) => {
   const { tokens, c } = ui;
   const { name, avatar } = line.person;
   const size = tokens.size.dotBadge;
-  const el = div().id(`gh-person-${row.id}`).relative().flex_none().child(avatarDisc({ ui, letter: (name[0] ?? "").toUpperCase(), path: avatar, size: GUTTER_W }));
+  const el = div().id(`gh-person-${row.id}`).relative().flex_none().child(avatarDisc({ ui, letter: (name[0] ?? "").toUpperCase(), path: avatar, size: DISC_SIZE }));
   if (isRowLit) el.tooltip(name);
   // The ring in the row's color cuts it out of the picture.
   return el.when(line.isNew, (/** @type {any} */ disc) => disc.child(div().id(`gh-new-${row.id}`).absolute().top(-NEW_RING - 1).right(-NEW_RING - 1).size(size + 2 * NEW_RING).rounded(size / 2 + NEW_RING)
@@ -214,7 +213,7 @@ const prRow = ({ gh, ui, view, row, words, isAt, stop }) => {
         .child(h_flex().h(LINE_H).items_center().gap(ICON_GAP).text_size(tokens.type.base).font_weight(500).text_color(c.text)
           .child(statusIcon({ ui, row, tip: isRowLit ? line.text : null }))
           .child(div().flex_1().min_w(0).child(titleText({ ui, pieces: getTitlePieces({ title: row.title, words }) }))))
-        .child(h_flex().h(LINE_H).items_center().gap(ICON_GAP).child(personDisc({ ui, row, line, isRowLit }))
+        .child(h_flex().h(LINE_H).items_center().gap(ICON_GAP).child(h_flex().flex_none().w(GUTTER_W).justify_center().child(personDisc({ ui, row, line, isRowLit })))
           .child(div().flex_1().min_w(0).child(secondLine({ gh, ui, row, line, isRowLit })))))
       .child((canGive ? h_flex().min_w(0) : h_flex().flex_none()).child(actionButton({ gh, ui, view, row, isRowLit }))))
     .on_hover((/** @type {boolean} */ isOn, /** @type {any} */ cx) => {

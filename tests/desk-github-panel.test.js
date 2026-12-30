@@ -81,6 +81,10 @@ test("a row's second line: who and #number, then age, size and labels; an agent 
   assert.deepEqual(refused.head.slice(0, 2).map((p) => p.tone), ["blockedText", "blockedText"], "in the state's color");
   assert.equal(line({ typeId: "myApproved", reason: [{ text: "Approved", tone: "done" }, age], pr: { ci: "pending" } }, { kind: "approved" }).text, "ines-m approved · 10m · checks running");
 
+  const ready = line({ typeId: "othersReadyToApprove", reason: [{ text: "mara-k", tone: null }, { text: "ready to approve", tone: "done" }, age] }, { kind: "replied" });
+  assert.deepEqual([texts(ready.head), texts(ready.tail)], [["ines-m", "replied"], ["10m", "#7"]], "the green check says a good state");
+  assert.equal(ready.text, "ines-m replied · 10m · ready to approve", "its words stay in the tip");
+
   const onIt = { agent: { state: "working", since: now - 300_000 }, action: { kind: "agent" }, reason: [{ text: "fixer", tone: null }, { text: "working 5m", tone: "working" }] };
   const seen = line(onIt, { kind: "commented", isNew: false });
   assert.deepEqual([texts(seen.head), texts(seen.tail), seen.person.name], [["mara-k", "working 5m"], ["#7"], "mara-k"]);

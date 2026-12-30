@@ -3,6 +3,8 @@ export const LINE_H = 18;
 export const LINE_GAP = 3;
 // The column before the text: the state beside the title, the person's picture beside their name.
 export const GUTTER_W = 16;
+// The picture, as wide as the state icons' ring draws in its 16 box (13.5), centered in the column.
+export const DISC_SIZE = 14;
 export const ICON_GAP = 8;
 export const ROW_PAD = { x: 12, y: 10 };
 export const ROW_GAP = 4;

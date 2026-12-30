@@ -4,7 +4,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { transition } from "../ui/motion.js";
-import { ACTION_H, GROUP_GAP, GUTTER_W, HEAD_GAP, ICON_GAP, LINE_GAP, LINE_H, ROW_GAP, ROW_H, ROW_PAD } from "./githubLayout.js";
+import { ACTION_H, DISC_SIZE, GROUP_GAP, GUTTER_W, HEAD_GAP, ICON_GAP, LINE_GAP, LINE_H, ROW_GAP, ROW_H, ROW_PAD } from "./githubLayout.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
 /** @typedef {import("./github.js").GithubState} GithubState */
@@ -39,7 +39,7 @@ export const githubSkeleton = ({ gh, ui, isNarrow = false }) => {
   const { tokens, c, motion } = ui;
   const bar = (/** @type {{ width: number | string, height: number, color?: string }} */ { width, height, color = c.selected }) => div().w(width).h(height).rounded(height / 2).bg(color);
   const line = (/** @type {any} */ start, /** @type {any} */ text) => h_flex().w_full().h(LINE_H).items_center().gap(ICON_GAP).child(start).child(div().flex_1().min_w(0).child(text));
-  const round = () => div().flex_none().size(GUTTER_W).rounded(GUTTER_W / 2).bg(c.selected);
+  const round = () => h_flex().flex_none().w(GUTTER_W).justify_center().child(div().size(DISC_SIZE).rounded(DISC_SIZE / 2).bg(c.selected));
   // One opacity for the whole skeleton, so a beat is one transition.
   const el = v_flex().id("gh-loading").w_full().accessibility_label("Loading pull requests").opacity(gh?.isSkeletonDim && !motion.isReduced ? DIM : 1)
     .children(SECTIONS.flatMap(({ head, rows }, i) => [
